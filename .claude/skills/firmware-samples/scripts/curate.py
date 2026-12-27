@@ -34,7 +34,7 @@ EXCLUDED = json.load(open(EXCLUDE_FILE)) if os.path.exists(EXCLUDE_FILE) else {}
 def is_excluded(path, sha):
     """Mach-O binaries, BOM files and text files never go in the corpus, even when they contain
     firmware signature strings (UEFITool's own binaries do). MZ and ELF are kept on purpose: vendor
-    images ship wrapped in executables (e.g. #270 JFP30.bin), and Qualcomm XBL is an ELF (#291).
+    images ship wrapped in executables, and boot loaders of Qualcomm boards are ELF files.
     Anything else goes through EXCLUDED."""
     if sha in EXCLUDED:
         return True

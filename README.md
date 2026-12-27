@@ -15,7 +15,7 @@ More information on UEFI is available on [UEFI Forum official site](https://uefi
   
 ## Very Brief Introduction to UEFITool
 
-UEFITool is a cross-platform open source application written in C++/Qt, that parses UEFI-compatible firmware image into a tree structure, verifies its integrity and provides a GUI to manipulate its elements.  
+UEFITool is a cross-platform open source application written in C++/Qt that parses UEFI-compatible firmware images into a tree structure, verifies their integrity and provides a GUI to manipulate their elements.
 Project development started in the middle of 2013 because of the lack of cross-platform open source utilities for tinkering with UEFI images.  
 
 In the beginning of 2015 the major refactoring round was started to make the program compatible with newer UEFI features including FFSv3 volumes and fixed image elements. 
@@ -85,7 +85,7 @@ UEFIExtract image.bin utef --data image.data --info
 
 ## Changing images in the GUI
 
-The right-click menu of an item inserts, replaces and removes files and sections, and replaces regions, volumes, padding and microcode updates. Sizes and checksums are corrected, packed data is packed again, and files move where they have to. A microcode update for Intel processors can be replaced by a larger or smaller one, removed, or get another one next to it: the updates behind it move, and the entries of the Intel Firmware Interface Table (FIT) follow them, come and go. `Keep in place` holds an item where it is, whatever moves around it.
+The right-click menu of an item inserts, replaces and removes files and sections, and replaces regions, volumes, padding and microcode updates. Sizes and checksums are corrected, packed data is packed again, and files move where they have to. A microcode update for Intel processors can be replaced by a larger or smaller one, removed, or get another one next to it: the updates behind it move, and the entries of the [Intel Firmware Interface Table](https://edc.intel.com/content/www/us/en/design/products-and-solutions/software-and-services/firmware-and-bios/firmware-interface-table/firmware-interface-table/) (FIT) follow them, come and go. `Keep in place` holds an item where it is, whatever moves around it.
 
 * The tree goes on showing the opened image, with the changes in its `Action` column. Nothing is written until the image is saved, and `Ctrl+Z` takes the last change back.
 * The `Builder` tab says whether the image can be saved, what is in the way, and what the changes lead to. Its log tells what was done and why.
@@ -144,10 +144,10 @@ You can either use [pre-built binaries](https://github.com/LongSoft/UEFITool/rel
 ## Known issues
 
 * Some vendor-specific firmware update files can be opened incorrectly or can't be opened at all. This includes encrypted HP update files, Dell HDR and EXE files, some InsydeFlash FD files and so on. Enabling support for such files will require massive amount of reverse-engineering which is almost pointless because the updated image can be obtained from BIOS chip where it's already decrypted and unpacked.
-* A new microcode update needs an entry in the Intel Firmware Interface Table (FIT), so it can only be added if the FIT has an unused entry, leads to an empty place for one, or has empty bytes behind it. An update that no entry leads to can't move or be removed, and neither can those in packed data, as nothing tells how firmware finds them. An update in packed data, in a coreboot file or in a microcode volume of Apple can only be replaced by one of the same size, and so can updates for AMD processors, unless it is the last thing in a raw file or section. FIT contains pointers to various image components that must be loaded before executing the first CPU instruction from the BIOS chip. Those components include CPU microcode updates, binaries and settings used by BIOS Guard and Boot Guard technologies and some other stuff. More information on FIT can be obtained [here](https://edc.intel.com/content/www/us/en/design/products-and-solutions/software-and-services/firmware-and-bios/firmware-interface-table/firmware-interface-table/).
+* A new microcode update needs an entry in the FIT, so it can only be added if the FIT has an unused entry, leads to an empty place for one, or has empty bytes behind it. An update that no entry leads to can't move or be removed, and neither can those in packed data, as nothing tells how firmware finds them. An update in packed data, in a coreboot file or in a microcode volume of Apple can only be replaced by one of the same size, and so can updates for AMD processors, unless it is the last thing in a raw file or section.
 
 ## GUID Database
 
-Every new release includes an update to the database of known UEFI-related GUIDs build with help of [Linux Vendor Firmware Service](https://fwupd.org).
+Every new release includes an update to the database of known UEFI-related GUIDs, built with the help of [Linux Vendor Firmware Service](https://fwupd.org). UEFITool has it built in. UEFIExtract and UEFIBuild read it from a file `guids.csv` in the current folder, and show files without a name of their own by their GUIDs if there is none.
 
-You can download the up-to-date version of that database using [this link](https://fwupd.org/lvfs/shards/export/csv). In a copy of the sources, `python3 guids.py` adds what is new in it to `common/guids.csv`, and keeps the names and the GUIDs that are there already.
+The up-to-date version of that database is [`common/guids.csv`](common/guids.csv). The service has [a list of its own](https://fwupd.org/lvfs/shards/export/csv). In a copy of the sources, `python3 guids.py` adds what is new in it to `common/guids.csv`, and keeps the names and the GUIDs that are there already.

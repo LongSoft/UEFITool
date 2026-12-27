@@ -5,7 +5,7 @@
   <name>UEFITool</name>
   <summary>UEFI firmware image viewer and editor</summary>
   <description>
-    <p>UEFITool is a cross-platform open source application, that parses UEFI PI-compatible firmware image into a tree structure, verifies image integrity and provides a GUI to manipulate image elements.</p>
+    <p>UEFITool is a cross-platform open source application that parses UEFI PI-compatible firmware images into a tree structure, verifies their integrity and provides a GUI to manipulate their elements.</p>
   </description>
   <screenshots>
     <screenshot type="default">
