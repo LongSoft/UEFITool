@@ -88,7 +88,7 @@ TEST_CASE("an item is only found with its type and GUID")
     const Parsed parsed(packedImage());
     ItemPointer pointer = pointerTo(parsed.model, parsed.file('A'));
     CHECK(pointer.hasGuid);
-    pointer.guid.Data1++;
+    pointer.guid.Data1 = pointer.guid.Data1 + 1;
     CHECK_FALSE(itemAtPlace(parsed.model, pointer).isValid());
     pointer.hasGuid = false;
     CHECK(itemAtPlace(parsed.model, pointer) == parsed.file('A'));
