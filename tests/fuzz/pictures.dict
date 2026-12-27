@@ -1,4 +1,4 @@
-# The headers and the marks of GIF, PCX and TGA pictures
+# The headers and the marks of GIF, PCX, TGA and WebP pictures
 "GIF87a"
 "GIF89a"
 "!\xF9\x04\x01"
@@ -17,3 +17,13 @@
 "\x18\x20"
 "\x20\x08"
 "\x20\x20"
+"RIFF"
+"WEBP"
+"VP8 "
+"VP8L"
+"VP8X\x0A\x00\x00\x00\x10"
+"ALPH"
+"ANIM"
+"ANMF"
+"\x9D\x01\x2A"
+"\x2F"

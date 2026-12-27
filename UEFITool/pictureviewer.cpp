@@ -29,6 +29,7 @@
 #include "jpegreader.h"
 #include "pcxreader.h"
 #include "tgareader.h"
+#include "webpreader.h"
 
 PictureViewer::PictureViewer(QWidget* parent)
     : QDialog(parent, Qt::WindowTitleHint | Qt::WindowSystemMenuHint | Qt::WindowCloseButtonHint),
@@ -76,6 +77,8 @@ static PixelReader pixelReaderOf(const QByteArray & data)
 {
     if (data.startsWith("GIF8"))
         return readGifPixels;
+    if (data.startsWith("RIFF"))
+        return readWebpPixels;
     if (data.startsWith("\x0A\x05\x01"))
         return readPcxPixels;
     return data.startsWith("\xFF\xD8") ? readJpegPixels : readTgaPixels; // TGA has nothing to know it by
@@ -108,6 +111,8 @@ void PictureViewer::showPicture(const UModelIndex & index)
         QString reason = tr("Its data are damaged, or of a kind that UEFITool doesn't know");
         if (status == U_OUT_OF_MEMORY)
             reason = tr("It has more pixels than UEFITool reads");
+        else if (status == U_NOT_IMPLEMENTED)
+            reason = tr("It is an animation, or of another kind that UEFITool doesn't show");
         QMessageBox::critical(parentWidget(), tr("Viewing the picture failed"),
                               tr("The picture can't be shown") + "\n" + reason, QMessageBox::Ok);
         return;

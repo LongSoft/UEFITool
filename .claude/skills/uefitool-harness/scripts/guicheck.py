@@ -190,6 +190,15 @@ JPEG = base64.b64decode(
     '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAA0JCgsKCA0LCgsODg0PEyAVExISEyccHhcgLikxMC4pLSwzOko+MzZGNywtQFdBRkxOUlNS'
     'Mj5aYVpQYEpRUk//wAALCAANABMBAREA/8QAFgABAQEAAAAAAAAAAAAAAAAABgQF/8QAIxAAAAQFBAMAAAAAAAAAAAAAAAQFEgECAyIx'
     'BhMhURQVI//aAAgBAQAAPwAuRS8WhERS8WjbkS7IWiMiTp8BGRJ0+Ae1DrqmgrZhM9Rv7Dfp5DXOlhNhse+x/9k=')
+# A lossless one of 19 x 13 pixels, whose first one is #14283C
+WEBP = base64.b64decode(
+    'UklGRlQAAABXRUJQVlA4TEgAAAAvEgADEB8gEEj8LYYYIUiBaONfxznCwE5LLCAoes70KDh7oJC2tqaJsCWKZiL8ai2EP6QAIoggov9F'
+    'APlAqttVPDudgI2i/2w=')
+# Two pictures as an animation
+ANIMATED_WEBP = base64.b64decode(
+    'UklGRqIAAABXRUJQVlA4WAoAAAACAAAAEgAADAAAQU5JTQYAAAD/////AABBTk1GOAAAAAAAAAAAABIAAAwAAGQAAAJWUDhMHwAAAC8S'
+    'AAMAuYzof+yi6NH/gJCA8MH/v5o6DYMcE4AUyiIAQU5NRjYAAAAAAAAAAAASAAAMAABkAAAAVlA4TB4AAAAvEgADALmM6H/sIgrS/4CQ'
+    'gOD/cU3t/xzEBBChFgE=')
 JPEG_SCAN = JPEG.index(b'\xff\xda') + 10  # Where the coded data begin
 
 
@@ -215,8 +224,8 @@ def files_of_pictures():
     row = b'\0' + b'\x10\x20\x30\xff' * 5
     plain = bmp(6, 3, b'\x30\x20\x10')
     pictures = [png(5, 2, row * 2), plain, JPEG, JPEG[:JPEG_SCAN] + b'\x12\xff\xd9', png(0xFFFF, 0xFFFF, row),
-                plain[:0x1D] + b'IMA' + plain[0x20:]]
-    files = [ffs(letter, picture) for letter, picture in zip('ABCDEF', pictures)]
+                plain[:0x1D] + b'IMA' + plain[0x20:], WEBP, ANIMATED_WEBP]
+    files = [ffs(letter, picture) for letter, picture in zip('ABCDEF98', pictures)]
     return {'image.bin': make_crafted.volume(files), 'image.jpg': JPEG}
 
 
@@ -307,6 +316,16 @@ SCENARIOS = {
         tell dialog
           > dialog: Picture: BMP picture | 6 x 3 | 6 x 3, first pixel #102030 | *
         answer close
+        select 0.0.6.0.0
+        do actionViewPicture
+        tell dialog
+          > dialog: Picture: WebP picture | 19 x 13 | 19 x 13, first pixel #14283c | *
+        answer close
+        select 0.0.7.0.0
+        do actionViewPicture
+        tell dialog
+          > dialog: message | The picture can't be shown / It is an animation, or * | OK*
+        answer OK
         '''),
     'search in the hex view': (files_of_volume, '''
         open image.bin

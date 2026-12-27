@@ -25,6 +25,7 @@ HEADERS += uefitool.h \
  gifreader.h \
  pcxreader.h \
  tgareader.h \
+ webpreader.h \
  gotobasedialog.h \
  gotoaddressdialog.h \
  hexlineedit.h \
@@ -303,6 +304,7 @@ SOURCES += uefitool_main.cpp \
  gifreader.cpp \
  pcxreader.cpp \
  tgareader.cpp \
+ webpreader.cpp \
  hexlineedit.cpp \
  ffsfinder.cpp \
  hexspinbox.cpp \

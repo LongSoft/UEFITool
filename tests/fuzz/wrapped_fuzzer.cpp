@@ -25,7 +25,7 @@
  FUZZ_TARGET_ZSTD does the same with Zstandard, or unpacks its input.
 
  FUZZ_TARGET_JPEG gives its input to the reader of JPEG pictures, which only the window has. There is no image.
- FUZZ_TARGET_PICTURES gives it to those of GIF, PCX and TGA pictures, one after the other.
+ FUZZ_TARGET_PICTURES gives it to those of GIF, PCX, TGA and WebP pictures, one after the other.
  */
 
 #include <algorithm>
@@ -37,6 +37,7 @@
 #include "../../UEFITool/jpegreader.h"
 #include "../../UEFITool/pcxreader.h"
 #include "../../UEFITool/tgareader.h"
+#include "../../UEFITool/webpreader.h"
 #include "../../common/compression/deflate_tight.h"
 #include "../../common/compression/intel_split_code.h"
 #include "../../common/compression/lz4.h"
@@ -299,6 +300,7 @@ extern "C" int LLVMFuzzerTestOneInput(const unsigned char* data, size_t size)
     checkReader(readGifPixels, picture);
     checkReader(readPcxPixels, picture);
     checkReader(readTgaPixels, picture);
+    checkReader(readWebpPixels, picture);
 #else
 #error                                                                                                            \
     "Define one of FUZZ_TARGET_NVRAM, _ME, _FIT, _AMD, _SPLITCODE, _PKCS7, _DEFLATE, _LZ4, _ZSTD, _JPEG, _PICTURES"

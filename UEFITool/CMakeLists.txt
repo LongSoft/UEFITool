@@ -35,6 +35,7 @@ SET(PROJECT_HEADERS
  gifreader.h
  pcxreader.h
  tgareader.h
+ webpreader.h
  gotobasedialog.h
  gotoaddressdialog.h
 )
@@ -67,6 +68,7 @@ SET(PROJECT_SOURCES
  gifreader.cpp
  pcxreader.cpp
  tgareader.cpp
+ webpreader.cpp
  hexlineedit.cpp
  ffsfinder.cpp
  hexspinbox.cpp

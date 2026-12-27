@@ -9,7 +9,7 @@
  THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
  WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
- The tests of the readers of GIF, PCX and TGA pictures.
+ The tests of the readers of GIF, PCX, TGA and WebP pictures.
  */
 
 #include <string>
@@ -17,6 +17,8 @@
 #include "../../UEFITool/gifreader.h"
 #include "../../UEFITool/pcxreader.h"
 #include "../../UEFITool/tgareader.h"
+#include "../../UEFITool/webpreader.h"
+#include "../../common/utility.h"
 #include "image_helpers.h"
 #include "unit_tests.h"
 
@@ -347,6 +349,92 @@ TEST_CASE("Damaged TGA pictures don't give pixels, or give all of them")
     CHECK(statusOf(readTgaPixels, tga(3, 24, 0, tgaPixels)) == U_NOT_IMPLEMENTED);
     CHECK(statusOf(readTgaPixels, tga(colors, 8, 0, tgaPixels)) == U_NOT_IMPLEMENTED);
     CHECK(statusOf(readTgaPixels, tga(colors, 24, 0x10, tgaPixels)) == U_NOT_IMPLEMENTED);
+}
+
+// Pictures of 19 x 13 pixels: a lossless one with the colors of webpColor, a lossy one with its opacity in a chunk
+// of its own, a lossy one without any, and an animation of two pictures
+const char losslessWebp[] =
+    "5249464654000000574542505650384C480000002F120003101F201048FC2D861821488168E35FC739C2C04E4B2C20287ACEF428"
+    "387BA090B6B6A689B0258A6622FC6A2D843FA400228820A2FF4500F940AADB553C3B9D808DA2FF6C";
+const char lossyWebpWithOpacity[] =
+    "524946469000000057454250565038580A000000100000001200000C0000414C50481700000001B98CE87F8048DB66FEB5CEC3E8"
+    "D969C4044C4031D445005650382052000000B003009D012A13000D003EED42B756A9A2A6A41801301D896C009D3284784F800061"
+    "058E2A0000FEE93C411D447206748FD7EB0CE8DA105292CCCBB906F7499AFCA1753C75AB18DD6AC7CFFC877DDCA00000";
+const char lossyWebp[] =
+    "524946465E000000574542505650382052000000F003009D012A13000D003EED42B756A9A2A6A41801301D896C009D3284784F80"
+    "44AB0181446C31C000FEE93C411D447206748FD7EAD4590F3982B0931E9F70F7CDBE5697CED1B4DF739AD2A2BC1AC8780000";
+const char animatedWebp[] =
+    "52494646A200000057454250565038580A000000020000001200000C0000414E494D06000000FFFFFFFF0000414E4D4638000000"
+    "0000000000001200000C0000640000025650384C1F0000002F12000300B98CE87FECA2E8D1FF809080F0C1FFBF9A3A0D831C1380"
+    "14CA2200414E4D46360000000000000000001200000C0000640000005650384C1E0000002F12000300B98CE87FEC220AD2FF8090"
+    "80E0FF714DEDFF1CC40410A11601";
+
+const UINT32 webpWidth = 19;
+const UINT32 webpHeight = 13;
+
+UINT32 webpColor(const UINT32 x, const UINT32 y)
+{
+    static const UINT32 colors[] = { 0x14283CFF, 0x50647880, 0x8CA0B400, 0xC8DCF0FF };
+    return colors[(x / 3 + y) % 4];
+}
+
+TEST_CASE("Lossless WebP pictures give their pixels, also the colors of transparent ones")
+{
+    checkPicture(readWebpPixels, bytesOf(losslessWebp), webpWidth, webpHeight, webpColor);
+}
+
+TEST_CASE("Lossy WebP pictures give their pixels, with their opacity if they have one")
+{
+    static const struct {
+        const char* hex;
+        UINT32 crc; // Of the colors of all pixels
+        UINT32 first;
+        UINT32 inside; // At 7, 5
+        UINT32 last;
+    } cases[] = {
+        { lossyWebpWithOpacity, 0x09D5EC5E, 0x1F03B1FF, 0x59648C9B, 0xE4E3290F },
+        { lossyWebp, 0x0525A34D, 0x1E04AFFF, 0x57668AFF, 0xE1E527FF },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        PicturePixels pixels;
+        REQUIRE(readWebpPixels(toBytes(bytesOf(cases[i].hex)), pixels) == U_SUCCESS);
+        REQUIRE(pixels.width == webpWidth);
+        REQUIRE(pixels.height == webpHeight);
+        REQUIRE(pixels.colors.size() == (size_t)webpWidth * webpHeight * PICTURE_BYTES_PER_PIXEL);
+        CHECK(colorAt(pixels, 0, 0) == cases[i].first);
+        CHECK(colorAt(pixels, 7, 5) == cases[i].inside);
+        CHECK(colorAt(pixels, webpWidth - 1, webpHeight - 1) == cases[i].last);
+        CHECK((UINT32)crc32(0, pixels.colors.data(), (uInt)pixels.colors.size()) == cases[i].crc);
+    }
+}
+
+TEST_CASE("Animated, large and damaged WebP pictures don't give pixels, or give all of them")
+{
+    static const size_t losslessDimensions = 21;
+    static const size_t lossyDimensions = 26;
+    const std::string lossless = bytesOf(losslessWebp);
+    checkDamaged(readWebpPixels, lossless, lossless.size());
+    checkDamaged(readWebpPixels, bytesOf(lossyWebpWithOpacity), bytesOf(lossyWebpWithOpacity).size());
+    checkDamaged(readWebpPixels, bytesOf(lossyWebp), bytesOf(lossyWebp).size());
+    CHECK(statusOf(readWebpPixels, bytesOf(animatedWebp)) == U_NOT_IMPLEMENTED);
+    CHECK(statusOf(readWebpPixels, with(lossless, 0, "RIFX")) == U_INVALID_IMAGE);
+    // 2800h and 3FFFh pixels in each direction are more than PICTURE_MAX_PIXELS, and 2000h x A00h are as many
+    CHECK(statusOf(readWebpPixels, with(lossless, losslessDimensions, std::string("\xFF\xE7\xFF\x19", 4)))
+          == U_OUT_OF_MEMORY);
+    CHECK(statusOf(readWebpPixels, with(bytesOf(lossyWebp), lossyDimensions, std::string("\x00\x28\x00\x28", 4)))
+          == U_OUT_OF_MEMORY);
+    CHECK(statusOf(readWebpPixels, with(lossless, losslessDimensions, std::string("\xFF\xDF\x7F\x12", 4)))
+          == U_INVALID_IMAGE);
+    const std::string largest = with(bytesOf(lossyWebp), lossyDimensions, "\xFF\x3F\xFF\x3F");
+    CHECK(statusOf(readWebpPixels, largest) == U_OUT_OF_MEMORY);
+    std::string withOpacity = bytesOf(lossyWebpWithOpacity);
+    static const size_t extendedDimensions = 24;
+    const size_t dimensions = withOpacity.find("\x9D\x01\x2A") + 3;
+    withOpacity = with(withOpacity, dimensions, "\xFF\x3F\xFF\x3F");
+    CHECK(statusOf(readWebpPixels, withOpacity) == U_INVALID_IMAGE); // The two headers don't agree
+    withOpacity = with(withOpacity, extendedDimensions, std::string("\xFE\x3F\x00\xFE\x3F\x00", 6));
+    CHECK(statusOf(readWebpPixels, withOpacity) == U_OUT_OF_MEMORY);
 }
 
 TEST_SUITE_END();

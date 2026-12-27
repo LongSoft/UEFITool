@@ -87,6 +87,10 @@ IF(UEFITOOL_TESTS_SANITIZE)
                               PROPERTIES COMPILE_OPTIONS -fno-sanitize=alignment)
   SET_SOURCE_FILES_PROPERTIES(${COMMON}/third-party/LZMA/SDK/C/LzmaEnc.c
                               PROPERTIES COMPILE_OPTIONS -fno-sanitize=undefined)
+  # The inverse transform of libwebp overflows for coefficients that only a damaged picture has. The result is a
+  # wrong color, which is limited to a byte
+  SET_SOURCE_FILES_PROPERTIES(${COMMON}/third-party/libwebp/src/dsp/dec.c
+                              PROPERTIES COMPILE_OPTIONS -fno-sanitize=signed-integer-overflow)
 ENDIF()
 
 IF(UEFITOOL_TESTS_SANITIZE_THREADS)
@@ -121,7 +125,8 @@ IF(UEFITOOL_TESTS_FUZZ)
   ENDFOREACH()
   TARGET_SOURCES(uefitool_jpeg_fuzzer PRIVATE ../UEFITool/jpegreader.cpp)
   TARGET_SOURCES(uefitool_pictures_fuzzer PRIVATE ../UEFITool/gifreader.cpp ../UEFITool/pcxreader.cpp
-                 ../UEFITool/tgareader.cpp)
+                 ../UEFITool/tgareader.cpp ../UEFITool/webpreader.cpp)
+  TARGET_LINK_LIBRARIES(uefitool_pictures_fuzzer PRIVATE uefitool_webp)
   # The target of the lists of changes, on an image made with the helpers of the unit tests, whose checks are off
   ADD_EXECUTABLE(uefitool_changelist_fuzzer fuzz/changelist_fuzzer.cpp unit/image_helpers.cpp
                  unit/parsed_image.cpp)
@@ -210,7 +215,7 @@ ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/image_helpers.cpp
                ../UEFIBuilder/console.cpp unit/builderconsole_tests.cpp
                ../UEFITool/jpegreader.cpp unit/jpegreader_tests.cpp
                ../UEFITool/gifreader.cpp ../UEFITool/pcxreader.cpp ../UEFITool/tgareader.cpp
-               unit/picturereaders_tests.cpp
+               ../UEFITool/webpreader.cpp unit/picturereaders_tests.cpp
                unit/files_tests.cpp
                ../UEFIBuilder/uefibuilder.cpp unit/uefibuilder_tests.cpp
                unit/buildsession_tests.cpp

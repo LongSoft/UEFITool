@@ -5,7 +5,9 @@ JPEG, BMP, PNG, GIF, PCX, TGA and WebP pictures, such as the logo shown at start
 - **Code:** `pictures.h` has the structures, `pictures.cpp` the parser, `pictures_tests.cpp` the tests.
 - **Window:** `UEFITool/pictureviewer.*` shows a picture. Qt reads PNG and BMP, the latter once `simplifiedBmp`
   took out what Qt doesn't know. For the kinds that not every Qt reads there are `UEFITool/jpegreader.*`,
-  `gifreader.*`, `pcxreader.*` and `tgareader.*`. Of an animated GIF the window shows the first picture.
+  `gifreader.*`, `pcxreader.*`, `tgareader.*` and `webpreader.*`, which calls
+  [libwebp](../../third-party/README.md#libwebp). Of an animated GIF the window shows the first picture, and it
+  shows no animated WebP picture.
 - **Items:** one item for each picture, without children.
 
 | Item type | Subtype | Shown as |
