@@ -30,10 +30,10 @@ enum ActionTypes {
 };
 }
 
-// Types
+// Types. The size of their number makes the compiler refuse one too many
 namespace Types {
-enum ItemTypes {
-    Root = 60,
+enum ItemTypes : UINT8 {
+    Root = 1, // An index without an item has the type 0
     Capsule,
     Image,
     Region,
