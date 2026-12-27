@@ -509,6 +509,42 @@ TEST_CASE("Ranges that run past the image are not compared")
     CHECK(outcomeOf(image, 0x21).notes.empty());
 }
 
+TEST_CASE("A change to a boot block that firmware writes anew from a signed copy is noted")
+{
+    PlainImage image;
+    BOOT_BLOCK_COPY_RECORD bootBlock = { };
+    bootBlock.offset = 0x20;
+    bootBlock.size = 0x10;
+    REQUIRE(image.model.addRecord(image.root, bootBlock));
+    const std::string note =
+        "At the next start, the firmware writes the boot block at 20h anew from its signed copy, "
+        "which undoes the changes there";
+    const std::pair<UINT32, size_t> places[] = { { 0x1F, 0 }, { 0x20, 1 }, { 0x2F, 1 }, { 0x30, 0 } };
+    for (size_t i = 0; i < sizeof(places) / sizeof(places[0]); i++) {
+        CAPTURE(i);
+        const BuildOutcome outcome = outcomeOf(image, places[i].first);
+        CHECK(summary(outcome).empty());
+        REQUIRE(outcome.notes.size() == places[i].second);
+        if (!outcome.notes.empty()) {
+            CHECK(str(outcome.notes[0].text) == note);
+            CHECK(outcome.notes[0].index == image.root);
+        }
+    }
+
+    // Firmware doesn't use a copy that the changes broke, or one for another place
+    PlainImage other;
+    for (UINT32 i = 0; i < 2; i++) {
+        CAPTURE(i);
+        UByteArray changed = image.bytes;
+        changed[0x20] = 'X';
+        const ParsedImage before = { image.bytes, image.model, image.messages };
+        const ParsedImage after = { changed, other.model, other.messages };
+        CHECK(judgeBuild(before, after, ItemChanges(), noLog).notes.empty());
+        bootBlock.offset = 0x10;
+        REQUIRE(other.model.addRecord(other.root, bootBlock));
+    }
+}
+
 TEST_CASE("A core of the firmware that isn't there any more is a question")
 {
     const std::string core =

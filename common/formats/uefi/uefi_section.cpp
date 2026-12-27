@@ -35,6 +35,7 @@
 #include "../ami/ami_sign_on.h"
 #include "../dell/dell_component_list.h"
 #include "../hp/hp_boot_block.h"
+#include "../hp/hp_boot_copy.h"
 #include "../insyde/insyde_sbb_digest.h"
 #include "../intel/intel_ppam.h"
 #include "../misc/picture_list.h"
@@ -1235,6 +1236,9 @@ USTATUS parseRawSectionBody(ParserContext & context, const UModelIndex & index)
     if (isLenovoObbDigestFile(parentFileGuid) && parseLenovoObbDigest(context, index) == U_SUCCESS)
         return U_SUCCESS;
     if (parentFileGuid == INSYDE_SBB_DIGEST_FILE_GUID && parseInsydeSbbDigest(context, index) == U_SUCCESS)
+        return U_SUCCESS;
+    if (parentFileGuid == HP_BOOT_COPY_SIGNATURE_FILE_GUID
+        && parseHpBootCopySignature(context, index) == U_SUCCESS)
         return U_SUCCESS;
     if (parentFileGuid == PHOENIX_CMOS_MAP_FILE_GUID && parsePhoenixCmosMap(context, index) == U_SUCCESS)
         return U_SUCCESS;

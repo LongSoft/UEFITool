@@ -796,6 +796,7 @@ private:
     void judgeEffects(const std::vector<BuildEffect> & effects);
     void judgeCopies();
     void judgeCopiedRanges();
+    void judgeBootBlockCopies();
     void judgeCores();
     bool hasGapInFront(const UModelIndex & update, int updatesInFront) const;
     void judgeMicrocodeGap(const UModelIndex & update, std::set<const void*> & behindGaps);
@@ -1052,6 +1053,52 @@ void BuildJudge::judgeCopiedRanges()
     }
 }
 
+// An item that tells of a boot block that firmware writes anew
+struct BootBlockCopy {
+    BOOT_BLOCK_COPY_RECORD bootBlock;
+    UModelIndex index;
+};
+
+static void collectBootBlockCopies(const TreeModel & model, const UModelIndex & index,
+                                   std::vector<BootBlockCopy> & found)
+{
+    BootBlockCopy copy = { BOOT_BLOCK_COPY_RECORD(), index };
+    if (model.record(index, copy.bootBlock))
+        found.push_back(copy);
+    for (int i = 0; i < model.rowCount(index); i++)
+        collectBootBlockCopies(model, model.index(i, 0, index), found);
+}
+
+static bool hasBootBlockCopy(const std::vector<BootBlockCopy> & copies, const BOOT_BLOCK_COPY_RECORD & bootBlock)
+{
+    for (size_t i = 0; i < copies.size(); i++) {
+        if (copies[i].bootBlock.offset == bootBlock.offset && copies[i].bootBlock.size == bootBlock.size)
+            return true;
+    }
+    return false;
+}
+
+// The changed boot block works until then, and a copy that the changes break isn't used, so this is no question
+void BuildJudge::judgeBootBlockCopies()
+{
+    std::vector<BootBlockCopy> copies;
+    std::vector<BootBlockCopy> copiesAfter;
+    collectBootBlockCopies(before.model, before.model.index(0, 0), copies);
+    collectBootBlockCopies(after.model, after.model.index(0, 0), copiesAfter);
+    for (size_t i = 0; i < copies.size(); i++) {
+        const BOOT_BLOCK_COPY_RECORD & bootBlock = copies[i].bootBlock;
+        const UByteArray bytes = after.bytes.mid((int)bootBlock.offset, (int)bootBlock.size);
+        if (!hasBootBlockCopy(copiesAfter, bootBlock)
+            || bytes == before.bytes.mid((int)bootBlock.offset, (int)bootBlock.size))
+            continue;
+        outcome.notes.push_back(lineOf(
+            copies[i].index,
+            usprintf("At the next start, the firmware writes the boot block at %Xh anew from its signed copy, "
+                     "which undoes the changes there",
+                     (UINT32)bootBlock.offset)));
+    }
+}
+
 // Nothing in the image has to point at a core, so only its type tells that the machine can't start without it
 void BuildJudge::judgeCores()
 {
@@ -1253,6 +1300,7 @@ static bool isAboutOwnHash(const UINT32 message)
         case HpMessages::HashTableHssSignatureInvalid:
         case HpMessages::HashTableRsaSignatureInvalid:
         case HpMessages::VolumeSignatureInvalid:
+        case HpMessages::BootCopySignatureInvalid:
         case ControllerMessages::EneSignatureInvalid:
         case ControllerMessages::HpSignatureInvalid:
         case ControllerMessages::SmscSignatureInvalid:
@@ -1708,6 +1756,7 @@ BuildOutcome BuildJudge::judge()
     judgeEffects(effects);
     judgeCopies();
     judgeCopiedRanges();
+    judgeBootBlockCopies();
     judgeCores();
     judgeMicrocode();
     for (size_t i = 0; i < effects.size(); i++) {

@@ -284,6 +284,7 @@ ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/image_helpers.cpp
                ${COMMON}/formats/fujitsu/fujitsu_flash_map_tests.cpp
                ${COMMON}/formats/fujitsu/fujitsu_packed_tests.cpp
                ${COMMON}/formats/hp/hp_boot_block_tests.cpp
+               ${COMMON}/formats/hp/hp_boot_copy_tests.cpp
                ${COMMON}/formats/hp/hp_controller_firmware_tests.cpp
                ${COMMON}/formats/hp/hp_copy_table_tests.cpp
                ${COMMON}/formats/hp/hp_flash_log_tests.cpp

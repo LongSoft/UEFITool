@@ -48,6 +48,7 @@
 #include "dell/dell_wlan_firmware.h"
 #include "fujitsu/fujitsu_packed.h"
 #include "hp/hp_boot_block.h"
+#include "hp/hp_boot_copy.h"
 #include "hp/hp_controller_firmware.h"
 #include "hp/hp_copy_table.h"
 #include "hp/hp_flash_log.h"
@@ -150,6 +151,8 @@ static const RawAreaFormat formatTable[] = {
       parseDellWlanFirmware },
     { HP_BOOT_BLOCK_VALUE, WHOLE_VALUE, 0, Types::HpBootBlock, 0,
       hpBootBlockSize, parseHpBootBlock },
+    { HP_BOOT_BLOCK_VALUE2, WHOLE_VALUE, 0, Types::HpBootCopyMark, 0,
+      hpBootCopyMarkSize, parseHpBootCopyMark },
     { HP_BOOT_BLOCK_VALUE2, WHOLE_VALUE, 0, Types::HpBootBlock, 0,
       hpBootBlockSize, parseHpBootBlock },
     { HP_COPY_TABLE_VALUE, HP_COPY_TABLE_VALUE_MASK, 0, Types::HpCopyTable, 0,

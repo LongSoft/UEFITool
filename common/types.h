@@ -305,6 +305,7 @@ enum ItemTypes : UINT8 {
     // ASUS's log of the machine's data, and one version of a piece of it
     GpnvStore,
     GpnvBlock,
+    HpBootCopyMark,
 };
 }
 

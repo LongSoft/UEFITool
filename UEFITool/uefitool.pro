@@ -135,6 +135,7 @@ HEADERS += uefitool.h \
  ../common/formats/fujitsu/fujitsu_flash_map.h \
  ../common/formats/fujitsu/fujitsu_packed.h \
  ../common/formats/hp/hp_boot_block.h \
+ ../common/formats/hp/hp_boot_copy.h \
  ../common/formats/hp/hp_controller_firmware.h \
  ../common/formats/hp/hp_copy_table.h \
  ../common/formats/hp/hp_flash_log.h \
@@ -403,6 +404,7 @@ SOURCES += uefitool_main.cpp \
  ../common/formats/fujitsu/fujitsu_flash_map.cpp \
  ../common/formats/fujitsu/fujitsu_packed.cpp \
  ../common/formats/hp/hp_boot_block.cpp \
+ ../common/formats/hp/hp_boot_copy.cpp \
  ../common/formats/hp/hp_controller_firmware.cpp \
  ../common/formats/hp/hp_copy_table.cpp \
  ../common/formats/hp/hp_flash_log.cpp \

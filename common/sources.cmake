@@ -77,6 +77,7 @@ SET(COMMON_SOURCES
  formats/fujitsu/fujitsu_flash_map.cpp
  formats/fujitsu/fujitsu_packed.cpp
  formats/hp/hp_boot_block.cpp
+ formats/hp/hp_boot_copy.cpp
  formats/hp/hp_controller_firmware.cpp
  formats/hp/hp_copy_table.cpp
  formats/hp/hp_flash_log.cpp

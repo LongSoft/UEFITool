@@ -5,7 +5,8 @@ are verified:
 
 - in newer firmware, the [signature page](hp_signature_page.md) of the main volume and the [boot
   block](hp_boot_block.md);
-- in older firmware, the [signature of a volume](hp_volume_signature.md).
+- in older firmware, the [signature of a volume](hp_volume_signature.md) and the one of the
+  [boot block copy](hp_boot_copy.md).
 
 - **Code:** `hp_signature.h` and `hp_signature.cpp` open a signature with the key of the image and record the range
   it covers. `hp_signature_tests.cpp` tests this over the blocks with the signatures.

@@ -660,6 +660,7 @@ static bool cutsRawArea(const UINT8 type)
         case Types::FujitsuPackedData:
         case Types::AbsoluteAgent:
         case Types::HpBootBlock:
+        case Types::HpBootCopyMark:
         case Types::HpSignaturePage:
         case Types::HpCopyTable:
         case Types::HpFlashLog:

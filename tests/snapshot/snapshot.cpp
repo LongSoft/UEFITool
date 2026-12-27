@@ -383,6 +383,7 @@ static std::string recordText(const TreeModel & model, const UModelIndex & index
     RECOVERY_PATH_RECORD recoveryPath;
     PE32_IMAGE_SECTION_RECORD pe32;
     IMAGE_RELOCATIONS_RECORD relocations;
+    BOOT_BLOCK_COPY_RECORD bootBlock;
     if (decode(record, volume)) {
         o
             << "volume ffsVersion="
@@ -459,6 +460,8 @@ static std::string recordText(const TreeModel & model, const UModelIndex & index
         o << "split-item firstSize=" << hex(splitItem.firstSize) << " restBase=" << hex(splitItem.restBase);
     else if (decode(record, splitItemRest))
         o << "split-item-rest itemBase=" << hex(splitItemRest.itemBase);
+    else if (decode(record, bootBlock))
+        o << "boot-block-copy offset=" << hex(bootBlock.offset) << " size=" << hex(bootBlock.size);
     else if (decode(record, reference)) {
         o
             << "reference encoding="

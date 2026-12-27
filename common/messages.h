@@ -452,6 +452,7 @@ enum HpMessage {
     HashTableHssSignatureInvalid = MessageFormats::Hp + 9,
     HashTableRsaSignatureInvalid = MessageFormats::Hp + 10,
     VolumeSignatureInvalid = MessageFormats::Hp + 11,
+    BootCopySignatureInvalid = MessageFormats::Hp + 12,
 };
 }
 
