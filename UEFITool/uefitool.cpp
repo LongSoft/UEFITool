@@ -1763,8 +1763,9 @@ void UEFITool::readWindowSettings()
 }
 
 // The columns from the name to the subtype keep the widths the user gives them, and the text takes the rest. Until
-// then they have room for this many characters, which fits the GUID of a file in a volume and most other values
-static const int startingCharacters[] = { 46, 9, 16, 13 };
+// then they have room for this many characters, which fits the GUID of a file in a volume, the names of nearly all
+// types and those of the common subtypes, with one character for the margins
+static const int startingCharacters[] = { 46, 9, 21, 16 };
 static const int savedColumns = sizeof(startingCharacters) / sizeof(startingCharacters[0]);
 static const int widthStep = 5; // Starting widths are rounded to a multiple of this many pixels
 
