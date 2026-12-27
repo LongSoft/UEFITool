@@ -165,14 +165,62 @@ class Rules(unittest.TestCase):
               <action name="actionOptions"><property name="text"><string>&amp;Options &amp;&amp; more</string>
                 </property><property name="shortcut"><string>Ctrl+O</string></property></action>
               <action name="actionSave"><property name="text"><string>Save &amp;&amp; &amp;Quit</string></property>
-                </action>
-              <action name="actionTools"><property name="text"><string>&amp;Tools</string></property></action>
+                <property name="shortcut"><string>Ctrl+S</string></property></action>
+              <action name="actionTools"><property name="text"><string>&amp;Tools</string></property>
+                <property name="shortcut"><string>Ctrl+J</string></property></action>
             </widget></ui>
             ''')
         self.assertEqual(lint.access_key('Save && &Quit'), 'q')
         self.assertIsNone(lint.access_key('Fish && Chips'))
         self.assertEqual(lint.gui_keys(ui), ['menu menuFile: &o in actionOpen, actionOptions',
                                              'shortcut Ctrl+O: actionOpen, actionOptions'])
+
+    FORM = ('<ui><widget class="QMenuBar" name="menuBar"><widget class="QMenu" name="menuItem">'
+            '<property name="title"><string>&amp;Item</string></property>'
+            '<addaction name="actionCut"/><addaction name="separator"/><addaction name="actionHashes"/></widget>'
+            '<addaction name="menuItem"/></widget>%s</ui>')
+
+    @staticmethod
+    def action(name, text, shortcut=''):
+        """An action as Qt's designer writes it"""
+        key = '<property name="shortcut"><string>%s</string></property>' % shortcut if shortcut else ''
+        return ('<action name="%s"><property name="text"><string>%s</string></property>%s</action>'
+                % (name, text.replace('&', '&amp;'), key))
+
+    def test_entries_without_a_letter_or_a_key_are_found(self):
+        ui = self.FORM % (self.action('actionCut', 'Cut') + self.action('actionHashes', '&Hashes', 'Ctrl+J'))
+        self.assertEqual(lint.gui_keys(ui), ['menu menuItem: actionCut has no access key',
+                                             'shortcut: actionCut has none'])
+
+    def test_a_key_that_the_code_sets_counts(self):
+        ui = self.FORM % (self.action('actionCut', '&Cut') + self.action('actionHashes', '&Hashes', 'Ctrl+J'))
+        for call in ('setShortcut(QKeySequence("Ctrl+X"))', 'setShortcuts(QKeySequence::Cut)'):
+            self.assertEqual(lint.gui_keys(ui, {'a.cpp': 'ui->actionCut->%s;' % call}), [])
+
+    def test_a_key_that_a_system_keeps_for_itself_is_found(self):
+        ui = self.FORM % (self.action('actionCut', '&Cut', 'Ctrl+Alt+D') +
+                          self.action('actionHashes', '&Hashes', 'Ctrl+J'))
+        found = lint.gui_keys(ui)
+        self.assertEqual(len(found), 1, found)
+        self.assertTrue(found[0].startswith('shortcut Ctrl+Alt+D: actionCut never gets it, as macOS '), found)
+
+    def test_a_menu_put_together_in_the_code_is_judged_as_a_whole(self):
+        ui = self.FORM % (self.action('actionCut', '&Cut', 'Ctrl+X') +
+                          self.action('actionCopy', '&Copy', 'Ctrl+C') +
+                          self.action('actionHashes', '&Hashes', 'Ctrl+J'))
+        code = ('QList<QAction*> actions = ui->menuItem->actions();\n'
+                'const int hashes = actions.indexOf(ui->actionHashes);\n'
+                'QMenu::exec(actions << ui->actionCopy, gp);\nui->actionCut->trigger();\n')
+        self.assertEqual(lint.gui_keys(ui, {'a.cpp': code}),
+                         ['menu menuItem in a.cpp: &c in actionCopy, actionCut'])
+
+    def test_entries_that_the_code_adds_need_letters_too(self):
+        code = ('void A::show()\n{\n    menu.addAction(tr("Copy as hex"));\n'
+                '    menu.addAction(tr("&Copy"));\n'
+                '    menu.addAction(tr("&Clear"));\n}\n\nvoid B::show()\n{\n    menu.addAction(tr("&Copy"));\n'
+                '    menu.addAction(QString(text).replace("&", "&&"));\n}\n')
+        self.assertEqual(lint.menu_entry_faults(code), [(3, '"Copy as hex" has no access key'),
+                                                        (5, '"&Clear" shares &c with "&Copy"')])
 
     def test_vendored_code_is_skipped(self):
         for path in ('common/third-party/LZMA/x.h', 'tests/third_party/doctest/doctest.h'):

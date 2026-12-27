@@ -793,7 +793,7 @@ SCENARIOS = {
           > menu: *, Extract body..., Replace as is...*
         select 0.2.0
         menu
-          > menu: *, Insert into..., Replace as is..., Replace body..., Keep in place, *
+          > menu: *, Insert into..., Replace as is..., Replace body..., Keep in place
         select 0.2.0.0
         menu
           > menu: *Insert into..., Insert before..., Insert after..., Replace as is..., Replace body..., Remove, *
@@ -1021,13 +1021,13 @@ SCENARIOS = {
           > dialog: message | AAAAAAAA-*can't be replaced, as AAAAAAAA-* is replaced already | OK*
         answer OK
         menu Take back this change
-          > menu: *, Remove, Keep in place, Take back this change, *
+          > menu: *, Remove, Keep in place, Take back this change
         tell tree
           > tree: current 0.0.0 | AAAAAAAA-0000-0000-0000-000000000000 | File
         tell tab
           > tab: gray
         menu
-          > menu: *, Remove, Keep in place, Expand*
+          > menu: *, Remove, Keep in place
         '''),
     'changes of all kinds': (files_of_volume, '''
         open image.bin
@@ -2679,6 +2679,7 @@ SCENARIOS = {
           > gray: MessagesClear, MessagesCopy, MessagesCopyAll, ExtractUncompressed, GoBack
           > gray: GoForward, SelectReferencedItem, UncompressedHexView, ViewPicture, GoToAddress
           > gray: ExportDiscoveredGuids, ExportDiscoveredKeys
+          > sweep: actionTakeBackLast became gray
         tell dialog
           > dialog: none
         '''),

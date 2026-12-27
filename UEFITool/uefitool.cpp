@@ -1749,17 +1749,14 @@ void UEFITool::contextMenuEvent(QContextMenuEvent* event)
     // There is nothing to do with free space, but an inserted item can be taken back
     const QModelIndex index = changedModel->mapToSource(shown);
     if (!index.isValid() || model->type(index) != Types::FreeSpace) {
-        QAction itemSeparator(nullptr);
-        itemSeparator.setSeparator(true);
-        QAction treeSeparator(nullptr);
-        treeSeparator.setSeparator(true);
+        QAction separator(nullptr);
+        separator.setSeparator(true);
         // The referenced items are used often, so they come right after the hex views, before the hashes
         QList<QAction*> actions = ui->menuItemActions->actions();
         const int hashes = (int)actions.indexOf(ui->actionHashes);
         actions.insert(hashes, ui->actionSelectReferencedItem);
-        actions.insert(hashes + 1, &itemSeparator);
-        QMenu::exec(
-            actions << &treeSeparator << ui->actionExpandItemRecursively << ui->actionCollapseItemRecursively, gp);
+        actions.insert(hashes + 1, &separator);
+        QMenu::exec(actions, gp);
     }
 }
 

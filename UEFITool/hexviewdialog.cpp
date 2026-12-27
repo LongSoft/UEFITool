@@ -79,8 +79,8 @@ void HexViewDialog::showCopyMenu(const QPoint & position)
 {
     const bool hasSelection = hexView->hexCursor()->hasSelection();
     QMenu menu(this);
-    QAction* const copyAsHex = menu.addAction(tr("Copy as hex"));
-    QAction* const copyAsBytes = menu.addAction(tr("Copy as bytes"));
+    QAction* const copyAsHex = menu.addAction(tr("Copy as &hex"));
+    QAction* const copyAsBytes = menu.addAction(tr("Copy as &bytes"));
     copyAsHex->setEnabled(hasSelection);
     copyAsBytes->setEnabled(hasSelection);
     const QAction* const chosen = menu.exec(hexView->viewport()->mapToGlobal(position));

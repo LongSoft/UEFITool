@@ -35,8 +35,11 @@
   repository's .clang-format. Older lines keep their style; format_changed formats only what changed.
 - format-unstable: a changed file that clang-format lays out differently on a second pass, as it does with
   some declarations followed by an overlong comment. No pass leaves it alone, so builds and diffs never show it.
-- gui-keys (reported as menu and shortcut): two entries of one menu of UEFITool/uefitool.ui with the same
-  access key (the letter after &), or one shortcut held by two actions; Qt then picks one without a word.
+- gui-keys (reported as menu and shortcut): an entry of a menu of UEFITool/uefitool.ui without an access key (the
+  letter after &) or without a shortcut in the form and the code, two entries of one menu with the same access key,
+  one shortcut held by two actions, as Qt then picks one without a word, or a shortcut that a system keeps for
+  itself. A menu that the code puts together from the entries of others is judged as a whole.
+- menu-entry: an entry that the code adds to a menu without an access key, or with the one of another entry there
 - unpacked: a structure that a header with packed ones declares outside of its packing, which works only as long
   as its fields happen to be aligned
 - host-copy: memcpy of image bytes into a plain integer of two bytes or more, tests included. It gives the value on
@@ -674,9 +677,64 @@ def access_key(text):
     return m.group(1).lower() if m else None
 
 
-def gui_keys(ui_text):
-    """Access keys shared by two entries of one menu, and shortcuts held by two actions, of a Qt .ui file"""
+# Shortcuts that don't reach the program, or do something else in all of them. Ctrl is the Command key on macOS
+SYSTEM_KEYS = {
+    'Ctrl+Alt+D': 'macOS shows or hides the Dock with it, and GNOME the desktop',
+    'Ctrl+Alt+L': 'some Linux desktops lock the screen with it',
+    'Ctrl+Alt+T': 'some Linux desktops open a terminal with it',
+    'Ctrl+H': 'macOS hides the program with it',
+    'Ctrl+Alt+H': 'macOS hides the other programs with it',
+    'Ctrl+M': 'macOS minimizes the window with it',
+    'Ctrl+Alt+M': 'macOS minimizes all windows with it',
+    'Ctrl+Shift+Q': 'macOS logs the user out with it',
+    'Ctrl+Space': 'macOS opens its search with it',
+    'Ctrl+Alt+Space': 'macOS opens a search window with it',
+    'Ctrl+Tab': 'macOS switches between programs with it',
+    'Ctrl+Shift+3': 'macOS takes a picture of the screen with it',
+    'Ctrl+Shift+4': 'macOS takes a picture of the screen with it',
+    'Ctrl+Shift+5': 'macOS takes a picture of the screen with it',
+    'Ctrl+Alt+Esc': 'macOS lists programs to stop with it',
+    'Ctrl+Alt+Del': 'Windows keeps it for itself',
+    'Ctrl+Shift+Esc': 'Windows opens the Task Manager with it',
+    'Ctrl+Esc': 'Windows opens the Start menu with it',
+    'Alt+Tab': 'Windows switches between programs with it',
+    'Alt+Esc': 'Windows switches between programs with it',
+    'Alt+Space': 'Windows opens the menu of the window with it',
+    'Alt+F4': 'Windows closes the window with it',
+}
+
+
+def shared_letters(texts):
+    """(letter, names) of each access key that several entries of a menu have, given as {name: text}"""
+    holders = {}
+    for name, text in texts.items():
+        holders.setdefault(access_key(text), []).append(name)
+    return [(key, names) for key, names in sorted(holders.items(), key=lambda h: h[0] or '')
+            if key and len(names) > 1]
+
+
+def menu_entry_faults(code):
+    """(line, what) of each entry with a fixed text that the code adds to a menu without a letter of its own"""
+    out = []
+    for start, body in function_bodies(code):
+        seen = {}
+        for m in re.finditer(r'(\w+)(?:\.|->)addAction\(tr\("([^"]*)"', body):
+            menu, text, key = m.group(1), m.group(2), access_key(m.group(2))
+            line = line_of(code, start + m.start())
+            if not key:
+                out.append((line, '"%s" has no access key' % text))
+            elif (menu, key) in seen:
+                out.append((line, '"%s" shares &%s with "%s"' % (text, key, seen[menu, key])))
+            else:
+                seen[menu, key] = text
+    return out
+
+
+def gui_keys(ui_text, codes=None):
+    """What is wrong with the access keys and the shortcuts of the menus of a Qt .ui file. codes are the sources
+    that go with it, as {path: text}, which can set shortcuts and put menus together from the entries of others"""
     root = ET.fromstring(ui_text)
+    codes = codes or {}
 
     def prop(element, name):
         found = element.find("property[@name='%s']/string" % name)
@@ -684,22 +742,35 @@ def gui_keys(ui_text):
 
     texts = {a.get('name'): prop(a, 'text') for a in root.iter('action')}
     shortcuts = {}
-    for name in texts:
-        key = prop(root.find(".//action[@name='%s']" % name), 'shortcut')
+    for action in root.iter('action'):
+        key = prop(action, 'shortcut')
         if key:
-            shortcuts.setdefault(key, []).append(name)
+            shortcuts.setdefault(key, []).append(action.get('name'))
+    set_in_code = {name for code in codes.values()
+                   for name in re.findall(r'ui->(\w+)->setShortcuts?\(', code)}
     menus = {m.get('name'): m for m in root.iter('widget') if m.get('class') in ('QMenu', 'QMenuBar')}
-    out = []
+    entries = {}
     for menu_name, menu in sorted(menus.items()):
-        keys = {}
-        for entry in menu.findall('addaction'):
-            name = entry.get('name')
-            text = texts.get(name) if name in texts else prop(menus[name], 'title') if name in menus else ''
-            key = access_key(text or '')
-            if key:
-                keys.setdefault(key, []).append(name)
-        out += ['menu %s: &%s in %s' % (menu_name, k, ', '.join(v)) for k, v in sorted(keys.items()) if len(v) > 1]
+        names = [e.get('name') for e in menu.findall('addaction') if e.get('name') != 'separator']
+        entries[menu_name] = {n: texts[n] if n in texts else prop(menus[n], 'title') if n in menus else ''
+                              for n in names}
+    out = []
+    for menu_name, menu in entries.items():
+        out += ['menu %s: %s has no access key' % (menu_name, name) for name, text in menu.items()
+                if not access_key(text)]
+        out += ['menu %s: &%s in %s' % (menu_name, key, ', '.join(names)) for key, names in shared_letters(menu)]
+    for path, code in sorted(codes.items()):
+        for m in re.finditer(r'ui->(\w+)->actions\(\)(.*?QMenu::exec\([^;]*);', code, re.S):
+            menu = {n: texts[n] for n in re.findall(r'ui->(\w+)', m.group(2)) if n in texts}
+            menu.update(entries.get(m.group(1), {}))
+            out += ['menu %s in %s: &%s in %s' % (m.group(1), path, key, ', '.join(sorted(names)))
+                    for key, names in shared_letters(menu)]
     out += ['shortcut %s: %s' % (k, ', '.join(v)) for k, v in sorted(shortcuts.items()) if len(v) > 1]
+    with_keys = {name for names in shortcuts.values() for name in names} | set_in_code
+    in_menus = {name for menu in entries.values() for name in menu if name in texts}
+    out += ['shortcut: %s has none' % name for name in sorted(in_menus - with_keys)]
+    out += ['shortcut %s: %s never gets it, as %s' % (key, ', '.join(names), SYSTEM_KEYS[key])
+            for key, names in sorted(shortcuts.items()) if key in SYSTEM_KEYS]
     return out
 
 
@@ -816,7 +887,10 @@ def text_findings(repo, base, check_shape=True):
     ui = os.path.join(repo, 'UEFITool', 'uefitool.ui')
     if os.path.exists(ui):
         with open(ui, encoding='utf-8') as f:
-            out += ['gui-keys UEFITool/uefitool.ui: ' + finding for finding in gui_keys(f.read())]
+            form = f.read()
+        codes = {p: texts[p] for p in paths if p.startswith('UEFITool/') and p.endswith('.cpp')}
+        out += ['gui-keys UEFITool/uefitool.ui: ' + finding for finding in gui_keys(form, codes)]
+        out += ['menu-entry %s:%d: %s' % (p, n, what) for p in codes for n, what in menu_entry_faults(codes[p])]
     return out
 
 

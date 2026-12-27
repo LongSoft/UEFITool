@@ -507,6 +507,9 @@
    <property name="text">
     <string>Load &amp;list of changes...</string>
    </property>
+   <property name="shortcut">
+    <string>Ctrl+Alt+S</string>
+   </property>
   </action>
   <action name="actionSaveChanges">
    <property name="enabled">
@@ -514,6 +517,9 @@
    </property>
    <property name="text">
     <string>Sa&amp;ve list of changes...</string>
+   </property>
+   <property name="shortcut">
+    <string>Ctrl+Shift+S</string>
    </property>
   </action>
   <action name="actionKeepInPlace">
@@ -536,6 +542,9 @@
    </property>
    <property name="text">
     <string>&amp;Take back this change</string>
+   </property>
+   <property name="shortcut">
+    <string>Ctrl+Alt+Z</string>
    </property>
   </action>
   <action name="actionTakeBackLast">
@@ -677,7 +686,7 @@
     <bool>false</bool>
    </property>
    <property name="text">
-    <string>Se&amp;lect referenced item</string>
+    <string>Select &amp;referenced item</string>
    </property>
    <property name="shortcut">
     <string>Ctrl+T</string>
@@ -724,7 +733,7 @@
     <string>Un&amp;compressed hex view...</string>
    </property>
    <property name="shortcut">
-    <string>Ctrl+Alt+D</string>
+    <string>Ctrl+U</string>
    </property>
   </action>
   <action name="actionViewPicture">
@@ -733,6 +742,9 @@
    </property>
    <property name="text">
     <string>View &amp;picture...</string>
+   </property>
+   <property name="shortcut">
+    <string>Ctrl+P</string>
    </property>
   </action>
   <action name="actionLoadGuidDatabase">
@@ -789,6 +801,9 @@
    <property name="toolTip">
     <string>Write the items and messages, and all unpacked data, for other programs</string>
    </property>
+   <property name="shortcut">
+    <string>Ctrl+Shift+X</string>
+   </property>
   </action>
   <action name="actionUnloadGuidDatabase">
    <property name="text">
@@ -822,7 +837,7 @@
     <string>Load &amp;leaked key database...</string>
    </property>
    <property name="shortcut">
-    <string>Ctrl+Alt+L</string>
+    <string>Ctrl+Alt+P</string>
    </property>
   </action>
   <action name="actionLoadDefaultKeyDatabase">

@@ -149,8 +149,11 @@ Builder tab, and `uefitool_changes.cpp` has the actions, the questions and the s
 
 - **GUI actions:** exports use a save dialog per item (`QFileDialog::getSaveFileName`), not a folder picker. A
   new action is disabled in `UEFITool::init()`, which runs before every parse, and enabled only when there is
-  something to act on. Menu texts built from data double their ampersands. A shortcut joins the family of its
-  group (Ctrl+Shift for the variants of an action); lint reports shared access keys and shortcuts.
+  something to act on. Menu texts built from data double their ampersands.
+- **Keys of the menus:** every entry has a letter of its own in its menu (the one after `&`), also in the menu of
+  an item, which the code puts together from several menus, and a shortcut of its own. The shortcut joins the
+  family of its group (Ctrl+Shift for the variants of an action), and is none that a system keeps for itself. lint
+  reports what is missing or shared, and `sweep keys` in a scenario presses each key and tells what it triggers.
 
 ## More rules
 

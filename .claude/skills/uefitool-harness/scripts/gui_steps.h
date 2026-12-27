@@ -617,7 +617,9 @@ private:
             say("sweep: " + name + " became gray");
         else if (!isByKeys)
             action->trigger();
-        else if (!keys.isEmpty()) {
+        else if (keys.isEmpty())
+            say("sweep: " + name + " has no shortcut");
+        else {
             used.clear();
             pressKeys(keys);
             if (used != QStringList(name))
