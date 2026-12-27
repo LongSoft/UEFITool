@@ -121,6 +121,7 @@ file system GUID decides what the volume holds:
 | VOL-014 | warning | Non-UEFI data found in volume free space |
 | VOL-016 | error | Entry of the extended volume header at ... has an invalid size |
 | VOL-017 | error | RSA signature of the volume is invalid |
+| VOL-018 | warning | Volume free space is filled with FFh instead of 00h, which the erase polarity asks for |
 
 VOL-001 to VOL-003 come from the search of raw areas, which decides the size of a volume it finds. VOL-001 is no error,
 as all files of the volume are there.
@@ -131,6 +132,9 @@ as all files of the volume are there.
 - **Volumes in compressed data** aren't checked for alignment, because they are copied into memory before use.
 - **A weakly aligned volume** can lie at any address. Its files keep their alignment only where it was linked, so
   it can't be moved.
+- **Free space of FFh in a volume of erase polarity 0** breaks the rule that free space holds the byte of the erase
+  polarity, but there is no data in it. It is shown as free space, with VOL-018. The builder keeps to the byte that
+  is there, so that the space doesn't become a mix of both. Zeros in a volume of erase polarity 1 are data.
 - **A volume of an unknown file system** keeps its body in one piece. Its GUID is what isn't known about it, so
   VOL-009 is the only message for that.
 - **A volume with only a header** names an area that holds no files yet, and is kept as a volume.

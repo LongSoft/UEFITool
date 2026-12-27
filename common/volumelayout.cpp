@@ -40,6 +40,7 @@ struct VolumeFacts {
     UINT32 oldSize;
     UINT32 newSize;
     UINT8 emptyByte;
+    UINT8 freeSpaceByte; // Not the empty byte in a volume whose free space is filled wrong
     UINT8 ffsVersion;
     UINT8 revision;
     EFI_GUID padFileGuid;
@@ -65,8 +66,14 @@ static VolumeFacts factsOf(const TreeModel* model, const UModelIndex & volume, c
     facts.oldSize = model->fullSize(volume);
     facts.newSize = facts.headerSize + bodySize;
     facts.emptyByte = volumeRecord.emptyByte;
+    facts.freeSpaceByte = volumeRecord.emptyByte;
     facts.ffsVersion = volumeRecord.ffsVersion;
     facts.revision = volumeRecord.revision;
+    for (int i = 0; i < model->rowCount(volume); i++) {
+        const UModelIndex child = model->index(i, 0, volume);
+        if (model->type(child) == Types::FreeSpace && !model->hasEmptyBody(child))
+            facts.freeSpaceByte = (UINT8)model->body(child).at(0);
+    }
 
     // The GUID most of its pad files have, as some firmware starts only with the one it knows
     const UByteArray noGuid(sizeof(EFI_GUID), (char)ERASED_BYTE);
@@ -482,7 +489,7 @@ static VolumeLayout layOutParts(const TreeModel* model, ItemPlaces & places, con
         if (isFreeSpace)
             freeSpace = position;
         if (found.offsets[i] > position && isFreeSpace)
-            layout.body += UByteArray((int)(found.offsets[i] - position), (char)facts.emptyByte);
+            layout.body += UByteArray((int)(found.offsets[i] - position), (char)facts.freeSpaceByte);
         else if (found.offsets[i] > position)
             layout.body += fillRoom(oldVolume, pads, facts, position, found.offsets[i]);
         if (i == placed.size())
@@ -504,7 +511,7 @@ static VolumeLayout layOutParts(const TreeModel* model, ItemPlaces & places, con
         position += toBoundary;
     }
     const UINT32 itemsEnd = facts.headerSize + (UINT32)layout.body.size();
-    layout.body += UByteArray((int)(facts.newSize - itemsEnd), (char)facts.emptyByte);
+    layout.body += UByteArray((int)(facts.newSize - itemsEnd), (char)facts.freeSpaceByte);
     layout.usedSpace = itemsEnd;
     if (freeSpace != 0)
         layout.usedSpace = freeSpace;

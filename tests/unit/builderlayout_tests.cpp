@@ -1002,6 +1002,37 @@ TEST_CASE("A file that is removed leaves a pad file or free space")
     CHECK(letters(refilled, firstItem(refilled.model, Types::Volume)) == "N.");
 }
 
+TEST_CASE("Free space of FFh keeps its byte in a volume whose erase polarity asks for zeros")
+{
+    // Files of these sizes need no bytes that align them
+    std::string files[] = { fileWith('A', 0x104), fileWith('B', 0x104) };
+    for (size_t i = 0; i < 2; i++)
+        files[i][offsetof(EFI_FFS_FILE_HEADER, State)] = '\x07';
+    std::string volume = volumeOf(files[0], files[1]);
+    stateErasePolarity0(volume);
+    const Parsed before(volume);
+    REQUIRE(letters(before, firstItem(before.model, Types::Volume)) == "AB.");
+
+    // The warning about the byte names the place of the free space, so the messages aren't the same text
+    const char* warning = "Volume free space is filled with FFh";
+    REQUIRE(before.messagesWith(warning) == 1);
+    std::string images[3];
+    REQUIRE(resized(before, 'B', 0x144, images[0]).error == ReplaceErrors::None);
+    REQUIRE(resized(before, 'B', 0x84, images[1]).error == ReplaceErrors::None);
+    REQUIRE(built(before, removing(before.file('B')), images[2]).error == ReplaceErrors::None);
+    for (size_t i = 0; i < 3; i++) {
+        CAPTURE(i);
+        const Parsed after(images[i]);
+        CHECK(images[i].size() == volume.size());
+        CHECK(after.messages.size() == before.messages.size());
+        CHECK(after.messagesWith(warning) == 1);
+        const UModelIndex parent = firstItem(after.model, Types::Volume);
+        const UModelIndex last = after.model.index(after.model.rowCount(parent) - 1, 0, parent);
+        CHECK(after.model.type(last) == Types::FreeSpace);
+        CHECK(isUniformByte(after.model.body(last), ERASED_BYTE));
+    }
+}
+
 // The last two items of the volume of an image: its free space, and the data the parser found behind it
 static void checkDataBehindFreeSpace(const Parsed & parsed, const std::string & data)
 {

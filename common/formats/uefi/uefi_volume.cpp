@@ -540,6 +540,16 @@ struct VolumeBody {
     bool probe;
 };
 
+// Free space has to hold the byte of the erase polarity. Some volumes of erase polarity 0 are filled with FFh
+// behind their files all the same, up to the end
+static bool isFilledWrong(const VolumeBody & volume, const UINT32 offset)
+{
+    const int headerSize = sizeof(EFI_FFS_FILE_HEADER);
+    return volume.emptyByte != ERASED_BYTE
+        && isUniformByte(volume.data.mid((int)offset, headerSize), ERASED_BYTE)
+        && isUniformByte(volume.data.mid((int)offset), ERASED_BYTE);
+}
+
 // The free space at the end of a volume, which ends the files. The used space the zero vector states is kept
 // when it ends where the free space starts. Non-empty data in it starts at a place aligned to 8 bytes, as files do
 static USTATUS parseVolumeFreeSpace(ParserContext & context, const VolumeBody & volume, const UINT32 offset)
@@ -556,9 +566,18 @@ static USTATUS parseVolumeFreeSpace(ParserContext & context, const VolumeBody & 
     }
 
     const UByteArray freeSpace = volume.data.mid(offset);
-    if (isUniformByte(freeSpace, volume.emptyByte)) {
-        model->addItem(volume.headerSize + offset, Types::FreeSpace, 0, UString("Volume free space"), UString(),
-                       UString(), UByteArray(), freeSpace, UByteArray(), volume.index);
+    const bool filledWrong = isFilledWrong(volume, offset);
+    if (filledWrong && volume.probe)
+        return U_STORES_NOT_FOUND;
+    if (filledWrong || isUniformByte(freeSpace, volume.emptyByte)) {
+        const UString name("Volume free space");
+        const UModelIndex index = model->addItem(volume.headerSize + offset, Types::FreeSpace, 0, name, UString(),
+                                                 UString(), UByteArray(), freeSpace, UByteArray(), volume.index);
+        if (filledWrong)
+            context.msgWarning(VolumeMessages::FreeSpaceFilledWrong,
+                               UString("Volume free space is filled with FFh instead of 00h, which the erase "
+                                       "polarity asks for"),
+                               index);
         return U_SUCCESS;
     }
     const UINT32 size = (UINT32)freeSpace.size();
@@ -776,7 +795,7 @@ USTATUS parseVolumeBody(ParserContext & context, const UModelIndex & index, cons
         const UINT32 remaining = volumeBodySize - fileOffset;
         const UByteArray header =
             volume.data.mid(fileOffset, (int)std::min((UINT32)sizeof(EFI_FFS_FILE_HEADER), remaining));
-        if (isUniformByte(header, volume.emptyByte)) {
+        if (isUniformByte(header, volume.emptyByte) || isFilledWrong(volume, fileOffset)) {
             const USTATUS result = parseVolumeFreeSpace(context, volume, fileOffset);
             if (result != U_SUCCESS)
                 return result;

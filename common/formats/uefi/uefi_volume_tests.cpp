@@ -353,6 +353,47 @@ TEST_CASE("A file whose extended size can't hold its header is non-UEFI data, an
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
+TEST_CASE("Free space of FFh is reported in a volume whose erase polarity asks for zeros")
+{
+    std::string file = ffsFile(0x11, EFI_FV_FILETYPE_RAW, std::string(8, 'D'));
+    file[offsetof(EFI_FFS_FILE_HEADER, State)] = '\x07';
+    std::string erased = ffsVolume(std::vector<std::string>(1, file), 0x1000);
+    stateErasePolarity0(erased);
+    const size_t end = 0x48 + file.size();
+    std::string zeros = erased;
+    zeros.replace(end, zeros.size() - end, zeros.size() - end, '\0');
+    std::string withData = erased;
+    withData[0x800] = 'X';
+    const char* wrongByte = "Volume free space is filled with FFh instead of 00h, "
+                            "which the erase polarity asks for";
+    const char* otherData = "Non-UEFI data found in volume free space";
+    const struct {
+        const std::string & volume;
+        UINT8 type;
+        const char* warning;
+    } cases[] = {
+        { erased, Types::FreeSpace, wrongByte },
+        { zeros, Types::FreeSpace, "" },
+        { withData, Types::Padding, otherData },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const UByteArray image = toBytes(cases[i].volume);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        const UModelIndex volume = firstItem(model, Types::Volume);
+        REQUIRE(model.rowCount(volume) == 2);
+        CHECK(model.type(model.index(0, 0, volume)) == Types::File);
+        const UModelIndex rest = model.index(1, 0, volume);
+        CHECK(model.type(rest) == cases[i].type);
+        CHECK(model.offset(rest) == end);
+        CHECK(hasMessage(parser, wrongByte) == (cases[i].warning == wrongByte));
+        CHECK(hasMessage(parser, otherData) == (cases[i].warning == otherData));
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
 TEST_CASE("A large file whose size doesn't fit in 32 bits has an invalid size")
 {
     // The low half of the size is that of the whole file, so a size cut to 32 bits looks right
