@@ -17,6 +17,7 @@
 #include <vector>
 #include "../../../tests/unit/image_helpers.h"
 #include "../../../tests/unit/unit_tests.h"
+#include "../../crypto/sha2.h"
 #include "../../ffsparser.h"
 #include "../../parserinvariants.h"
 #include "../../resolver.h"
@@ -165,6 +166,184 @@ TEST_CASE("The FIT of the second boot block says which pointer leads to it")
         CHECK(hasMessage(parser, "FIT table candidate found, but not referenced") != test.found);
         // The processor uses the one of the topmost block
         CHECK(hasMessage(parser, "FIT found at address FFFF0060h"));
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
+// Four blocks of 64 KB: the manifests of the second boot block, the volume its boot policy covers, the second boot
+// block and the topmost one. The policy covers the volume and, by its address after a top swap, the second block
+struct SecondPolicyImage {
+    // The FIT is in the second boot block, or behind the key manifest in the block of the manifests
+    explicit SecondPolicyImage(const bool fitInBlock = true)
+        : volume(topVolume(std::vector<std::string>(1, ffsFile(0x46, EFI_FV_FILETYPE_RAW, "backup"))))
+    {
+        const std::string keyManifest = keyManifestV1(keyManifestSignature65537);
+        manifests.push_back(ffsFile(0x41, EFI_FV_FILETYPE_RAW, keyManifest));
+        const UINT32 behind = (UINT32)(0x48 + ((manifests[0].size() + 7) & ~(size_t)7) + 0x18);
+        std::vector<std::pair<UINT64, UINT8>> entries;
+        entries.push_back(
+            std::make_pair((UINT64)topAddress(0x40000, 0x60), (UINT8)INTEL_FIT_TYPE_BOOT_GUARD_KEY_MANIFEST));
+        // The FIT with three entries takes 48h bytes with the header of its file
+        const UINT32 policyOffset = fitInBlock ? behind : behind + 0x48;
+        entries.push_back(std::make_pair((UINT64)topAddress(0x40000, policyOffset),
+                                         (UINT8)INTEL_FIT_TYPE_BOOT_GUARD_BOOT_POLICY));
+        const std::string fit = ffsFile(0x46, EFI_FV_FILETYPE_RAW, fitTable(entries));
+        if (fitInBlock) {
+            secondBlock = topVolume(std::vector<std::string>(1, fit), topAddress(0x10000, 0x60));
+        }
+        else {
+            manifests.push_back(fit);
+            secondBlock = topVolume(std::vector<std::string>(), topAddress(0x40000, behind));
+        }
+        segments.push_back(std::make_pair(topAddress(0x30000, 0), 0x10000U));
+        segments.push_back(std::make_pair(topAddress(0x10000, 0), 0x10000U));
+    }
+
+    UByteArray bytes() const
+    {
+        const std::string covered = volume + secondBlock;
+        UINT8 hash[SHA256_HASH_SIZE];
+        sha256(covered.data(), (unsigned long)covered.size(), hash);
+        const std::string stored(reinterpret_cast<const char*>(hash), SHA256_HASH_SIZE);
+        const HashList hashes(1, std::make_pair((UINT16)TCG_HASH_ALGORITHM_ID_SHA256, stored));
+        const std::string policy = bootPolicyV2(TCG_HASH_ALGORITHM_ID_NULL, std::string(), hashes, segments);
+        std::vector<std::string> files = manifests;
+        files.push_back(ffsFile(0x42, EFI_FV_FILETYPE_RAW, policy));
+        return toBytes(topVolume(files) + covered + topVolume(std::vector<std::string>()));
+    }
+
+    std::vector<std::string> manifests; // The files in front of the policy
+    std::string volume;
+    std::string secondBlock;
+    SegmentList segments;
+};
+
+static std::vector<INTEGRITY_RECORD> recordsOf(const TreeModel & model, const UModelIndex & item,
+                                               const UINT8 mechanism)
+{
+    std::vector<INTEGRITY_RECORD> records;
+    const std::vector<INTEGRITY_RECORD> all = integrityOf(model, item);
+    for (size_t i = 0; i < all.size(); i++) {
+        if (all[i].mechanism == mechanism)
+            records.push_back(all[i]);
+    }
+    return records;
+}
+
+static std::vector<INTEGRITY_RECORD> secondIbbRecords(const TreeModel & model)
+{
+    return recordsOf(model, firstItem(model, Types::BootGuardBootPolicy), IntegrityMechanisms::BootGuardIbb);
+}
+
+static const char secondIbbMismatch[] = "Boot Guard IBB hash of the second boot block mismatch";
+
+TEST_CASE("The boot policy of the second boot block covers the bytes that are at its addresses after a top swap")
+{
+    for (const bool fitInBlock : { true, false }) {
+        CAPTURE(fitInBlock);
+        const UByteArray image = SecondPolicyImage(fitInBlock).bytes();
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        REQUIRE(countItems(model, Types::BootGuardBootPolicy) == 1);
+        const std::vector<INTEGRITY_RECORD> records = secondIbbRecords(model);
+        REQUIRE(records.size() == 2);
+        const UINT32 places[] = { 0x10000, 0x20000 };
+        for (size_t i = 0; i < 2; i++) {
+            CAPTURE(i);
+            CHECK(records[i].mechanism == IntegrityMechanisms::BootGuardIbb);
+            CHECK(records[i].result == IntegrityResults::Valid);
+            CHECK(records[i].algorithm == TCG_HASH_ALGORITHM_ID_SHA256);
+            CHECK(records[i].group == records[0].group);
+            CHECK(records[i].offset == places[i]);
+            CHECK(records[i].size == 0x10000);
+        }
+        CHECK(str(model.info(firstItem(model, Types::BootGuardBootPolicy)))
+                  .find("\nIBB hash after a top swap: valid")
+              != std::string::npos);
+        CHECK_FALSE(hasMessage(parser, secondIbbMismatch));
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
+TEST_CASE("The signatures and the keys of the second boot block's manifests are verified too")
+{
+    const UByteArray image = SecondPolicyImage().bytes();
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex keyManifest = firstItem(model, Types::BootGuardKeyManifest);
+    const UModelIndex policy = firstItem(model, Types::BootGuardBootPolicy);
+    REQUIRE(keyManifest.isValid());
+    REQUIRE(policy.isValid());
+    // The key manifest of the test is signed, the policy isn't, and the manifest has the hash of another key
+    const std::vector<INTEGRITY_RECORD> manifestRecords =
+        recordsOf(model, keyManifest, IntegrityMechanisms::KeyManifestSignature);
+    REQUIRE(manifestRecords.size() == 1);
+    CHECK(manifestRecords[0].result == IntegrityResults::Valid);
+    CHECK(manifestRecords[0].offset == model.base(keyManifest));
+    const std::vector<INTEGRITY_RECORD> policyRecords =
+        recordsOf(model, policy, IntegrityMechanisms::BootPolicySignature);
+    REQUIRE(policyRecords.size() == 1);
+    CHECK(policyRecords[0].result == IntegrityResults::Invalid);
+    CHECK(str(model.info(keyManifest)).find("\nKey manifest signature: valid") != std::string::npos);
+    CHECK(str(model.info(policy)).find("\nBoot policy signature: invalid") != std::string::npos);
+    const UModelIndex manifests[] = { keyManifest, policy };
+    for (const UModelIndex & manifest : manifests)
+        CHECK(str(model.info(manifest)).find("\nBoot policy key hash: invalid") != std::string::npos);
+    // The Security tab is about the manifests that the processor reads first
+    CHECK(str(parser.getSecurityInfo()).find("chain of trust") == std::string::npos);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+TEST_CASE("A modified backup doesn't match the boot policy of the second boot block")
+{
+    UByteArray image = SecondPolicyImage().bytes();
+    image[0x18000] = '\x5A'; // In the volume's free space
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const std::vector<INTEGRITY_RECORD> records = secondIbbRecords(model);
+    REQUIRE(records.size() == 2);
+    CHECK(records[0].result == IntegrityResults::Invalid);
+    CHECK(records[1].result == IntegrityResults::Invalid);
+    CHECK(messageLevel(parser, secondIbbMismatch) == MessageLevels::Warning);
+    CHECK(
+        str(model.info(firstItem(model, Types::BootGuardBootPolicy))).find("\nIBB hash after a top swap: invalid")
+        != std::string::npos);
+}
+
+TEST_CASE("Without a backup, the boot policy of the second boot block protects nothing and is no fault")
+{
+    struct {
+        std::string place;                 // What lies where the policy has the volume, or nothing for the volume
+        std::pair<UINT32, UINT32> segment; // The first one of the policy
+        const char* info;
+    } cases[] = {
+        { std::string(0x10000, '\xFF'), std::make_pair(topAddress(0x30000, 0), 0x10000U),
+          "\nIBB hash after a top swap: not verified, no backup at FFFD0000h" },
+        { std::string(0x10000, '\x5E'), std::make_pair(topAddress(0x30000, 0), 0x10000U),
+          "\nIBB hash after a top swap: not verified, no backup at FFFD0000h" },
+        // Outside of the image, and across the start of the second boot block, which the swap moves away
+        { "", std::make_pair(topAddress(0x100000, 0), 0x10000U),
+          "\nIBB hash after a top swap: not verified, the segment at FFF00000h isn't whole in the image" },
+        { "", std::make_pair(topAddress(0x30000, 0x8000), 0x10000U),
+          "\nIBB hash after a top swap: not verified, the segment at FFFD8000h isn't whole in the image" },
+    };
+    for (const auto & test : cases) {
+        CAPTURE(test.info);
+        SecondPolicyImage blocks;
+        blocks.segments[0] = test.segment;
+        UByteArray image = blocks.bytes();
+        if (!test.place.empty())
+            image = image.left(0x10000) + toBytes(test.place) + image.mid(0x20000);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(secondIbbRecords(model).empty());
+        CHECK_FALSE(hasMessage(parser, secondIbbMismatch));
+        CHECK_FALSE(hasMessage(parser, "IBB protected range"));
+        CHECK(str(model.info(firstItem(model, Types::BootGuardBootPolicy))).find(test.info) != std::string::npos);
         CHECK(ParserInvariants(&model).verify(image).empty());
     }
 }

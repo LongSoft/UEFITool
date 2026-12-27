@@ -173,6 +173,7 @@ enum ProtectedRangeMessage {
     WithoutVolumeTopFile = MessageFormats::ProtectedRange + 17,
     BsisAlgorithmUnknown = MessageFormats::ProtectedRange + 18,
     BsisHashInvalid = MessageFormats::ProtectedRange + 19,
+    SecondIbbHashInvalid = MessageFormats::ProtectedRange + 20,
 };
 }
 

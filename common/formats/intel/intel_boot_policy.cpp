@@ -20,10 +20,12 @@
 #include "../../bytereader.h"
 #include "../../iteminfo.h"
 #include "../../parsercontext.h"
+#include "../../resolver.h"
 #include "../../types.h"
 #include "../../utility.h"
 #include "../formats.h"
 #include "../uefi/uefi_file.h"
+#include "../uefi/uefi_volume.h"
 
 struct PolicyHash {
     UINT16 algorithm;
@@ -681,12 +683,17 @@ static void keepIbbHashes(ParserContext & context, const UModelIndex & item, con
     }
 }
 
+static bool isHashedSegment(const INTEL_BOOT_POLICY_IBB_SEGMENT & segment)
+{
+    return segment.Flags == INTEL_BOOT_POLICY_IBB_SEGMENT_HASHED && isRange(segment.Address, segment.Size);
+}
+
 static void keepIbbSegments(ParserContext & context, const UModelIndex & item, const IbbElement & ibb)
 {
     const PolicyHash noHash = { TCG_HASH_ALGORITHM_ID_SHA256, UByteArray() };
     for (size_t i = 0; i < ibb.segments.size(); i++) {
         const INTEL_BOOT_POLICY_IBB_SEGMENT & segment = ibb.segments[i];
-        if (segment.Flags != INTEL_BOOT_POLICY_IBB_SEGMENT_HASHED || !isRange(segment.Address, segment.Size))
+        if (!isHashedSegment(segment))
             continue;
         PROTECTED_RANGE range = rangeOfPolicy(PROTECTED_RANGE_INTEL_BOOT_GUARD_IBB, item, noHash);
         range.Offset = segment.Address;
@@ -802,12 +809,17 @@ static void reportMissingParts(ParserContext & context, const UModelIndex & item
                          item);
 }
 
+static UByteArray keyBytes(const IntelKeySignature & keySignature)
+{
+    return UByteArray(reinterpret_cast<const char*>(keySignature.key.data()), (int)keySignature.key.size());
+}
+
 static UString signatureText(ParserContext & context, const UByteArray & data, const IntelBootPolicy & policy,
                              const BootGuardManifest & place, BootGuardChain & chain)
 {
     const BootGuardPart & part = bootGuardBootPolicy;
     const IntelKeySignature & keySignature = policy.keySignature;
-    const UByteArray key(reinterpret_cast<const char*>(keySignature.key.data()), (int)keySignature.key.size());
+    const UByteArray key = keyBytes(keySignature);
     if (place.checked)
         chain.policyKey = key;
     UString text = bootGuardKeyText(context, part, keySignature, place.item);
@@ -860,4 +872,132 @@ USTATUS showIntelBootPolicy(ParserContext & context, const UByteArray & data, co
     text += signatureText(context, policyData, policy, place, chain);
     context.securityInfo += text + UString("\n");
     return U_SUCCESS;
+}
+
+// The places in the image of the segments that are hashed, as they lie after a top swap. A segment that isn't
+// whole in the image then has the size 0
+static std::vector<PROTECTED_RANGE> segmentsAfterSwap(const ParserContext & context, const UModelIndex & item,
+                                                      const IbbElement & ibb, const UINT32 blockSize)
+{
+    const UINT64 addressDiff = context.imageState.addressDiff;
+    std::vector<PROTECTED_RANGE> segments;
+    for (size_t i = 0; i < ibb.segments.size(); i++) {
+        const INTEL_BOOT_POLICY_IBB_SEGMENT & segment = ibb.segments[i];
+        if (!isHashedSegment(segment))
+            continue;
+        const UINT64 last = (UINT64)segment.Address + segment.Size - 1;
+        const UINT64 start = swappedAddress(segment.Address, blockSize);
+        const bool isWhole = swappedAddress(last, blockSize) - start == segment.Size - 1
+            && start >= addressDiff
+            && ByteReader(context.openedImage).fits(start - addressDiff, segment.Size);
+        PROTECTED_RANGE range = { };
+        range.Source = item;
+        range.Offset = segment.Address;
+        if (isWhole) {
+            range.Offset = (UINT32)(start - addressDiff);
+            range.Size = segment.Size;
+        }
+        segments.push_back(range);
+    }
+    return segments;
+}
+
+// Compares the IBB hashes with those of the bytes. Hashes of unknown algorithms only leave them not verified. Of
+// several algorithms that match, the one with the lowest number is named, as for the first policy
+static UINT8 compareIbbHashes(const IbbElement & ibb, const UByteArray & bytes, UINT16 & algorithm)
+{
+    UINT8 result = IntegrityResults::NotVerified;
+    for (size_t i = 0; i < ibb.hashes.size(); i++) {
+        const PolicyHash & stored = ibb.hashes[i];
+        const UByteArray computed = hashOf(stored.algorithm, bytes);
+        if (computed.isEmpty() || isSm3Placeholder(stored))
+            continue;
+        if (computed != stored.hash) {
+            algorithm = stored.algorithm;
+            return IntegrityResults::Invalid;
+        }
+        if (result != IntegrityResults::Valid || stored.algorithm < algorithm)
+            algorithm = stored.algorithm;
+        result = IntegrityResults::Valid;
+    }
+    return result;
+}
+
+static bool startsWithVolume(const ParserContext & context, const UINT32 offset)
+{
+    UINT32 signature = 0;
+    return ByteReader(context.openedImage).read((UINT64)offset + EFI_FV_SIGNATURE_OFFSET, signature)
+        && signature == EFI_FV_SIGNATURE;
+}
+
+// The policy is made for a backup of the volumes the IBB starts with. The update writes this backup, and until
+// then, and in many images for good, other data is there. Such an image has no fault, it just can't start from the
+// second boot block. Only a volume in that place that doesn't match is a modified backup
+static void verifySecondIbb(ParserContext & context, const UModelIndex & item, const IbbElement & ibb,
+                            const UINT32 blockSize)
+{
+    const char label[] = "IBB hash after a top swap: ";
+    const std::vector<PROTECTED_RANGE> segments = segmentsAfterSwap(context, item, ibb, blockSize);
+    UByteArray bytes;
+    for (size_t i = 0; i < segments.size(); i++) {
+        if (segments[i].Size == 0) {
+            const UString text =
+                usprintf("not verified, the segment at %08Xh isn't whole in the image", segments[i].Offset);
+            context.model->addInfoLine(item, label + text);
+            return;
+        }
+        bytes += context.openedImage.mid(segments[i].Offset, segments[i].Size);
+    }
+    UINT16 algorithm = TCG_HASH_ALGORITHM_ID_NULL;
+    const UINT8 result = compareIbbHashes(ibb, bytes, algorithm);
+    if (segments.empty() || result == IntegrityResults::NotVerified)
+        return;
+    if (result == IntegrityResults::Invalid && !startsWithVolume(context, segments[0].Offset)) {
+        const UINT32 address = segments[0].Offset + (UINT32)context.imageState.addressDiff;
+        context.model->addInfoLine(item, label + usprintf("not verified, no backup at %08Xh", address));
+        return;
+    }
+
+    const bool matches = result == IntegrityResults::Valid;
+    if (matches) {
+        context.model->addInfoLine(item, label + UString("valid"));
+    }
+    else {
+        context.model->addInfoLine(item, label + UString("invalid"));
+        context.msgWarning(
+            ProtectedRangeMessages::SecondIbbHashInvalid,
+            UString("Boot Guard IBB hash of the second boot block mismatch, opened image may refuse "
+                    "to boot after a top swap"),
+            item);
+    }
+    context.integrityGroups++;
+    for (size_t i = 0; i < segments.size(); i++) {
+        context.addIntegrity(item, IntegrityMechanisms::BootGuardIbb, algorithm, result, context.integrityGroups,
+                             segments[i].Offset, segments[i].Size);
+    }
+}
+
+bool verifySecondBootPolicy(ParserContext & context, const UModelIndex & item, const UINT32 offset,
+                            const UINT32 blockSize, BootGuardChain & chain)
+{
+    const UByteArray data = context.model->full(item);
+    IntelBootPolicy policy;
+    if (!readIntelBootPolicy(ByteReader(data), offset, policy))
+        return false;
+    const UByteArray policyData = data.mid((int)offset, (int)policy.size);
+    std::vector<ElementContents> contents;
+    if (!readContents(policyData, policy, contents))
+        return false;
+    const bool wasVerified = isBootGuardSignatureVerified(context.model, bootGuardBootPolicy, item);
+    if (!wasVerified) {
+        chain.policyKey = keyBytes(policy.keySignature);
+        const BootGuardManifest place = { item, offset, true };
+        (void)bootGuardSignatureText(context, bootGuardBootPolicy, policy.keySignature,
+                                     policyData.left((int)policy.signedSize), place);
+    }
+    for (size_t i = 0; i < policy.elements.size(); i++) {
+        if (policy.elements[i].signature == INTEL_BOOT_POLICY_IBBS_SIGNATURE)
+            verifySecondIbb(context, item, contents[i].ibb, blockSize);
+    }
+    return !wasVerified;
 }

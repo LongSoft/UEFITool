@@ -214,11 +214,22 @@ UString bootGuardSignatureText(ParserContext & context, const BootGuardPart & pa
     return text + line.toString();
 }
 
+bool isBootGuardSignatureVerified(const TreeModel* model, const BootGuardPart & part, const UModelIndex & item)
+{
+    const std::vector<ItemRecord> records = model->records(item, RecordKinds::Integrity);
+    for (size_t i = 0; i < records.size(); i++) {
+        INTEGRITY_RECORD record;
+        if (ByteReader(records[i].data).read(0, record) && record.mechanism == part.mechanism)
+            return true;
+    }
+    return false;
+}
+
 // The fuses vouch for the key of the key manifest, and the key manifest for the one of the boot policy. Without
 // this link anyone could sign a boot policy, so the Security tab and the items of both manifests tell whether it
 // holds
-void verifyBootPolicyKeyHash(ParserContext & context, const BootGuardChain & chain,
-                             const UModelIndex & keyManifest, const UModelIndex & bootPolicy)
+UString verifyBootPolicyKeyHash(ParserContext & context, const BootGuardChain & chain,
+                                const UModelIndex & keyManifest, const UModelIndex & bootPolicy)
 {
     const UByteArray hash = hashOf(chain.policyKeyHashAlgorithm, chain.policyKey);
     const char* const label = "Boot policy key hash";
@@ -245,7 +256,7 @@ void verifyBootPolicyKeyHash(ParserContext & context, const BootGuardChain & cha
                         "stored in Boot Policy"),
                 bootPolicy);
     }
-    context.securityInfo += UString("Intel BootGuard chain of trust\n") + line.toString() + UString("\n");
     addBootGuardInfo(context, keyManifest, line.lines());
     addBootGuardInfo(context, bootPolicy, line.lines());
+    return line.toString();
 }

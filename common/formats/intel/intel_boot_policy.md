@@ -78,6 +78,21 @@ The platform configuration data has parts in it, each with `INTEL_BOOT_POLICY_PC
 - **Post-IBB hash:** of the part that the IBB verifies itself. The policy doesn't say which range that is.
 - **OBB hash:** of the BIOS behind the IBB, version 2 only. The policy doesn't say which range that is.
 
+### The policy of a second boot block
+
+A second boot block, which a [top swap](intel_fit.md) exchanges with the topmost one, has a FIT and a boot policy of its
+own. The segments of this policy are addresses for after the swap: the one of the boot block is that of the topmost block,
+where the second one is then. The other segments are a backup of the volumes that the first policy covers.
+
+The policy's info says what came out:
+
+| Line | Meaning |
+|------|---------|
+| `IBB hash after a top swap: valid` | the backup is there, and it is protected |
+| `IBB hash after a top swap: invalid` | a volume is where the backup belongs, but the hash is that of other bytes |
+| `IBB hash after a top swap: not verified, no backup at ...` | erased bytes or other data are there |
+| `IBB hash after a top swap: not verified, the segment at ... isn't whole in the image` | the place is outside of the image, or the swap would take the segment apart |
+
 ### The ranges of the manufacturer
 
 | Version | In policies of version | Entry |
@@ -114,6 +129,8 @@ Those about its signature and its key are in [intel_boot_guard.md](intel_boot_gu
 
 - **Only the policy that the FIT lists counts.** If it lists several that differ, none is checked, because nothing in the
   image says which one the processor takes.
+- **A missing backup is no fault.** Many images have the second boot block and its policy, but not the volumes that belong
+  to them. An update can write them later. So only a volume in their place with another hash gets a message.
 - **The hash of no data** as a Post-IBB hash means that there is no such range.
 - **The SM3 hash of four zero bytes** as an IBB hash is a placeholder. The hashes of the other algorithms count.
 

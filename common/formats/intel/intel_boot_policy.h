@@ -268,4 +268,10 @@ struct IntelPmdaRange {
 USTATUS showIntelBootPolicy(ParserContext & context, const UByteArray & data, const BootGuardManifest & place,
                             BootGuardChain & chain, std::vector<IntelPmdaRange> & pmdaRanges, ItemInfo & info);
 
+// Verifies the signature and the IBB hashes of the policy that the FIT of a second boot block leads to, and keeps
+// its key. A top swap exchanges this block with the topmost one, and the policy has the addresses for after it.
+// The policy's item says what came out. Returns false if there is no policy, or if it was verified before
+bool verifySecondBootPolicy(ParserContext & context, const UModelIndex & item, const UINT32 offset,
+                            const UINT32 blockSize, BootGuardChain & chain);
+
 #endif // INTEL_BOOT_POLICY_H

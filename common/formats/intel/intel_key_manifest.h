@@ -113,4 +113,9 @@ USTATUS parseIntelKeyManifest(ParserContext & context, const UByteArray & data, 
 USTATUS showIntelKeyManifest(ParserContext & context, const UByteArray & data, const BootGuardManifest & place,
                              BootGuardChain & chain, ItemInfo & info);
 
+// Verifies the signature of the manifest that the FIT of a second boot block leads to, and keeps the hash of the
+// boot policy's key. Returns false if there is no manifest
+bool verifySecondKeyManifest(ParserContext & context, const UModelIndex & item, const UINT32 offset,
+                             BootGuardChain & chain);
+
 #endif // INTEL_KEY_MANIFEST_H

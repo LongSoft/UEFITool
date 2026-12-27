@@ -194,6 +194,7 @@ The builder has no messages yet. An earlier one used the numbers 001 to 019, so 
 | RANGE-017 | warning | Protected ranges given by address (...) can't be verified, as no volume top file maps the image |  |
 | RANGE-018 | warning | Boot Guard BSIS protected range [...:...] uses unknown hash algorithm ... |  |
 | RANGE-019 | error | Boot Guard BSIS protected range [...:...] hash mismatch, opened image may refuse to boot |  |
+| RANGE-020 | warning | Boot Guard IBB hash of the second boot block mismatch, opened image may refuse to boot after a top swap | the backup was modified. Without a backup, only the info of the policy says so |
 
 ## ADDR: addresses of the image and the copies of volumes
 

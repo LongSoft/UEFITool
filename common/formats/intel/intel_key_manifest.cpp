@@ -188,16 +188,23 @@ static UString keyHashesText(const IntelKeySignature & keySignature)
     return text;
 }
 
+static void keepPolicyKeyHash(const IntelKeyManifest & manifest, BootGuardChain & chain)
+{
+    for (size_t i = 0; i < manifest.hashes.size(); i++) {
+        if (manifest.hashes[i].usage != INTEL_KEY_MANIFEST_USAGE_BOOT_POLICY)
+            continue;
+        chain.policyKeyHash = manifest.hashes[i].hash;
+        chain.policyKeyHashAlgorithm = manifest.hashes[i].algorithm;
+    }
+}
+
 // Keeps the hashes that other parts of the image are compared with
 static void keepHashes(ParserContext & context, const IntelKeyManifest & manifest, BootGuardChain & chain)
 {
+    keepPolicyKeyHash(manifest, chain);
     for (size_t i = 0; i < manifest.hashes.size(); i++) {
         const IntelKeyManifestHash & hash = manifest.hashes[i];
-        if (hash.usage == INTEL_KEY_MANIFEST_USAGE_BOOT_POLICY) {
-            chain.policyKeyHash = hash.hash;
-            chain.policyKeyHashAlgorithm = hash.algorithm;
-        }
-        else if (hash.usage == INTEL_KEY_MANIFEST_USAGE_PFR_ROOT_KEY) {
+        if (hash.usage == INTEL_KEY_MANIFEST_USAGE_PFR_ROOT_KEY) {
             context.pfrRootKeyHash = hash.hash;
             context.pfrRootKeyHashAlgorithm = hash.algorithm;
         }
@@ -244,4 +251,20 @@ USTATUS showIntelKeyManifest(ParserContext & context, const UByteArray & data, c
     text += bootGuardSignatureText(context, bootGuardKeyManifest, manifest.keySignature, signedData, place);
     context.securityInfo += text + UString("\n");
     return U_SUCCESS;
+}
+
+bool verifySecondKeyManifest(ParserContext & context, const UModelIndex & item, const UINT32 offset,
+                             BootGuardChain & chain)
+{
+    const UByteArray data = context.model->full(item);
+    IntelKeyManifest manifest;
+    if (!readIntelKeyManifest(ByteReader(data), offset, manifest))
+        return false;
+    keepPolicyKeyHash(manifest, chain);
+    if (isBootGuardSignatureVerified(context.model, bootGuardKeyManifest, item))
+        return true;
+    const BootGuardManifest place = { item, offset, true };
+    (void)bootGuardSignatureText(context, bootGuardKeyManifest, manifest.keySignature,
+                                 data.mid((int)offset, (int)manifest.signedSize), place);
+    return true;
 }

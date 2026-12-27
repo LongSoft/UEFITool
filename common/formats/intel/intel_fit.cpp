@@ -196,6 +196,7 @@ struct SecondFitPointer {
     UINT32 value;
     UINT64 address;  // Of the pointer itself
     UINT32 swapSize; // Of a boot block, if the value is for after a top swap, or else 0
+    UINT32 blockSize;
 };
 
 // A second boot block, which a top swap exchanges with the one below 4 GB, has a FIT pointer of its own at the
@@ -218,6 +219,7 @@ static bool findSecondPointer(const ParserContext & context, const UINT32 fitAdd
         found.value = pointer;
         found.address = pointerAddress;
         found.swapSize = swapped ? (UINT32)blockSize : 0;
+        found.blockSize = (UINT32)blockSize;
         return true;
     }
     return false;
@@ -712,8 +714,9 @@ static void showComponents(TreeModel* model, const FitTable & table, const std::
 static void verifyBootGuardChain(ParserContext & context, const FitBootGuard & bootGuard)
 {
     if (bootGuard.checkedKeyManifest.isValid() && bootGuard.checkedBootPolicy.isValid()) {
-        verifyBootPolicyKeyHash(context, bootGuard.chain, bootGuard.checkedKeyManifest,
-                                bootGuard.checkedBootPolicy);
+        const UString line = verifyBootPolicyKeyHash(context, bootGuard.chain, bootGuard.checkedKeyManifest,
+                                                     bootGuard.checkedBootPolicy);
+        context.securityInfo += UString("Intel BootGuard chain of trust\n") + line + UString("\n");
     }
     if (!bootGuard.acm.isValid())
         return;
@@ -796,6 +799,40 @@ static bool readMicrocodeAddress(const TreeModel* model, const UModelIndex & ite
     return true;
 }
 
+// The manifest that the first entry of this type leads to. A FIT lists one of each kind
+static bool findSecondManifest(const TreeModel* model, const UModelIndex & fit, const SecondFitPointer & pointer,
+                               const UINT8 type, ReferenceTarget & target)
+{
+    for (int i = 0; i < model->rowCount(fit); i++) {
+        const UModelIndex item = model->index(i, 0, fit);
+        INTEL_FIT_ENTRY entry;
+        const UByteArray bytes = model->header(item);
+        if (!ByteReader(bytes).read(0, entry) || entry.Type != type)
+            continue;
+        const REFERENCE_RECORD reference = addressReference(entry.Address, offsetof(INTEL_FIT_ENTRY, Address),
+                                                            sizeof(entry.Address), pointer.swapSize);
+        return resolveReference(model, item, reference, target);
+    }
+    return false;
+}
+
+// After a top swap the ACM verifies the manifests of the second boot block as it does those of the first one
+static void followSecondManifests(ParserContext & context, const UModelIndex & fit,
+                                  const SecondFitPointer & pointer)
+{
+    BootGuardChain chain;
+    ReferenceTarget keyManifest;
+    ReferenceTarget bootPolicy;
+    const bool hasKeyManifest =
+        findSecondManifest(context.model, fit, pointer, INTEL_FIT_TYPE_BOOT_GUARD_KEY_MANIFEST, keyManifest)
+        && verifySecondKeyManifest(context, keyManifest.item, keyManifest.offset, chain);
+    const bool hasBootPolicy =
+        findSecondManifest(context.model, fit, pointer, INTEL_FIT_TYPE_BOOT_GUARD_BOOT_POLICY, bootPolicy)
+        && verifySecondBootPolicy(context, bootPolicy.item, bootPolicy.offset, pointer.blockSize, chain);
+    if (hasKeyManifest && hasBootPolicy)
+        (void)verifyBootPolicyKeyHash(context, chain, keyManifest.item, bootPolicy.item);
+}
+
 // The FIT of a second boot block is the one that the processor reads after a top swap, with addresses for then
 static void followSecondFit(ParserContext & context, const UModelIndex & image, const UModelIndex & fit,
                             const SecondFitPointer & pointer)
@@ -820,6 +857,7 @@ static void followSecondFit(ParserContext & context, const UModelIndex & image, 
         if (resolveReference(model, item, reference, target))
             (void)context.addReference(item, reference);
     }
+    followSecondManifests(context, fit, pointer);
 }
 
 static bool leadsToUpdate(const TreeModel* model, const UModelIndex & item, const REFERENCE_RECORD & reference)

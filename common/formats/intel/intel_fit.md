@@ -26,8 +26,9 @@ The parser works in three steps:
 
 ## FITs that the processor doesn't read first
 
-Nothing but the references of their microcode entries is added for them, so that microcode can move and all entries
-still lead to it:
+For them, the references of their microcode entries are added, so that microcode can move and all entries still lead to
+it. Of the other entries, only the [key manifest](intel_key_manifest.md) and the [boot policy](intel_boot_policy.md) of a
+second boot block are followed. Their items say what came out, and the Security tab tells only of the first ones:
 
 - **The FIT of a second boot block** is on a recovery path, as the processor reads it after a top swap. If its pointer
   holds the address the FIT has after the swap, the addresses of its entries are taken for then as well

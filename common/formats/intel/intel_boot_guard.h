@@ -103,8 +103,12 @@ UString bootGuardSignatureText(ParserContext & context, const BootGuardPart & pa
                                const IntelKeySignature & keySignature, const UByteArray & signedData,
                                const BootGuardManifest & manifest);
 
-// Compares the hash in the key manifest with the key of the boot policy
-void verifyBootPolicyKeyHash(ParserContext & context, const BootGuardChain & chain,
-                             const UModelIndex & keyManifest, const UModelIndex & bootPolicy);
+// Whether the signature of the manifest was verified before, as entries of two FITs can lead to one manifest
+bool isBootGuardSignatureVerified(const TreeModel* model, const BootGuardPart & part, const UModelIndex & item);
+
+// Compares the hash in the key manifest with the key of the boot policy. Both items tell what came out, and it
+// returns their line
+UString verifyBootPolicyKeyHash(ParserContext & context, const BootGuardChain & chain,
+                                const UModelIndex & keyManifest, const UModelIndex & bootPolicy);
 
 #endif // INTEL_BOOT_GUARD_H
