@@ -551,6 +551,12 @@ USTATUS findNextRawAreaItem(ParserContext & context, RawAreaSearch & search, con
             if (!blockMapEnds) {
                 continue;
             }
+            // A longer header has a longer block map. Without any block the length is no length, and the bytes are
+            // a damaged copy of a header among other data
+            const bool isMapEmpty = entryOffset == (UINT64)volumeOffset + sizeof(EFI_FIRMWARE_VOLUME_HEADER);
+            const UINT32 emptyMapEnd = sizeof(EFI_FIRMWARE_VOLUME_HEADER) + 2 * sizeof(EFI_FV_BLOCK_MAP_ENTRY);
+            if (isMapEmpty && volumeHeader.HeaderLength > emptyMapEnd)
+                continue;
 
             // All checks passed, volume found
             item.type = Types::Volume;

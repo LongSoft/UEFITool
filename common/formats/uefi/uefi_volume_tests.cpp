@@ -296,6 +296,38 @@ TEST_CASE("A volume whose header doesn't fit in its length is reported and kept 
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
+TEST_CASE("A header without a block in its map is a volume only when it is as short as its map")
+{
+    const struct {
+        UINT32 blocks;
+        UINT32 length;
+        UINT32 headerLength;
+        bool isVolume;
+    } cases[] = {
+        { 1, 0x1000, 0x48, true }, { 0, 0, 0x48, true },       { 1, 0, 0x48, true },      { 0, 0x80, 0x50, false },
+        { 0x80, 0, 0x50, false },  { 0, 0x80, 0x0F00, false }, { 1, 0x1000, 0x50, true },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string volume = ffsVolume(std::vector<std::string>(), 0x1000);
+        const size_t map = sizeof(EFI_FIRMWARE_VOLUME_HEADER);
+        put(volume, map + offsetof(EFI_FV_BLOCK_MAP_ENTRY, NumBlocks), cases[i].blocks, 4);
+        put(volume, map + offsetof(EFI_FV_BLOCK_MAP_ENTRY, Length), cases[i].length, 4);
+        put(volume, offsetof(EFI_FIRMWARE_VOLUME_HEADER, HeaderLength), cases[i].headerLength, 2);
+        sumVolumeHeader(volume, cases[i].headerLength);
+        // A volume behind it is found either way
+        const UByteArray image = toBytes(volume + ffsVolume(std::vector<std::string>(), 0x1000));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        const int volumes = cases[i].isVolume ? 2 : 1;
+        CHECK(countItems(model, Types::Volume) == volumes);
+        const UModelIndex behind = model.findByBase(0x1000);
+        CHECK(model.type(behind) == Types::Volume);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
 TEST_CASE("A file whose extended size can't hold its header is non-UEFI data, and the files behind it are parsed")
 {
     // A large file in a volume of revision 2 and FFS version 2 keeps its size in the 4 bytes behind its header,
