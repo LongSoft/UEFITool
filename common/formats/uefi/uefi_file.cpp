@@ -459,8 +459,8 @@ static bool isAmiRomHoleGuid(const UByteArray & fileGuid)
     return false;
 }
 
-// The raw files named by their GUID that hold nothing that leads to UEFI PI. Returns false when the file isn't
-// one of them, or a parser of its GUID didn't recognize its data, which is then parsed as other raw files
+// The raw files that are known by their GUID. Returns false when the file isn't one of them, or a parser of its
+// GUID didn't recognize its data, which is then parsed as other raw files
 static bool parseNamedRawFile(ParserContext & context, const UByteArray & fileGuid, const UModelIndex & index,
                               USTATUS & result)
 {
@@ -471,18 +471,18 @@ static bool parseNamedRawFile(ParserContext & context, const UByteArray & fileGu
     // as other raw files
     if (fileGuid == NVRAM_NVAR_STORE_FILE_GUID && nvarStoreOrErased(model->body(index))) {
         model->setText(index, UString("NVAR store"));
-        result = parseNvarStore(context, index);
+        result = parseAmiNvar(context, index);
         context.verifyLater(ItemLists::NvarStores, index);
         return true;
     }
     if (fileGuid == NVRAM_NVAR_PEI_EXTERNAL_DEFAULTS_FILE_GUID) {
         model->setText(index, UString("NVRAM external defaults"));
-        result = parseNvarStore(context, index);
+        result = parseAmiNvar(context, index);
         return true;
     }
     if (fileGuid == NVRAM_NVAR_BB_DEFAULTS_FILE_GUID) {
         model->setText(index, UString("NVAR BB defaults"));
-        result = parseNvarStore(context, index);
+        result = parseAmiNvar(context, index);
         return true;
     }
     if (fileGuid == PHOENIX_HASH_FILE_GUID) {
@@ -505,9 +505,6 @@ static bool parseNamedRawFile(ParserContext & context, const UByteArray & fileGu
 static USTATUS parseRawFileData(ParserContext & context, const UModelIndex & index)
 {
     TreeModel* model = context.model;
-    // UEFIFind's default mode searches the body for volumes only, which it then looks for
-    if (!context.nonPiParsing)
-        return parseRawArea(context, index);
     if (parseAmiNvar(context, index, true) == U_SUCCESS) {
         model->setText(index, UString("NVAR store"));
         // Files of other types hold default values, which firmware only reads
@@ -541,15 +538,14 @@ static bool parseRawFileBody(ParserContext & context, const UModelIndex & index,
     (void)model->record(index, fileRecord);
     const UByteArray fileGuid(reinterpret_cast<const char*>(&fileRecord.guid), sizeof(EFI_GUID));
 
-    // The data an AMI ROM hole is kept for can be a volume or other known items, so UEFIFind's default mode, which
-    // parses UEFI PI and what leads to it, parses it too
+    // The data an AMI ROM hole is kept for can be a volume or other known items
     if (isAmiRomHoleGuid(fileGuid)) {
         model->setText(index, UString("AMI ROM hole"));
         context.addPin(index, PinReasons::RomHole);
         result = parseRawArea(context, index);
         return true;
     }
-    if (context.nonPiParsing && parseNamedRawFile(context, fileGuid, index, result))
+    if (parseNamedRawFile(context, fileGuid, index, result))
         return true;
 
     // Brute-force mode tries the body as an image once the normal parse is done, which it keeps
@@ -700,9 +696,8 @@ USTATUS parsePadFileBody(ParserContext & context, const UModelIndex & index)
 
     // Check for that data to be recovery startup AP data for x86
     // https://github.com/tianocore/edk2/blob/stable/202011/BaseTools/Source/C/GenFv/GenFvInternalLib.c#L106
-    // The data is found as an item of the raw area, as are the FIT and the components it lists behind it.
-    // UEFIFind's default mode looks for none of them, so there the data is like any other in a padding file
-    if (context.nonPiParsing && padding.left(STARTUP_AP_DATA_SIZE) == STARTUP_AP_DATA_X86_128K) {
+    // The data is found as an item of the raw area, as are the FIT and the components it lists behind it
+    if (padding.left(STARTUP_AP_DATA_SIZE) == STARTUP_AP_DATA_X86_128K) {
         model->setName(index, UString("Startup AP data padding file"));
         return parseRawArea(context, index, dataOffset);
     }

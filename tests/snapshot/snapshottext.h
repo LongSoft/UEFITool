@@ -41,11 +41,7 @@ std::string messageLine(const Message & message);
 // A line of a build log, with the items it names as its reason
 std::string buildLogLine(const BuildLogEntry & entry);
 
-// The options of a parse, for the image and for those built from its tree
-struct ParseOptions {
-    bool bruteForce;
-    bool findMode;
-};
-USTATUS parseImage(FfsParser & parser, const ParseOptions & options, const UByteArray & image);
+// Parses the image, or one that was built from its tree
+USTATUS parseImage(FfsParser & parser, const bool bruteForce, const UByteArray & image);
 
 #endif // SNAPSHOTTEXT_H

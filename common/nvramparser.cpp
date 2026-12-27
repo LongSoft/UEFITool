@@ -102,9 +102,6 @@ USTATUS parseNvramStores(ParserContext & context, const UModelIndex & index)
     const UINT32 bodySize = (UINT32)body.size();
     const ByteReader reader(body);
     const bool isInFdcStore = model->type(index) == Types::FdcStore;
-    // UEFIFind's default mode leaves the stores whole, and looks only for the volumes some images keep in the
-    // NVRAM volume, which can run past its end as in the normal parse
-    const bool parseStores = context.nonPiParsing;
     RawAreaSearch search(context, body, index);
     search.dataOffset = localOffset;
 
@@ -115,22 +112,14 @@ USTATUS parseNvramStores(ParserContext & context, const UModelIndex & index)
         UINT32 itemSize = 0;
         RawAreaItem found;
         // An FDC store holds nothing but variable stores
-        const bool storeFound = parseStores
-            && (variableStoreFormats.find(search, offset, offset, found)
-                || (!isInFdcStore && nvramFormats.find(search, offset, offset, found)));
+        const bool storeFound = variableStoreFormats.find(search, offset, offset, found)
+            || (!isInFdcStore && nvramFormats.find(search, offset, offset, found));
         if (storeFound) {
             addOtherData(context, index, body, itemsEnd, offset);
             itemsEnd = offset;
             if (found.format->parse(context, body.mid(offset, found.size), localOffset + offset, index)
                 == U_SUCCESS)
                 itemSize = found.size;
-        }
-        // UEFIFind's default mode doesn't parse stores, and steps over an FDC store: the header of this volume
-        // in it is a copy, not a volume
-        const UINT32 fdcSize = parseStores ? 0 : insydeFdcExtent(reader, offset);
-        if (fdcSize != 0) {
-            offset += fdcSize;
-            continue;
         }
         UINT64 volumeLength = 0;
         if (itemSize == 0 && !isInFdcStore)
@@ -149,10 +138,8 @@ USTATUS parseNvramStores(ParserContext & context, const UModelIndex & index)
         itemsEnd = offset;
     }
 
-    // An FDC store without any store in it stays a single item, as does an NVRAM volume without a volume in it
-    // in UEFIFind's default mode
-    const bool staysWhole = (isInFdcStore || !parseStores) && model->rowCount(index) == 0;
-    if (itemsEnd >= bodySize || staysWhole)
+    // An FDC store without any store in it stays a single item
+    if (itemsEnd >= bodySize || (isInFdcStore && model->rowCount(index) == 0))
         return U_SUCCESS;
     const UByteArray rest = body.mid(itemsEnd);
     if (isUniformByte(rest, NVRAM_ERASED_BYTE))
@@ -160,13 +147,4 @@ USTATUS parseNvramStores(ParserContext & context, const UModelIndex & index)
     else
         addOtherData(context, index, body, itemsEnd, bodySize);
     return U_SUCCESS;
-}
-
-// UEFIFind's default mode leaves NVAR stores whole
-USTATUS parseNvarStore(ParserContext & context, const UModelIndex & index, const UINT32 partOffset,
-                       const UINT32 partSize)
-{
-    if (!context.nonPiParsing)
-        return U_SUCCESS;
-    return parseAmiNvar(context, index, false, partOffset, partSize);
 }

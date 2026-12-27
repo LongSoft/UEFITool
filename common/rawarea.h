@@ -45,8 +45,7 @@ USTATUS parseRawArea(ParserContext & context, const UModelIndex & index, const U
 // placeOnly set, the search is for the place of the item behind another one: it gives no messages, and the size it
 // finds can be too large. Searches that go on in the same data share coveredEnd, the end of what a broken option
 // ROM, picture or HP table covers, so they don't read it again
-USTATUS findNextRawAreaItem(ParserContext & context, RawAreaSearch & search, const UINT32 start,
-                            RawAreaItem & item);
+USTATUS findNextRawAreaItem(RawAreaSearch & search, const UINT32 start, RawAreaItem & item);
 // Parses the gaps between the children of an item as data of any format. Without rawArea a gap becomes a padding
 // at once, and with recursive the gaps below the children are parsed too
 void parseGaps(ParserContext & context, const UModelIndex & index, const bool rawArea = true,

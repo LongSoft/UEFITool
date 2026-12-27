@@ -1787,7 +1787,7 @@ TEST_CASE(
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
-TEST_CASE("Without the parsers of data that isn't UEFI PI, NVRAM, ME and FIT data stay whole")
+TEST_CASE("DVAR stores in a raw file and behind the volumes, a volume in a raw file and the FIT are items")
 {
     // A raw file with a DVAR store, one with a volume, the FIT, and behind the top volume another DVAR store
     std::string dvar = std::string("DVAR") + std::string(4, '\0') + std::string(0xF8, '\xFF');
@@ -1803,33 +1803,16 @@ TEST_CASE("Without the parsers of data that isn't UEFI PI, NVRAM, ME and FIT dat
                                      + dvar
                                      + std::string(0xE00, '\xFF')
                                      + topVolume(files, topAddress(0x10000, fitOffset)));
-    // The ME region of the other image holds nothing the parser knows, and isn't empty
-    std::string meBytes = intelImage(false);
-    meBytes[0x1FFF] = '\0';
-    const UByteArray meImage = toBytes(meBytes);
-    for (int enabled = 0; enabled < 2; enabled++) {
-        CAPTURE(enabled);
-        TreeModel model;
-        FfsParser parser(&model);
-        parser.setNonPiParsing(enabled != 0);
-        REQUIRE(parser.parse(image) == U_SUCCESS);
-        CHECK(ParserInvariants(&model).verify(image).empty());
-        const int dvarStores = enabled ? 2 : 0;
-        CHECK(countItems(model, Types::DellDvarStore) == dvarStores);
-        // The volume in the raw file leads to files, so it is there either way
-        CHECK(countItems(model, Types::Volume) == 2);
-        CHECK(firstItem(model, Types::IntelFit).isValid() == (enabled != 0));
-
-        TreeModel meModel;
-        FfsParser meParser(&meModel);
-        meParser.setNonPiParsing(enabled != 0);
-        REQUIRE(meParser.parse(meImage) == U_SUCCESS);
-        CHECK(ParserInvariants(&meModel).verify(meImage).empty());
-        CHECK(hasMessage(meParser, "Unknown ME region format") == (enabled != 0));
-    }
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+    CHECK(countItems(model, Types::DellDvarStore) == 2);
+    CHECK(countItems(model, Types::Volume) == 2);
+    CHECK(firstItem(model, Types::IntelFit).isValid());
 }
 
-TEST_CASE("Without the parsers of data that isn't UEFI PI, only the data that leads to volumes is parsed")
+TEST_CASE("Volumes in an AMI ROM hole and in HP's boot block backup are found next to other vendor data")
 {
     // An option ROM, a volume whose AMI ROM hole file holds a volume and whose HP ROM layout file holds a table,
     // and HP's boot block backup with a packed volume
@@ -1841,25 +1824,20 @@ TEST_CASE("Without the parsers of data that isn't UEFI PI, only the data that le
                                      + std::string(0xC00, '\xFF')
                                      + ffsVolume(files)
                                      + hpBootBlock("$FVBBSIG", compressedFixedFile(), 0x2000));
-    for (int enabled = 0; enabled < 2; enabled++) {
-        CAPTURE(enabled);
-        TreeModel model;
-        FfsParser parser(&model);
-        parser.setNonPiParsing(enabled != 0);
-        REQUIRE(parser.parse(image) == U_SUCCESS);
-        CHECK(ParserInvariants(&model).verify(image).empty());
-        CHECK(countItems(model, Types::OptionRom) == enabled);
-        CHECK(countItems(model, Types::HpRomLayout) == enabled);
-        CHECK(countItems(model, Types::HpBootBlock) == 1);
-        CHECK(countItems(model, Types::Volume) == 3);
-        const UModelIndex romHole = firstItem(model, Types::File);
-        REQUIRE(romHole.isValid());
-        CHECK(model.text(romHole) == UString("AMI ROM hole"));
-    }
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+    CHECK(countItems(model, Types::OptionRom) == 1);
+    CHECK(countItems(model, Types::HpRomLayout) == 1);
+    CHECK(countItems(model, Types::HpBootBlock) == 1);
+    CHECK(countItems(model, Types::Volume) == 3);
+    const UModelIndex romHole = firstItem(model, Types::File);
+    REQUIRE(romHole.isValid());
+    CHECK(model.text(romHole) == UString("AMI ROM hole"));
 }
 
-TEST_CASE(
-    "Without the parsers of data that isn't UEFI PI, raw sections and NVRAM volumes are searched for volumes")
+TEST_CASE("Volumes in a raw section and behind the data of an NVRAM volume are found")
 {
     // A volume in a raw section of a freeform file, and an NVRAM volume that holds a volume behind its data,
     // which runs past its end
@@ -1867,16 +1845,12 @@ TEST_CASE(
         ffsVolume(std::vector<std::string>(1, ffsFile(0x43, EFI_FV_FILETYPE_RAW, "qq")), 0x1000);
     const std::string file = ffsFile(0x42, EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, inner));
     const UByteArray image = toBytes(ffsVolume(std::vector<std::string>(1, file)) + volumeInNvramVolume(0x4000));
-    for (int enabled = 0; enabled < 2; enabled++) {
-        CAPTURE(enabled);
-        TreeModel model;
-        FfsParser parser(&model);
-        parser.setNonPiParsing(enabled != 0);
-        REQUIRE(parser.parse(image) == U_SUCCESS);
-        CHECK(ParserInvariants(&model).verify(image).empty());
-        CHECK(countItems(model, Types::Volume) == 4);
-        CHECK(countItems(model, Types::File) == 3);
-    }
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+    CHECK(countItems(model, Types::Volume) == 4);
+    CHECK(countItems(model, Types::File) == 3);
 }
 
 TEST_CASE("A volume in an NVRAM volume takes the length its header gives")

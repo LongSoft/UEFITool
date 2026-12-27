@@ -178,7 +178,6 @@ struct ItemProtection {
 struct ParserContext : public MessageSource {
     explicit ParserContext(TreeModel* treeModel)
         : model(treeModel),
-          nonPiParsing(true),
           bruteForce(false),
           pfrRootKeyHashAlgorithm(0),
           firstPassProgress(NULL),
@@ -198,9 +197,6 @@ struct ParserContext : public MessageSource {
     void reset(const UByteArray & image);
 
     TreeModel* model;
-    // Without the parsers of data that isn't UEFI PI, data that doesn't lead to UEFI PI stays whole. A setting of
-    // the program, which a new image doesn't change
-    bool nonPiParsing;
     // Brute-force mode. The normal parse keeps the raw file and section bodies it saw, for the brute-force pass to
     // try as images, and that pass keeps the volume facts of the files it finds outside volumes
     bool bruteForce;

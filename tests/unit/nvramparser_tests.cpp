@@ -125,15 +125,6 @@ TEST_CASE("The stores behind a volume whose header is damaged are found")
     CHECK(countItems(model, Types::VssStore) == 2);
 }
 
-TEST_CASE("With the NVRAM parsers off, an NVRAM volume stays whole")
-{
-    TreeModel model;
-    FfsParser parser(&model);
-    parser.setNonPiParsing(false);
-    REQUIRE(parser.parse(toBytes(nvramVolume(vssStore("First")))) == U_SUCCESS);
-    CHECK(model.rowCount(firstItem(model, Types::Volume)) == 0);
-}
-
 TEST_SUITE_END();
 
 }

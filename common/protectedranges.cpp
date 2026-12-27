@@ -976,8 +976,6 @@ static UString volumesText(const UINT32 count)
 
 void reportUnsignedHashes(ParserContext & context, const UModelIndex & root)
 {
-    if (!context.nonPiParsing)
-        return;
     const ProtectedVolumes volumes = countProtectedVolumes(context, root);
     ItemInfo info;
     if (volumes.isSigned != 0)
@@ -1041,9 +1039,6 @@ void reportWritableExecutables(ParserContext & context)
 
 void reportUncoveredVolumes(ParserContext & context, const UModelIndex & root)
 {
-    // UEFIFind's default mode leaves most tables of hashes whole, so it can't tell what isn't covered
-    if (!context.nonPiParsing)
-        return;
     const TreeModel* model = context.model;
     const std::vector<VolumeWithExecutables> volumes = volumesWithExecutables(context);
     std::set<UINT32> covered;

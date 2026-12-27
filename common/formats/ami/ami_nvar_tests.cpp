@@ -610,16 +610,6 @@ TEST_CASE("Data that isn't a store is only a problem in a file that should be on
     CHECK(storeModel.text(firstItem(storeModel, Types::File)) == UString("NVAR store"));
 }
 
-TEST_CASE("With the NVRAM parsers off, NVAR stores stay whole")
-{
-    const UByteArray image = storeFile(variable(0, "Setup", "abcd") + std::string(0x20, '\xFF'));
-    TreeModel model;
-    FfsParser parser(&model);
-    parser.setNonPiParsing(false);
-    REQUIRE(parser.parse(image) == U_SUCCESS);
-    CHECK(model.rowCount(firstItem(model, Types::File)) == 0);
-}
-
 // A volume with a store, whose file has the state given with the bits set that were written
 static std::string storeVolume(const UINT8 state, const size_t volumeSize = 0x1000)
 {

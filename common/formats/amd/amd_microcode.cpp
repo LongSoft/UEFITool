@@ -204,9 +204,8 @@ USTATUS searchForAmdMicrocode(ParserContext & context, const UModelIndex & index
 
     USTATUS status = U_ITEM_NOT_FOUND;
 
-    // A file named by its GUID isn't UEFI PI, so UEFIFind's default mode leaves the microcode in it whole
     UByteArray fileGuid = UByteArray(fileHeader.constData(), sizeof(EFI_GUID));
-    if (!context.nonPiParsing || fileGuid != AMD_MICROCODE_FILE_GUID) {
+    if (fileGuid != AMD_MICROCODE_FILE_GUID) {
         return status;
     }
 

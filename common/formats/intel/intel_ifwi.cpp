@@ -497,8 +497,6 @@ static USTATUS parseMeRegionLayout(ParserContext & context, const UByteArray & m
 
 USTATUS parseMeRegionBody(ParserContext & context, const UModelIndex & index)
 {
-    if (!context.nonPiParsing)
-        return U_SUCCESS;
     if (!index.isValid())
         return U_INVALID_PARAMETER;
 
@@ -514,8 +512,6 @@ USTATUS parseMeRegionBody(ParserContext & context, const UModelIndex & index)
 // give a version
 USTATUS parseOsseRegionBody(ParserContext & context, const UModelIndex & index)
 {
-    if (!context.nonPiParsing)
-        return U_SUCCESS;
     if (!index.isValid())
         return U_INVALID_PARAMETER;
 

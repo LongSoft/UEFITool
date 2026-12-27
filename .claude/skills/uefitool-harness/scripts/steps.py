@@ -165,11 +165,10 @@ def commit_alone(repo, harness, message, chosen, move):
     print(commits.git(repo, 'log', '-1', '--format=%h %s').decode().strip())
 
 
-def landing_steps(harness, base, ref, expect=(), again=False):
+def landing_steps(harness, base, again=False):
     """The steps before a branch lands, in three lists: those that read or build the sources, the comparisons of
     what the tools print, and the long suites. The last two only run what is built, so that the sources may
-    change again meanwhile. The rules of expect rewrite both sides of the comparison in UEFIFind's mode, for a
-    change to it that was reviewed. With again, the steps that remember what passed before run all the same"""
+    change again meanwhile. With again, the steps that remember what passed before run all the same"""
     def step(*args):
         return ' '.join(args), lambda: harness_step(harness, *args)
     repeat = ['--again'] if again else []
@@ -177,30 +176,23 @@ def landing_steps(harness, base, ref, expect=(), again=False):
     reading = [step('format', '--check', '--base', base), step('lint', '--no-shape', '--base', base),
                step('audit'), step('selftest'), step('build', '--only', LANDING_BUILDS),
                step('unit', '--only', 'wasm')]
-    # The builder and the window on the small sets, which takes minutes. The comparison in UEFIFind's mode stops
-    # most landings, so it comes before the whole check
+    # The builder and the window on the small sets take minutes, so they come before the whole check
     small = ['--sets', 'crafted,fuzzregress', '--as-built']
     outputs = [step('cli', '--builds', 'root,meson'), step('rebuild-check', *small), step('replace-check', *small),
                step('layout-check', '--steps', '24', *small), step('tasks-check', *small),
-               step('gui-check', '--as-built')]
-    if ref:
-        rules = [arg for rule in expect for arg in ('--expect', rule)]
-        outputs.append(step('compare', ref, '--as-built', '--modes', 'find', *rules, *repeat))
-    outputs.append(step('check', '--strict', '--as-built', *repeat))
+               step('gui-check', '--as-built'), step('check', '--strict', '--as-built', *repeat)]
     suites = [step('ctest', '--no-build', '--only', 'plain,qt', *repeat),
               step('ctest', '--no-build', '--full', '--only', 'qt5,san,lebytes', *repeat)]
     return reading, outputs, suites
 
 
-def land(repo, harness, base, ref, log_path, wasm=True, expect=(), again=False):
+def land(repo, harness, base, log_path, wasm=True, again=False):
     """Everything a branch has to pass before it lands. It moves no branch. A run after a fix or a review leaves
     out the steps that passed before on the same sources"""
     print(commits.git(repo, 'log', '-1', '--format=%h %s').decode().strip())
-    if not ref:
-        print('left out: the comparison in UEFIFind\'s mode, as no --compare names a commit')
     if commits.git(repo, 'status', '--porcelain').strip():
         raise Stopped('the working tree has changes, so the result would not be about the commit')
-    reading, outputs, suites = landing_steps(harness, base, ref, expect, again)
+    reading, outputs, suites = landing_steps(harness, base, again)
     if not wasm:
         reading = [s for s in reading if 'wasm' not in s[0]]
     with open(log_path, 'w') as log:

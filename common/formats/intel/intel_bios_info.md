@@ -94,7 +94,6 @@ None.
 - **The FIT next to it:** in some images the FIT lies in the same executable. It becomes an item there too, whether
   or not the FIT pointer leads to it.
 - **No message for an address outside of the image:** a file with a part of the flash is enough for that.
-- **UEFIFind keeps the executable whole** in its default mode, so that a search finds all of its bytes in one item.
 
 ## Not done yet
 

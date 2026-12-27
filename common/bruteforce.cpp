@@ -31,7 +31,6 @@
 #include "formats/intel/intel_fpt.h"
 #include "formats/intel/intel_image.h"
 #include "messages.h"
-#include "nvramparser.h"
 #include "formats/uefi/uefi_pe.h"
 #include "rawarea.h"
 #include "types.h"
@@ -957,7 +956,7 @@ static bool bruteForceRawAreaItemAt(ParserContext & scanner, const UByteArray & 
         rawHit.valid = true;
         RawAreaSearch search(scanner, data);
         search.coveredEnd = rawHit.coveredEnd;
-        if (findNextRawAreaItem(scanner, search, offset, rawHit.item) != U_SUCCESS)
+        if (findNextRawAreaItem(search, offset, rawHit.item) != U_SUCCESS)
             rawHit.item.offset = UINT32_MAX;
         rawHit.coveredEnd = search.coveredEnd;
     }
@@ -983,7 +982,7 @@ static bool bruteForceRawItemValid(ParserContext & scanner, const UByteArray & c
     // The raw-area parser parses the find on its own, where the scanner must find the same item first
     RawAreaSearch search(scanner, candidate);
     RawAreaItem item;
-    if (findNextRawAreaItem(scanner, search, 0, item) != U_SUCCESS
+    if (findNextRawAreaItem(search, 0, item) != U_SUCCESS
         || item.type != hit.type
         || item.offset != 0
         || item.size != hit.size)
@@ -1049,7 +1048,7 @@ static void bruteForceAddFind(ParserContext & context, BruteForceState & bruteFo
             (void)parseCpdRegion(context, store, localOffset, leaf, storeIndex);
     }
     else if (find.detector == BfNvarStore) {
-        (void)parseNvarStore(context, leaf, find.offset, find.size);
+        (void)parseAmiNvar(context, leaf, false, find.offset, find.size);
     }
     else if (find.detector == BfAcpiTable) {
         UModelIndex tableIndex;

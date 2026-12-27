@@ -201,8 +201,6 @@ ByteRanges corebootFlashMaps(const UByteArray & image)
 
 void findCorebootFlashAreas(ParserContext & context)
 {
-    if (!context.nonPiParsing)
-        return;
     context.flashMapAreas = corebootFlashAreas(context.openedImage);
     const std::vector<FlashMapArea> & areas = context.flashMapAreas;
     std::set<UINT64> borders;

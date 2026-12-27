@@ -26,7 +26,7 @@
 // back. Writes the items, the log of the build, all bytes that changed, the effects the builder tells, the hashes
 // that aren't valid any more, and what is left after the bytes are back. Then replaces one file, section and
 // volume of each kind by its own bytes, where only wrong fields may change
-void dumpReplacements(std::ostream & out, const ParsedImage & image, const ParseOptions & options);
+void dumpReplacements(std::ostream & out, const ParsedImage & image, const bool bruteForce);
 
 // One change of an image: what to do, to the item with the given rows from the top, such as 0.3.1, and the new
 // bytes
@@ -42,7 +42,7 @@ int itemCommandArguments(const std::string & option);
 
 // Builds the image with all changes at once. Writes the log of the build and the effects of the changes. Returns
 // false when that can't be done, and says why
-bool changeItems(std::ostream & out, const ParsedImage & image, const ParseOptions & options,
+bool changeItems(std::ostream & out, const ParsedImage & image, const bool bruteForce,
                  const std::vector<ItemCommand> & commands, UByteArray & result);
 
 #endif // REPLACELOG_H

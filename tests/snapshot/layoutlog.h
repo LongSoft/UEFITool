@@ -25,6 +25,6 @@
 // build of its own. Compares what the parser makes of the result with the tree before it, item by item, and writes
 // all that is neither the change nor follows from it. An image gets as many of the builds as asked for, and which
 // ones depends on its size
-void dumpLayouts(std::ostream & out, const ParsedImage & image, const ParseOptions & options, const size_t count);
+void dumpLayouts(std::ostream & out, const ParsedImage & image, const bool bruteForce, const size_t count);
 
 #endif // LAYOUTLOG_H

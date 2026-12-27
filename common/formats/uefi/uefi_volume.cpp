@@ -518,7 +518,7 @@ USTATUS parseVolumeNonUefiData(ParserContext & context, const UByteArray & data,
     RawAreaSearch search(context, data, index);
     search.placeOnly = true;
     RawAreaItem item;
-    if (findNextRawAreaItem(context, search, 0, item) == U_SUCCESS && item.format && item.offset == 0)
+    if (findNextRawAreaItem(search, 0, item) == U_SUCCESS && item.format && item.offset == 0)
         return parseRawArea(context, index, localOffset - model->headerSize(index), (UINT32)data.size());
 
     // Other data is kept in a padding item, which is searched like other raw areas
@@ -760,10 +760,8 @@ USTATUS parseVolumeBody(ParserContext & context, const UModelIndex & index, cons
         return U_SUCCESS;
     if (model->subtype(index) == Subtypes::NvramVolume)
         return parseNvramStores(context, index);
-    // Microcode isn't UEFI PI, so UEFIFind's default mode leaves the body whole
     if (model->subtype(index) == Subtypes::AppleMicrocodeVolume) {
-        if (context.nonPiParsing)
-            parseIntelMicrocodeVolume(context, index);
+        parseIntelMicrocodeVolume(context, index);
         return U_SUCCESS;
     }
 

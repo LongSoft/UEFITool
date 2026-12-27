@@ -150,9 +150,8 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
     }
 
     // The brute-force search goes before the info, so its finds get their offsets and addresses too. Data the
-    // first pass failed on can still hold items, and an image with finds counts as parsed, as they are shown. It
-    // searches the bodies of raw files and sections, which UEFIFind's default mode leaves whole
-    if (context.bruteForce && context.nonPiParsing && root.isValid()) {
+    // first pass failed on can still hold items, and an image with finds counts as parsed, as they are shown
+    if (context.bruteForce && root.isValid()) {
         progressPhase = ParsePhaseBruteForce;
         performBruteForcePass(context, bruteForceState, root);
         if (result != U_SUCCESS && !bruteForceState.finds.empty()) {

@@ -192,19 +192,16 @@ process that `snapread.scan` has, and use a thread pool for work that runs other
 1. `harness.py lint --base REF --no-shape` and `format --base REF --check` first, REF being the commit the branch
    lands on. Without `--base` they see only the last change, and a table changed over several commits can come out
    crooked.
-2. `harness.py land --base REF [--compare REF]` refuses a checkout with changes. It runs the format, lint, the
-   audit, `selftest`, the builds that have tests, the unit tests in WebAssembly, the tools, the checks of the
-   builder and of the window on the small sets, the comparison in UEFIFind's mode, the whole check, and last the
-   complete suites with Qt 6, Qt 5, the sanitizers and `lebytes`. It moves no branch. After "BUILDS DONE" the
-   sources may change again, but no build may run and no baseline may be recorded before the end. Wait for its exit
-   and its READY TO LAND line; never grep its log for "failed", as the WebAssembly line reads "0 failed". A FAILED
-   comparison in UEFIFind's mode lists differences to review, as `compare` does; once they are reviewed and meant,
-   `land --expect 'REGEX=>REPL'` gives that comparison the rules that prove them.
+2. `harness.py land --base REF` refuses a checkout with changes. It runs the format, lint, the audit, `selftest`,
+   the builds that have tests, the unit tests in WebAssembly, the tools, the checks of the builder and of the
+   window on the small sets, the whole check, and last the complete suites with Qt 6, Qt 5, the sanitizers and
+   `lebytes`. It moves no branch. After "BUILDS DONE" the sources may change again, but no build may run and no
+   baseline may be recorded before the end. Wait for its exit and its READY TO LAND line; never grep its log for
+   "failed", as the WebAssembly line reads "0 failed".
 3. Move the branch with a fast-forward, when the user said so.
 
 `land` runs each step as a new process, so a script of the skill that is edited meanwhile changes what its later
-steps run. Documents may change. Without `--compare` it leaves out the comparison in UEFIFind's mode and says so:
-give it when `common/` changed. The branch isn't ready to be pushed before its commits have their final author.
+steps run. Documents may change. The branch isn't ready to be pushed before its commits have their final author.
 
 **What passed isn't run again:** `check` of whole sets, `ctest` and `compare` remember what they passed on
 (`passed.json` in the builds folder): the sources of their builds, and the images and baselines. The same step on
@@ -212,7 +209,7 @@ the same ones says when it passed and ends. So a landing that stopped goes on wh
 right behind a check by hand repeats nothing, and one that only changes documents or skills takes minutes.
 - `--again` runs a step all the same: after a fix to a script that overlooked failures, with a new compiler or
   Qt, or when a result looks like chance.
-- When the comparison or the check finds something, the long suites don't start: the fix would need them again.
+- When the check finds something, the long suites don't start: the fix would need them again.
 - Land once per round of work, not once per commit.
 
 **Onto a new commit of the remote:** try every commit in memory first, with `git merge-tree --write-tree

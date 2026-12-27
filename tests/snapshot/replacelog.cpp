@@ -475,7 +475,7 @@ static void dumpDataDifferences(std::ostream & out, const ParsedImage & image, c
 
 // Changes a byte in the packed data of each compression that can be packed, all in one build. The packed bytes
 // differ from the vendor's after any change, so the data is compared instead
-static void dumpPackedReplacements(std::ostream & out, const ParsedImage & image, const ParseOptions & options)
+static void dumpPackedReplacements(std::ostream & out, const ParsedImage & image, const bool bruteForce)
 {
     ItemsByCompression items;
     collectPackedItems(image.model, image.model.index(0, 0), COMPRESSION_ALGORITHM_NONE, items);
@@ -507,7 +507,7 @@ static void dumpPackedReplacements(std::ostream & out, const ParsedImage & image
     dumpDifferences(out, image.bytes, built, SIZE_MAX);
     TreeModel changedModel;
     FfsParser changedParser(&changedModel);
-    const USTATUS parseResult = parseImage(changedParser, options, built);
+    const USTATUS parseResult = parseImage(changedParser, bruteForce, built);
     const std::vector<Message> messages = changedParser.getMessages();
     const ParsedImage changed = { built, changedModel, messages };
     out << "## packed data\n";
@@ -521,7 +521,7 @@ static void dumpPackedReplacements(std::ostream & out, const ParsedImage & image
     out << "## packed parsed\nparse=" << parseResult << '\n';
 }
 
-void dumpReplacements(std::ostream & out, const ParsedImage & image, const ParseOptions & options)
+void dumpReplacements(std::ostream & out, const ParsedImage & image, const bool bruteForce)
 {
     const UModelIndex root = image.model.index(0, 0);
     ItemsByKind leaves;
@@ -548,7 +548,7 @@ void dumpReplacements(std::ostream & out, const ParsedImage & image, const Parse
         dumpDifferences(out, image.bytes, built);
         TreeModel changedModel;
         FfsParser changedParser(&changedModel);
-        const USTATUS parseResult = parseImage(changedParser, options, built);
+        const USTATUS parseResult = parseImage(changedParser, bruteForce, built);
         const std::vector<Message> messages = changedParser.getMessages();
         const ParsedImage changed = { built, changedModel, messages };
         out << "## effects\n";
@@ -563,7 +563,7 @@ void dumpReplacements(std::ostream & out, const ParsedImage & image, const Parse
     }
     out << "## own\n";
     dumpOwnBytes(out, image, withFields);
-    dumpPackedReplacements(out, image, options);
+    dumpPackedReplacements(out, image, bruteForce);
     out << "## result\ndone\n";
 }
 
@@ -612,7 +612,7 @@ static void addChange(const TreeModel & model, const ItemCommand & command, Item
         changes.replacements.push_back(replacement);
 }
 
-bool changeItems(std::ostream & out, const ParsedImage & image, const ParseOptions & options,
+bool changeItems(std::ostream & out, const ParsedImage & image, const bool bruteForce,
                  const std::vector<ItemCommand> & commands, UByteArray & result)
 {
     ItemChanges changes;
@@ -628,7 +628,7 @@ bool changeItems(std::ostream & out, const ParsedImage & image, const ParseOptio
         return false;
     TreeModel changedModel;
     FfsParser changedParser(&changedModel);
-    (void)parseImage(changedParser, options, result);
+    (void)parseImage(changedParser, bruteForce, result);
     const std::vector<Message> messages = changedParser.getMessages();
     const ParsedImage changed = { result, changedModel, messages };
     dumpEffects(out, image, changed);

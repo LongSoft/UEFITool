@@ -246,18 +246,6 @@ TEST_CASE("A FIT in the same executable as a BIOS info table is an item next to 
     CHECK(str(model.info(model.index(1, 0, section))).find("FIT address: ") != std::string::npos);
 }
 
-TEST_CASE("With the NVRAM, ME and FIT parsers off, an executable with a BIOS info table stays whole")
-{
-    const std::string table = biosInfoTable(std::vector<std::string>(
-        1, biosInfoEntry(INTEL_FIT_TYPE_BIOS_STARTUP_MODULE, 0, 0x10000, topAddress(0x10000, 0))));
-    const UByteArray image = imageWithSection(ffsSection(EFI_SECTION_TE, teImageWith(table)));
-    TreeModel model;
-    FfsParser parser(&model);
-    parser.setNonPiParsing(false);
-    REQUIRE(parser.parse(image) == U_SUCCESS);
-    CHECK(model.rowCount(firstItem(model, Types::Section)) == 0);
-}
-
 TEST_SUITE_END();
 
 }

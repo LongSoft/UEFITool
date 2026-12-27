@@ -265,8 +265,7 @@ static bool worksWithout(const TreeModel & model, const ItemChanges & changes, c
     return builder.build(model.index(0, 0), changes, image).error == ReplaceErrors::None;
 }
 
-static void dumpStep(std::ostream & out, const ParsedImage & image, const ParseOptions & options,
-                     const LayoutStep & step)
+static void dumpStep(std::ostream & out, const ParsedImage & image, const bool bruteForce, const LayoutStep & step)
 {
     const char* kind = step.isFile ? "file" : "section";
     if (!step.update.isEmpty())
@@ -317,7 +316,7 @@ static void dumpStep(std::ostream & out, const ParsedImage & image, const ParseO
 
     TreeModel newModel;
     FfsParser parser(&newModel);
-    (void)parseImage(parser, options, built);
+    (void)parseImage(parser, bruteForce, built);
     TreeComparison comparison(image.model, newModel, changes, changesIn(image.model, log));
     const std::vector<TreeDifference> differences = comparison.find();
     if (comparison.inserted(0).isValid())
@@ -442,7 +441,7 @@ static void collectNamedUpdates(const TreeModel & model, ItemPlaces & places, co
 
 // The first update that a FIT leads to and one in the middle grow, which moves those behind them, and the last one
 // shrinks
-static void dumpUpdateSteps(std::ostream & out, const ParsedImage & image, const ParseOptions & options)
+static void dumpUpdateSteps(std::ostream & out, const ParsedImage & image, const bool bruteForce)
 {
     ItemPlaces places(&image.model);
     std::vector<UModelIndex> updates;
@@ -465,11 +464,11 @@ static void dumpUpdateSteps(std::ostream & out, const ParsedImage & image, const
         const LayoutStep step = { steps[i].operation, false, false, item,
                                   resizedUpdate(image.model.full(item), steps[i].operation) };
         if (!isRepeated && !step.update.isEmpty())
-            dumpStep(out, image, options, step);
+            dumpStep(out, image, bruteForce, step);
     }
 }
 
-void dumpLayouts(std::ostream & out, const ParsedImage & image, const ParseOptions & options, const size_t count)
+void dumpLayouts(std::ostream & out, const ParsedImage & image, const bool bruteForce, const size_t count)
 {
     static const size_t PLACES = 4; // Files and sections, in the image and in packed data
     static const size_t ALL_STEPS = Operations::Count * PLACES;
@@ -487,9 +486,9 @@ void dumpLayouts(std::ostream & out, const ParsedImage & image, const ParseOptio
         if (items.empty())
             continue;
         step.item = items[(seed + number) * SPREAD % items.size()];
-        dumpStep(out, image, options, step);
+        dumpStep(out, image, bruteForce, step);
         done++;
     }
-    dumpUpdateSteps(out, image, options);
+    dumpUpdateSteps(out, image, bruteForce);
     out << "done\n";
 }

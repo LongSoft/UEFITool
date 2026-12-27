@@ -396,8 +396,7 @@ static void addAddressMapping(const ParserContext & context, const UModelIndex &
 static void checkMappedImage(ParserContext & context, const UModelIndex & index)
 {
     splitExecutableAtFit(context);
-    if (context.nonPiParsing)
-        followIntelFit(context, index);
+    followIntelFit(context, index);
 
     // Check protected ranges
     checkProtectedRanges(context, index);

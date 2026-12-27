@@ -87,9 +87,6 @@ the machines for CI's jobs (Platforms).
   - `crafted`: `nonqt` and `qt`, each with its build log, `modeltest-qt`, `bruteforce-nonqt` and
     `bruteforce-modeltest-qt`.
   - `fuzzregress`: the treecheck and modeltest backends of both modes.
-- **UEFIFind's mode** parses only UEFI PI and what leads to it, and has no baselines. `harness.py compare REF
-  --modes find` compares its trees between the plain build and the parser at REF, which a commit that moves code
-  needs.
 - **Brute-force snapshots against the normal ones:** `changes`, `tally` and `itemdiff` take `--against qt`
   to compare a `bruteforce-nonqt` work dir with the normal baselines, which shows what the search adds. A new
   backend is recorded whole with `record --all`.

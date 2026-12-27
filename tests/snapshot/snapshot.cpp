@@ -10,14 +10,13 @@
  WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
  Parses one image and writes a deterministic text dump of everything FfsParser produces.
- Usage: uefitool_snapshot [--brute-force] [--bf-work] [--find-mode] [--guids guids.csv]
+ Usage: uefitool_snapshot [--brute-force] [--bf-work] [--guids guids.csv]
                           [--keys leakedkeys.pem] [--unpacked DIR] [--modeltest FILE] [--build-log FILE]
                           [--replace-log FILE] [--layout-log COUNT FILE] [--rebuild] [--replace-body PATH FILE]
                           [--replace-item PATH FILE] [--insert-before PATH FILE] [--insert-behind PATH FILE]
                           [--insert-into PATH FILE] [--remove PATH] [-o output.txt] image
  -o - writes to stdout, as no -o does. --bf-work writes the most work each brute-force detector did in one
- leaf to stderr, in hundredths of the leaf's size. --find-mode parses only UEFI PI and what leads to it, as
- UEFIFind does without its "deep" word. --modeltest, in Qt builds with Qt Test, also writes what
+ leaf to stderr, in hundredths of the leaf's size. --modeltest, in Qt builds with Qt Test, also writes what
  uefitool_modeltest would of the same parse, so a corpus check parses each image once. --build-log also builds
  the image anew from its tree and writes what isn't as it was. --rebuild writes that in place of the snapshot.
  --replace-log changes one byte in an item of each kind, parses the result and puts the bytes back, and writes
@@ -658,10 +657,9 @@ static bool writeUnpacked(const TreeModel & model, const UModelIndex & index, co
     return true;
 }
 
-USTATUS parseImage(FfsParser & parser, const ParseOptions & options, const UByteArray & image)
+USTATUS parseImage(FfsParser & parser, const bool bruteForce, const UByteArray & image)
 {
-    parser.setBruteForce(options.bruteForce);
-    parser.setNonPiParsing(!options.findMode);
+    parser.setBruteForce(bruteForce);
     return parser.parse(image);
 }
 
@@ -680,12 +678,12 @@ std::string buildLogLine(const BuildLogEntry & entry)
 }
 
 // Parses an image that was built differently, and compares its messages with those of the original
-static void dumpSecondParse(std::ostream & out, const FfsParser & parser, const ParseOptions & options,
+static void dumpSecondParse(std::ostream & out, const FfsParser & parser, const bool bruteForce,
                             const UByteArray & built)
 {
     TreeModel model;
     FfsParser secondParser(&model);
-    const USTATUS result = parseImage(secondParser, options, built);
+    const USTATUS result = parseImage(secondParser, bruteForce, built);
     const std::multiset<std::string> before = messageLines(parser);
     const std::multiset<std::string> after = messageLines(secondParser);
     std::vector<std::string> gone;
@@ -753,8 +751,8 @@ static void dumpRenewableHashes(std::ostream & out, const TreeModel & model, con
 }
 
 // Builds the image anew from its tree, and writes everything that isn't as it was
-static void dumpBuild(std::ostream & out, const TreeModel & model, const FfsParser & parser,
-                      const ParseOptions & options, const UByteArray & image)
+static void dumpBuild(std::ostream & out, const TreeModel & model, const FfsParser & parser, const bool bruteForce,
+                      const UByteArray & image)
 {
     FfsBuilder builder(&model);
     UByteArray built;
@@ -804,7 +802,7 @@ static void dumpBuild(std::ostream & out, const TreeModel & model, const FfsPars
         << " kept\n";
     dumpRenewableHashes(out, model, image);
     if (changes.bytes != 0)
-        dumpSecondParse(out, parser, options, built);
+        dumpSecondParse(out, parser, bruteForce, built);
 }
 
 static bool readFile(const std::string & filePath, UByteArray & bytes)
@@ -850,18 +848,16 @@ int main(int argc, char* argv[])
 #else
     std::string keysPath;
 #endif
-    ParseOptions options = { };
+    bool bruteForce = false;
     bool bruteForceWork = false;
     bool rebuild = false;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "-o") && i + 1 < argc)
             outPath = argv[++i];
         else if (!strcmp(argv[i], "--brute-force"))
-            options.bruteForce = true;
+            bruteForce = true;
         else if (!strcmp(argv[i], "--bf-work"))
             bruteForceWork = true;
-        else if (!strcmp(argv[i], "--find-mode"))
-            options.findMode = true;
         else if (!strcmp(argv[i], "--guids") && i + 1 < argc)
             guidsPath = argv[++i];
         else if (!strcmp(argv[i], "--keys") && i + 1 < argc)
@@ -908,7 +904,7 @@ int main(int argc, char* argv[])
     }
     if (imagePath.empty()) {
         std::cerr
-            << "Usage: uefitool_snapshot [--brute-force] [--bf-work] [--find-mode] [--guids guids.csv] "
+            << "Usage: uefitool_snapshot [--brute-force] [--bf-work] [--guids guids.csv] "
                "[--keys leakedkeys.pem] [--unpacked DIR] [--build-log FILE] [--replace-log FILE] "
                "[--layout-log COUNT FILE] [--rebuild] "
                "[--replace-body PATH FILE] [--replace-item PATH FILE] [--insert-before PATH FILE] "
@@ -940,7 +936,7 @@ int main(int argc, char* argv[])
         modelChecks.reset(new ModelChecks(model));
 #endif
     FfsParser parser(&model);
-    USTATUS result = parseImage(parser, options, image);
+    USTATUS result = parseImage(parser, bruteForce, image);
 
     // Apart from the snapshot, which stays the same with or without it
     if (bruteForceWork) {
@@ -961,7 +957,7 @@ int main(int argc, char* argv[])
     std::string buildLog;
     if (rebuild || !buildLogPath.empty()) {
         std::ostringstream log;
-        dumpBuild(log, model, parser, options, image);
+        dumpBuild(log, model, parser, bruteForce, image);
         buildLog = log.str();
     }
     if (!buildLogPath.empty() && !writeFile(buildLogPath, buildLog))
@@ -975,19 +971,19 @@ int main(int argc, char* argv[])
             if (!itemCommandFiles[i].empty() && !readFile(itemCommandFiles[i], itemCommands[i].bytes))
                 return 2;
         }
-        if (!changeItems(std::cout, parsed, options, itemCommands, changed))
+        if (!changeItems(std::cout, parsed, bruteForce, itemCommands, changed))
             return 2;
         return writeFile(outPath, std::string(changed.constData(), (size_t)changed.size())) ? 0 : 2;
     }
     if (!layoutLogPath.empty()) {
         std::ostringstream log;
-        dumpLayouts(log, parsed, options, layoutCount);
+        dumpLayouts(log, parsed, bruteForce, layoutCount);
         if (!writeFile(layoutLogPath, log.str()))
             return 2;
     }
     if (!replaceLogPath.empty()) {
         std::ostringstream log;
-        dumpReplacements(log, parsed, options);
+        dumpReplacements(log, parsed, bruteForce);
         if (!writeFile(replaceLogPath, log.str()))
             return 2;
     }

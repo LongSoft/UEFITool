@@ -113,16 +113,13 @@ qmake on PATH, and Homebrew's qt@5. The fuzz build uses CC and CXX, Homebrew's L
                                            without it the slowest ones; on a quiet machine
   worst-case [REGEX] [--brute-force]       writes the worst cases of make_crafted.py, and times them
   bf-work [--sets S,S]                     how close each brute-force detector comes to its budget of work
-  compare REF [--modes normal,brute,find] [--expect 'REGEX=>REPL']... [--set S] [--filter RX] [--holds RX]
+  compare REF [--modes normal,brute] [--expect 'REGEX=>REPL']... [--set S] [--filter RX] [--holds RX]
                                            compare what the plain build and the parser at REF print of every
-                                           image, for a commit that moves code; find is UEFIFind's mode, which
-                                           no baseline holds
+                                           image, for a commit that moves code
   commit  MESSAGE [FILE...] [--move]       one finished change as one commit: format, lint, builds and unit
                                            tests first, and nothing is committed when one fails. With FILEs,
                                            the other changes are kept aside meanwhile
-  land    [--base REF] [--compare REF] [--expect 'REGEX=>REPL']... [--again]
-                                           everything a branch has to pass before it lands; moves no branch.
-                                           The rules go to the comparison in UEFIFind's mode
+  land    [--base REF] [--again]           everything a branch has to pass before it lands; moves no branch
   platforms [--only JOB,...] [--parallel N] [--tree] [--fingerprints]
                                            CI's build and test steps of every job, for HEAD or with --tree for
                                            the working tree, on the machines
@@ -1175,9 +1172,8 @@ def compared_output(job):
     return unified_diff(texts[0], texts[1])
 
 
-# Parse modes of the snapshot tool. The baselines hold the first two, none holds the mode of UEFIFind, which
-# parses only UEFI PI and what leads to it
-COMPARE_MODES = {'normal': [], 'brute': ['--brute-force'], 'find': ['--find-mode']}
+# The parse modes of the snapshot tool
+COMPARE_MODES = {'normal': [], 'brute': ['--brute-force']}
 
 
 def cmd_compare(a):
@@ -1255,8 +1251,8 @@ def cmd_commit(a):
 
 def cmd_land(a):
     os.makedirs(BUILDS, exist_ok=True)
-    stopped_message(steps.land, REPO, os.path.abspath(__file__), a.base, a.compare,
-                    os.path.join(BUILDS, 'land.log'), not a.no_wasm, a.expect, a.again)
+    stopped_message(steps.land, REPO, os.path.abspath(__file__), a.base, os.path.join(BUILDS, 'land.log'),
+                    not a.no_wasm, a.again)
 
 
 def cmd_mutate(a):
@@ -3438,7 +3434,7 @@ def main():
     s.add_argument('--work', default=os.path.join(BUILDS, 'check-work'))
     s.add_argument('--jobs', type=int, default=os.cpu_count()); s.add_argument('--show', type=int, default=10)
     s = sub.add_parser('compare'); s.add_argument('ref')
-    s.add_argument('--modes', default='normal,brute,find', help='parse modes: normal, brute, find')
+    s.add_argument('--modes', default='normal,brute', help='parse modes: normal, brute')
     s.add_argument('--expect', action='append', default=[], metavar="'REGEX=>REPLACEMENT'")
     s.add_argument('--set', default='corpus', choices=sorted(SETS)); s.add_argument('--filter')
     s.add_argument('--holds', metavar='REGEX',
@@ -3451,11 +3447,8 @@ def main():
     s.add_argument('files', nargs='*', help='only these changed files (default: all)')
     s.add_argument('--move', action='store_true', help='a commit that only moves code: lint --no-shape')
     s = sub.add_parser('land'); s.add_argument('--base', default='main', help='what the branch grew from')
-    s.add_argument('--compare', metavar='REF', help='also compare the mode of UEFIFind with the parser at REF')
     s.add_argument('--no-wasm', action='store_true', help='leave out the WebAssembly unit tests')
     s.add_argument('--again', action='store_true', help=again_help)
-    s.add_argument('--expect', action='append', default=[], metavar='REGEX=>REPL',
-                   help='a rule for the comparison in UEFIFind\'s mode, for a reviewed change to it')
     s = sub.add_parser('mutate'); s.add_argument('file', nargs='?')
     s.add_argument('variants', nargs='*', metavar='OLD=>NEW')
     s.add_argument('--faults', metavar='JSON', help='a list of {"file", "old", "new", "name"} instead')

@@ -175,8 +175,7 @@ TEST_CASE("A Freeform section that holds an executable shows its headers, and ke
 {
     const std::string subtype(sizeof(EFI_GUID), '\x5A');
     const std::string pe = pe32Section(0, 0x0102, 0x10).substr(4);
-    // An executable, an option ROM, and an executable when only the firmware volumes are parsed
-    const std::string bodies[] = { pe, optionRom(2), pe };
+    const std::string bodies[] = { pe, optionRom(2) };
     for (size_t i = 0; i < sizeof(bodies) / sizeof(bodies[0]); i++) {
         CAPTURE(i);
         std::vector<std::string> files(
@@ -186,7 +185,6 @@ TEST_CASE("A Freeform section that holds an executable shows its headers, and ke
         const UByteArray image = toBytes(ffsVolume(files));
         TreeModel model;
         FfsParser parser(&model);
-        parser.setNonPiParsing(i != 2);
         REQUIRE(parser.parse(image) == U_SUCCESS);
         CHECK(ParserInvariants(&model).verify(image).empty());
         const UModelIndex section = firstItem(model, Types::Section);

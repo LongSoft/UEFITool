@@ -832,10 +832,6 @@ USTATUS parseSectionBody(ParserContext & context, const UModelIndex & index)
 USTATUS parseFreeformGuidedSectionBody(ParserContext & context, const UModelIndex & index)
 {
     TreeModel* model = context.model;
-    // UEFIFind's default mode parses UEFI PI and what leads to it, so it searches the body for volumes only
-    if (!context.nonPiParsing)
-        return parseRawArea(context, index);
-
     // The GUID is the last field of the header, whose size depends on the size of the section
     const UByteArray subtypeGuid = model->header(index).right(sizeof(EFI_GUID));
     if (subtypeGuid == AMI_ROM_LAYOUT_SECTION_GUID && parseAmiOlderRomLayout(context, index) == U_SUCCESS)
@@ -1205,10 +1201,9 @@ USTATUS parseRawSectionBody(ParserContext & context, const UModelIndex & index)
         return U_INVALID_RAW_AREA;
     const UByteArray parentFileGuid(model->header(parentFile).constData(), sizeof(EFI_GUID));
 
-    const bool amiKeyFile = parentFileGuid == AMI_FW_KEY_FILE_GUID || parentFileGuid == AMI_FW_KEY_HASH_FILE_GUID;
-    if (context.nonPiParsing && amiKeyFile)
+    if (parentFileGuid == AMI_FW_KEY_FILE_GUID || parentFileGuid == AMI_FW_KEY_HASH_FILE_GUID)
         checkAmiFirmwareKey(context, index, parentFileGuid);
-    if (context.nonPiParsing && parentFileGuid == EFI_APPLE_ROM_INFO_FILE_GUID) {
+    if (parentFileGuid == EFI_APPLE_ROM_INFO_FILE_GUID) {
         addAppleRomInformation(model, index, parentFile);
         return U_SUCCESS;
     }
@@ -1221,14 +1216,9 @@ USTATUS parseRawSectionBody(ParserContext & context, const UModelIndex & index)
         return U_SUCCESS;
     }
 
-    // UEFIFind's default mode parses UEFI PI and what leads to it. Of raw sections, PI knows only apriori files,
-    // so the others are searched for volumes only, which it then looks for
-    if (!context.nonPiParsing)
-        return parseRawArea(context, index);
-
     if (parentFileGuid == NVRAM_NVAR_EXTERNAL_DEFAULTS_FILE_GUID) {
         model->setText(parentFile, UString("NVRAM external defaults"));
-        return parseNvarStore(context, index);
+        return parseAmiNvar(context, index);
     }
     if (parentFileGuid == PHOENIX_EVSA_FILE_GUID) {
         model->setText(parentFile, UString("Phoenix NVRAM EVSA"));

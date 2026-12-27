@@ -16,7 +16,6 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #define NVRAMPARSER_H
 
 #include "basetypes.h"
-#include "formats/ami/ami_nvar.h"
 #include "parsercontext.h"
 #include "ubytearray.h"
 
@@ -31,7 +30,4 @@ extern const UByteArray NVRAM_SYSTEM_NV_DATA_VOLUME_GUID; // D6E5092D-C7B2-4872-
 
 // Parses the body of an item as the stores of an NVRAM volume, or of a store that holds others
 USTATUS parseNvramStores(ParserContext & context, const UModelIndex & index);
-// Parses the body of an item as an NVAR store, or only partSize bytes of it from partOffset on
-USTATUS parseNvarStore(ParserContext & context, const UModelIndex & index, const UINT32 partOffset = 0,
-                       const UINT32 partSize = NVAR_WHOLE_BODY);
 #endif // NVRAMPARSER_H

@@ -47,11 +47,6 @@ public:
     void setBruteForce(const bool enabled) { context.bruteForce = enabled; }
     bool getBruteForce() const { return context.bruteForce; }
 
-    // Without the parsers of data that isn't UEFI PI, only UEFI PI and what leads to it are parsed: capsules,
-    // image layouts and the formats that hold volumes. ME firmware, NVRAM, raw files and the other formats stay
-    // whole. UEFIFind turns them off unless a search is deep, as most look for a file, not for a part of it
-    void setNonPiParsing(const bool enabled) { context.nonPiParsing = enabled; }
-
     // The items the brute-force search found, in the order it found them. Items inside a find are not listed
     // apart, as they open from it
     std::vector<UModelIndex> getBruteForceFinds() const { return bruteForceState.finds; }

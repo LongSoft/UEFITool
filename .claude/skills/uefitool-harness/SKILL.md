@@ -17,7 +17,7 @@ rules for the code; this page has the way a change goes, and the references have
 | teach the parser a new format, probe or item type | `references/new-formats.md` |
 | add a check of a hash or signature, or read a `coverage=` mark | `references/new-formats.md`, What a check records |
 | try to find out what unknown data is | `references/unknown-data.md` |
-| review differences, ask the baselines something, or see what UEFIFind's mode is | `references/reviewing.md` |
+| review differences, or ask the baselines something | `references/reviewing.md` |
 | change how images are built (`ffsbuilder.*`, layouts, what is refused or asked) | `references/builder.md` |
 | look into a finding of a check of built images, or change or write such a check | `references/builder-checks.md` |
 | touch the brute-force search | `references/brute-force.md` |
@@ -123,12 +123,11 @@ Any violation is a parser bug, never a baseline to record. Fix the parser.
    builds `plain,qt,qt5,san,lebytes` and the GUI, and runs the unit tests first, and commits nothing when one of
    them fails.
 
-For a commit that only moves code, `harness.py compare REF` compares what the parser at REF and the new one print,
-in UEFIFind's mode too, which no baseline holds. Nothing may differ. Run it before the commit, not after it. It
-ends with 1 when images changed, and takes the corpus alone: run it again with `--set crafted` and
-`--set fuzzregress`. Its `--modes` are `normal`, `brute` and `find`. Runs of other sets can go side by side, and
-two of one set and mode need a `--work` each. It compares the plain build, so don't build while it runs, or give it
-copies.
+For a commit that only moves code, `harness.py compare REF` compares what the parser at REF and the new one print.
+Nothing may differ. Run it before the commit, not after it. It ends with 1 when images changed, and takes the
+corpus alone: run it again with `--set crafted` and `--set fuzzregress`. Its `--modes` are `normal` and `brute`.
+Runs of other sets can go side by side, and two of one set and mode need a `--work` each. It compares the plain
+build, so don't build while it runs, or give it copies.
 
 Before a branch lands, read its whole range of commits once more, as a reviewer who asks what the author assumed in
 the code and in the tests alike: no suite shows that. Then `harness.py land --base REF` runs the steps that every

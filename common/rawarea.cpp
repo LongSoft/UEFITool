@@ -224,7 +224,7 @@ USTATUS parseRawArea(ParserContext & context, const UModelIndex & index, const U
     RawAreaSearch search(context, data, index);
     search.dataOffset = areaOffset;
     RawAreaItem found;
-    USTATUS result = findNextRawAreaItem(context, search, 0, found);
+    USTATUS result = findNextRawAreaItem(search, 0, found);
     if (result) {
         // No need to parse further
         return U_STORES_NOT_FOUND;
@@ -392,7 +392,7 @@ USTATUS parseRawArea(ParserContext & context, const UModelIndex & index, const U
         if (lastItem.isValid())
             context.reportFirstPassProgress(lastItem);
         itemsEnd = itemOffset + itemSize;
-        result = findNextRawAreaItem(context, search, itemsEnd, found);
+        result = findNextRawAreaItem(search, itemsEnd, found);
     }
 
     // Padding at the end of raw area
@@ -434,7 +434,7 @@ static void splitExecutable(ParserContext & context, const UModelIndex & index,
 void splitExecutableAtBiosInfo(ParserContext & context, const UModelIndex & index)
 {
     TreeModel* model = context.model;
-    if (!context.nonPiParsing || model->rowCount(index) != 0)
+    if (model->rowCount(index) != 0)
         return;
     const UByteArray body = model->wholeBody(index);
     std::map<UINT32, UINT32> tables;
@@ -461,8 +461,7 @@ void splitExecutableAtFit(ParserContext & context)
 {
     TreeModel* model = context.model;
     const UINT64 fitBase = (UINT64)context.imageState.fitPointer - context.imageState.addressDiff;
-    if (!context.nonPiParsing
-        || context.imageState.fitPointer < context.imageState.addressDiff
+    if (context.imageState.fitPointer < context.imageState.addressDiff
         || fitBase >= (UINT64)context.openedImage.size())
         return;
     const UModelIndex index = model->findByBase((UINT32)fitBase);
@@ -485,8 +484,7 @@ void splitExecutableAtFit(ParserContext & context)
 }
 
 // Finds the next item at the start or behind it
-USTATUS findNextRawAreaItem(ParserContext & context, RawAreaSearch & search, const UINT32 start,
-                            RawAreaItem & item)
+USTATUS findNextRawAreaItem(RawAreaSearch & search, const UINT32 start, RawAreaItem & item)
 {
     const UByteArray & data = search.data;
     const ByteReader & reader = search.reader;
@@ -496,24 +494,14 @@ USTATUS findNextRawAreaItem(ParserContext & context, RawAreaSearch & search, con
         return U_STORES_NOT_FOUND;
 
     item = RawAreaItem();
-    // UEFIFind's default mode parses UEFI PI and what leads to it, so it looks only for the formats that hold
-    // volumes, besides volumes and the BPDT stores of IFWI images
-    const RawAreaFormats & formats = context.nonPiParsing ? rawAreaFormats : volumeContainerFormats;
     UINT32 offset = start;
     for (; offset < dataSize - sizeof(UINT32); offset++) {
         // The formats with a folder of their own go in front of the ones below
-        if (formats.find(search, start, offset, item)
-            || (context.nonPiParsing && looseNvramFormats.find(search, start, offset, item)))
+        if (rawAreaFormats.find(search, start, offset, item)
+            || looseNvramFormats.find(search, start, offset, item))
             break;
         UINT32 signature = 0;
         (void)reader.read(offset, signature);
-        // UEFIFind's default mode doesn't look for stores, and steps over an FDC store: the header of an NVRAM
-        // volume in it is a copy, not a volume
-        const UINT32 fdcSize = context.nonPiParsing ? 0 : insydeFdcExtent(reader, offset);
-        if (fdcSize != 0) {
-            offset += fdcSize - 1;
-            continue;
-        }
         UINT32 restSize = dataSize - offset;
         if (signature == EFI_FV_SIGNATURE) {
             // The signature is inside the header, so the volume must not start before the search start
@@ -578,32 +566,29 @@ USTATUS findNextRawAreaItem(ParserContext & context, RawAreaSearch & search, con
         }
 
         // Since the AMD microcode header lacks a clear signature, we attempt to parse it as a last resort. Its
-        // loader ID, which amdMicrocodeHeaderValid() checks too, rules out most offsets before anything else.
-        // UEFIFind's default mode doesn't look for it, as it holds no volumes
-        if (context.nonPiParsing) {
-            const UINT32 tagSize = amdMicrocodeTagSize(reader, offset);
-            const UINT64 headerOffset = (UINT64)offset + tagSize;
-            UINT16 loaderId = 0;
-            AMD_MICROCODE_HEADER ucodeHeader;
-            if (!reader.read(headerOffset + offsetof(AMD_MICROCODE_HEADER, LoaderID), loaderId)
-                || (loaderId >> 8) != 0x80
-                || !reader.read(headerOffset, ucodeHeader)
-                || FALSE == amdMicrocodeHeaderValid(&ucodeHeader)) {
-                continue;
-            }
-
-            UINT32 microcodeLen = amdMicrocodeGetSize(&ucodeHeader);
-            // A microcode can't be smaller than its own header, parseAmdMicrocodeHeader() would reject it anyway
-            if (microcodeLen < sizeof(AMD_MICROCODE_HEADER) || restSize < (UINT64)tagSize + microcodeLen) {
-                continue;
-            }
-
-            item.type = Types::AmdMicrocode;
-            item.size = tagSize + microcodeLen;
-            item.alternativeSize = item.size;
-            item.offset = offset;
-            break;
+        // loader ID, which amdMicrocodeHeaderValid() checks too, rules out most offsets before anything else
+        const UINT32 tagSize = amdMicrocodeTagSize(reader, offset);
+        const UINT64 headerOffset = (UINT64)offset + tagSize;
+        UINT16 loaderId = 0;
+        AMD_MICROCODE_HEADER ucodeHeader;
+        if (!reader.read(headerOffset + offsetof(AMD_MICROCODE_HEADER, LoaderID), loaderId)
+            || (loaderId >> 8) != 0x80
+            || !reader.read(headerOffset, ucodeHeader)
+            || FALSE == amdMicrocodeHeaderValid(&ucodeHeader)) {
+            continue;
         }
+
+        UINT32 microcodeLen = amdMicrocodeGetSize(&ucodeHeader);
+        // A microcode can't be smaller than its own header, parseAmdMicrocodeHeader() would reject it anyway
+        if (microcodeLen < sizeof(AMD_MICROCODE_HEADER) || restSize < (UINT64)tagSize + microcodeLen) {
+            continue;
+        }
+
+        item.type = Types::AmdMicrocode;
+        item.size = tagSize + microcodeLen;
+        item.alternativeSize = item.size;
+        item.offset = offset;
+        break;
     }
 
     // No more stores found

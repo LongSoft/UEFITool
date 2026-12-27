@@ -213,7 +213,7 @@ class WorkDir(unittest.TestCase):
                                         '- | Size: 10h'])
 
     def test_changes_kinds_and_tally_read_a_compare_folder(self):
-        folder = os.path.join(os.path.dirname(self.work), 'corpus-compare-find')
+        folder = os.path.join(os.path.dirname(self.work), 'corpus-compare-brute')
         os.makedirs(folder)
         with open(os.path.join(folder, 'x.diff'), 'w') as f:
             f.write(unified(OLD, NEW))
@@ -1366,7 +1366,7 @@ class Passed(unittest.TestCase):
         self.assertEqual(self.ctest('qt')[0], 1)
 
     def compare(self, ref, expect=()):
-        a = argparse.Namespace(ref=ref, set='crafted', filter=None, jobs=1, show=5, modes='find', expect=expect,
+        a = argparse.Namespace(ref=ref, set='crafted', filter=None, jobs=1, show=5, modes='brute', expect=expect,
                                as_built=True, again=False, work=os.path.join(self.folder, 'work'))
         return run_quietly(harness.cmd_compare, a)
 
@@ -1462,23 +1462,23 @@ class Compare(unittest.TestCase):
 
     def compare(self, commands, regex=None, expect=()):
         self.tool('plain', commands)
-        a = argparse.Namespace(ref='REF', set='corpus', filter=regex, jobs=2, show=5, modes='find', expect=expect,
+        a = argparse.Namespace(ref='REF', set='corpus', filter=regex, jobs=2, show=5, modes='brute', expect=expect,
                                as_built=True, work=os.path.join(self.folder, 'work'))
         harness.cmd_compare(a)
 
     def test_the_same_output_is_no_finding_and_the_mode_is_asked_for(self):
-        out = run_quietly(self.compare, 'echo --find-mode; cat "$2"')
+        out = run_quietly(self.compare, 'echo --brute-force; cat "$2"')
         self.assertIn('3 images, 0 changed', out)
 
     def test_a_mode_that_is_not_there_stops_it_before_the_build(self):
         harness.snapshot_tool_at = lambda ref, jobs: self.fail('it was built')
         a = argparse.Namespace(ref='REF', set='corpus', filter=None, jobs=2, show=5, modes='normal,brute-force',
                                expect=(), as_built=True, work=self.folder)
-        with self.assertRaisesRegex(SystemExit, 'brute-force.*normal, brute, find'):
+        with self.assertRaisesRegex(SystemExit, 'brute-force.*normal, brute'):
             harness.cmd_compare(a)
 
     def test_a_folder_in_which_another_one_runs_is_refused(self):
-        folder = os.path.join(self.folder, 'work', 'corpus-compare-find')
+        folder = os.path.join(self.folder, 'work', 'corpus-compare-brute')
         with harness.only_one(folder):
             with self.assertRaisesRegex(SystemExit, '--work'), contextlib.redirect_stdout(io.StringIO()):
                 self.compare('echo "$1"; cat "$2"')
@@ -1517,14 +1517,14 @@ class Compare(unittest.TestCase):
             with contextlib.redirect_stdout(out), self.assertRaises(SystemExit):
                 self.compare(commands)
             self.assertIn('3 images, %d changed' % changed, out.getvalue())
-        with open(os.path.join(self.folder, 'work', 'corpus-compare-find', 'two.bin.diff')) as f:
+        with open(os.path.join(self.folder, 'work', 'corpus-compare-brute', 'two.bin.diff')) as f:
             self.assertIn('+exit code 3', f.read())
 
     def test_a_difference_has_two_lines_around_it_and_zero_bytes_are_text(self):
         with self.assertRaises(SystemExit), contextlib.redirect_stdout(io.StringIO()):
             self.compare(r'echo "$1"; cat "$2"; printf "a\\000b\\nc\\nd\\n"', 'one')
-        with open(os.path.join(self.folder, 'work', 'corpus-compare-find', 'one.bin.diff')) as f:
-            self.assertEqual(f.read(), '--- old\n+++ new\n@@ -1,2 +1,5 @@\n --find-mode\n one.bin\n'
+        with open(os.path.join(self.folder, 'work', 'corpus-compare-brute', 'one.bin.diff')) as f:
+            self.assertEqual(f.read(), '--- old\n+++ new\n@@ -1,2 +1,5 @@\n --brute-force\n one.bin\n'
                                        '+a\0b\n+c\n+d\n')
 
     def test_rules_rewrite_both_sides(self):
@@ -1547,7 +1547,7 @@ class Compare(unittest.TestCase):
             with gzip.open(os.path.join(folder, name + '.snap.gz'), 'wt') as f:
                 f.write('[0] Image / UEFI | %s\n' % name)
         self.tool('plain', 'echo "$1"; cat "$2"')
-        a = argparse.Namespace(ref='REF', set='corpus', filter=None, jobs=2, show=5, modes='find', expect=(),
+        a = argparse.Namespace(ref='REF', set='corpus', filter=None, jobs=2, show=5, modes='brute', expect=(),
                                as_built=True, work=os.path.join(self.folder, 'work'), holds='Image .*two')
         self.assertIn('1 images, 0 changed', run_quietly(harness.cmd_compare, a))
 

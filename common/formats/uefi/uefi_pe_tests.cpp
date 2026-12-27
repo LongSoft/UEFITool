@@ -250,11 +250,10 @@ struct Holder {
     UModelIndex index;
     std::vector<Message> messages;
 
-    Holder(const std::string & data, const bool isFile, const bool nonPiParsing = true)
+    Holder(const std::string & data, const bool isFile)
     {
         const UByteArray image = toBytes(volumeWithRawData(data, isFile));
         FfsParser parser(&model);
-        parser.setNonPiParsing(nonPiParsing);
         REQUIRE(parser.parse(image) == U_SUCCESS);
         CHECK(ParserInvariants(&model).verify(image).empty());
         messages = parser.getMessages();
@@ -345,7 +344,7 @@ TEST_CASE("An image without a known end in its raw file or section stays the dat
     }
 }
 
-TEST_CASE("Only the image at the start of the data becomes an item, and only when all formats are parsed")
+TEST_CASE("Only an image at the start of the data becomes an item")
 {
     const std::string images[] = { peWithSection(), teWithSection() };
     for (int i = 0; i < 4; i++) {
@@ -353,8 +352,6 @@ TEST_CASE("Only the image at the start of the data becomes an item, and only whe
         const bool isFile = i / 2 != 0;
         const Holder behindData("x" + images[i % 2], isFile);
         CHECK(countItems(behindData.model, Types::ExecutableImage) == 0);
-        const Holder volumesOnly(images[i % 2], isFile, false);
-        CHECK(countItems(volumesOnly.model, Types::ExecutableImage) == 0);
     }
 }
 

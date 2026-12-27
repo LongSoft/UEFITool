@@ -228,14 +228,3 @@ parse the snapshot format again (`scripts/snapread.py` reads it, with items in c
 
 Baselines are gzipped, and their info lines start with `  | `. Read them with `snapread.py` or the commands above,
 as macOS's `zcat` doesn't take them.
-
-## UEFIFind's default mode
-
-With the context's `nonPiParsing` off, the parser takes only UEFI PI and what leads to it, as UEFIFind did. No
-program does that any more, only tests and `--find-mode` of the snapshot tool.
-- A new parser of raw areas decides whether it runs in that mode. Gate it by narrowing what the search looks for,
-  never by returning early from a shared function, and check every caller of `parseRawArea` that parses a part.
-- Parsers dispatched after the `nonPiParsing` check don't run in that mode. Checks at the end of the parse do: ask
-  of each new one whether it makes sense while most tables stay whole.
-- `compare HEAD --modes find` shows what the mode lost or gained: tally the item types removed and added per
-  image, and name each kind in the commit message.

@@ -249,6 +249,4 @@ Cases to test of each new check, as each was wrong once:
 - a range of no bytes, a hash of zeros (not set) and an erased item: none of them is valid or invalid;
 - the limit of hashed bytes used up (`takeHashingBudget`): the answer is "not verified". A helper that returns
   false for "differs" and for "not hashed" calls genuine data invalid;
-- a damaged key, a second signature block, and the same structure twice;
-- UEFIFind's default mode (`nonPiParsing` off), where most tables stay whole: a report of what nothing covers is
-  wrong there, and signatures double its time.
+- a damaged key, a second signature block, and the same structure twice.

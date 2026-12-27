@@ -223,7 +223,7 @@ class Commit(Repository):
 
 
 class Land(Repository):
-    def land(self, failing=None, again=False, ref='HEAD'):
+    def land(self, failing=None, again=False):
         calls, self.commands = [], []
 
         def step(harness, *args):
@@ -233,8 +233,7 @@ class Land(Repository):
         saved, steps.harness_step = steps.harness_step, step
         try:
             with contextlib.redirect_stdout(io.StringIO()) as out:
-                steps.land(self.repo, 'harness.py', 'HEAD', ref, os.path.join(self.folder, 'land.log'),
-                           again=again)
+                steps.land(self.repo, 'harness.py', 'HEAD', os.path.join(self.folder, 'land.log'), again=again)
         finally:
             steps.harness_step = saved
             self.calls, self.out = calls, out.getvalue()
@@ -244,11 +243,11 @@ class Land(Repository):
         self.assertIn('READY TO LAND', self.out)
         self.assertEqual(self.calls, ['format', 'lint', 'audit', 'selftest', 'build', 'unit', 'cli',
                                       'rebuild-check', 'replace-check', 'layout-check', 'tasks-check', 'gui-check',
-                                      'compare', 'check', 'ctest', 'ctest'])
+                                      'check', 'ctest', 'ctest'])
         self.assertLess(self.out.index('unit --only wasm'), self.out.index('BUILDS DONE'))
 
     def test_the_build_with_the_classes_of_a_big_endian_host_is_built_and_its_suites_run_in_full(self):
-        names = [name for group in steps.landing_steps('harness.py', 'main', None) for name, _ in group]
+        names = [name for group in steps.landing_steps('harness.py', 'main') for name, _ in group]
         built = next(n for n in names if n.startswith('build '))
         self.assertIn('lebytes', built.split()[-1].split(','))
         full = next(n for n in names if n.startswith('ctest ') and '--full' in n)
@@ -256,7 +255,7 @@ class Land(Repository):
         self.assertIn('lebytes', steps.TEST_BUILDS.split(','))
 
     def test_the_builder_and_the_window_are_checked_with_what_was_built(self):
-        _, outputs, _ = steps.landing_steps('harness.py', 'main', None)
+        _, outputs, _ = steps.landing_steps('harness.py', 'main')
         names = [name for name, _ in outputs]
         for command in ('rebuild-check', 'replace-check', 'layout-check --steps 24', 'tasks-check'):
             name = next(n for n in names if n.startswith(command + ' '))
@@ -265,30 +264,19 @@ class Land(Repository):
         self.assertIn('gui-check --as-built', names)
         self.assertIn('root', steps.LANDING_BUILDS.split(','))
 
-    def test_rules_go_to_the_comparison_in_find_mode(self):
-        _, images, _ = steps.landing_steps('harness.py', 'main', 'main', ['a b=>c'])
-        self.assertIn('compare main --as-built --modes find --expect a b=>c', [name for name, _ in images])
-
-    def test_a_changed_image_shows_in_both_comparisons_but_the_long_suites_wait_for_the_fix(self):
-        for failing in ('compare', 'check'):
+    def test_after_a_finding_the_other_checks_run_but_the_long_suites_wait_for_the_fix(self):
+        for failing in ('gui-check', 'check'):
             with self.assertRaises(steps.Stopped):
                 self.land(failing)
-            self.assertEqual(self.calls[-2:], ['compare', 'check'])
+            self.assertEqual(self.calls[-2:], ['gui-check', 'check'])
             self.assertNotIn('READY', self.out)
 
     def test_steps_that_remember_what_passed_are_told_to_run_again(self):
         self.land(again=True)
         told = {args[0] for args in self.commands if '--again' in args}
-        self.assertEqual(told, {'compare', 'check', 'ctest'})
+        self.assertEqual(told, {'check', 'ctest'})
         self.land()
         self.assertFalse([args for args in self.commands if '--again' in args])
-
-    def test_a_landing_without_a_comparison_says_so(self):
-        self.land()
-        self.assertNotIn('left out', self.out)
-        self.land(ref=None)
-        self.assertNotIn('compare', self.calls)
-        self.assertIn('left out: the comparison in UEFIFind\'s mode, as no --compare names a commit', self.out)
 
     def test_a_failed_build_or_a_changed_tree_ends_it(self):
         with self.assertRaises(steps.Stopped):

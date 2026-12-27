@@ -187,7 +187,6 @@ static void parseUpdatedFlash(ParserContext & context, const UpdatedFlash & flas
     context.setUnpackedData(pages, flash.data);
     ParserContext flashContext(model);
     flashContext.reset(flash.data);
-    flashContext.nonPiParsing = context.nonPiParsing;
     flashContext.hashingBudget = context.hashingBudget;
     flashContext.unpackedBlocks = context.unpackedBlocks;
     UModelIndex image;
