@@ -1,6 +1,10 @@
 # Auto detect text files and perform LF normalization
 * text=auto
 
+# The tests compare the bytes of these with what the programs write
+*.utef                 text eol=lf
+common/guids.csv       text eol=lf
+
 # Custom for Visual Studio
 *.cs     diff=csharp
 *.sln    merge=union

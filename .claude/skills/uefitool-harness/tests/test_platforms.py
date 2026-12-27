@@ -1,9 +1,11 @@
 """Tests of platforms.py: CI's jobs on local machines. Run: harness.py selftest"""
+import io
 import json
 import os
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import unittest
 
@@ -308,6 +310,22 @@ class Runner(unittest.TestCase):
     def log(self):
         with open(os.path.join(self.logs, 'job_a.log'), encoding='utf-8') as f:
             return f.read()
+
+    def test_windows_gets_the_line_ends_of_a_checkout_there(self):
+        names = ['README', 'common/guids.csv', 'common/utef/examples/tree.utef']
+        os.makedirs(os.path.join(self.repo, 'common', 'utef', 'examples'))
+        for name in names[1:]:
+            with open(os.path.join(self.repo, name), 'w', newline='') as f:
+                f.write('a line\n')
+        shutil.copy(os.path.join(REPO, '.gitattributes'), self.repo)
+        git(self.repo, 'add', '-A')
+        tree = git(self.repo, 'write-tree').strip()
+        for script, windows_ends in (('job.sh', []), ('job.ps1', ['README'])):
+            archive = platforms.tree_archive(self.repo, tree, {script: ''})
+            with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
+                texts = {name: tar.extractfile('UEFITool/' + name).read() for name in names}
+            # The programs' tests compare the bytes of the other two
+            self.assertEqual([name for name in names if b'\r\n' in texts[name]], windows_ends, script)
 
     def test_a_job_runs_on_its_machine_and_passes(self):
         result = self.run_job('echo hi; cat README')

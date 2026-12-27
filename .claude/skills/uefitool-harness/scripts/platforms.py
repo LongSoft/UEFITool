@@ -539,17 +539,19 @@ def working_tree(repo):
                               check=True).stdout.strip()
 
 
-@functools.lru_cache(maxsize=1)
-def git_archive(repo, commit):
-    """The tree of a commit as a tar, with its files under UEFITool/, as in CI's checkout"""
-    return subprocess.run(['git', '-C', repo, 'archive', '--format=tar', '--prefix=UEFITool/', commit],
-                          capture_output=True, check=True).stdout
+@functools.lru_cache(maxsize=2)
+def git_archive(repo, commit, for_windows):
+    """The tree of a commit as a tar, with its files under UEFITool/, as in CI's checkout. On Windows that has the
+    line ends of Windows in text files, unless .gitattributes says otherwise"""
+    line_ends = 'core.autocrlf=' + ('true' if for_windows else 'false')
+    command = ['git', '-C', repo, '-c', line_ends, 'archive', '--format=tar', '--prefix=UEFITool/', commit]
+    return subprocess.run(command, capture_output=True, check=True).stdout
 
 
 def tree_archive(repo, commit, files):
     """A tar of the tree of a commit and the files of a job, by their names in the job's folder"""
     out = io.BytesIO()
-    with tarfile.open(fileobj=io.BytesIO(git_archive(repo, commit))) as tree, \
+    with tarfile.open(fileobj=io.BytesIO(git_archive(repo, commit, 'job.ps1' in files))) as tree, \
             tarfile.open(fileobj=out, mode='w', format=tarfile.PAX_FORMAT) as tar:
         for member in tree.getmembers():
             tar.addfile(member, tree.extractfile(member) if member.isfile() else None)
