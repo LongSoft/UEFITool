@@ -120,6 +120,8 @@ In images with verified boot, a [block of its own](coreboot_vboot.md) signs all 
 - **Which files the hash over the headers is for** isn't stated. It is the file system whose headers have this hash. If there is
   none, the hash is shown as wrong for the files of the area `COREBOOT`, which no update changes, or else for those around it.
 - **Of several flash maps** the hash is that of the one it fits, or else of the first.
+- **Only the first hash attribute of a file is verified**, as a file has one. Another one is "not verified, the file has
+  another one".
 
 ## Not done yet
 

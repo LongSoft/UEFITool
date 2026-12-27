@@ -1115,6 +1115,25 @@ TEST_CASE("A CBFS stays with its file outside a volume, which the brute-force se
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
+TEST_CASE("Only the first hash of a CBFS file is verified")
+{
+    const std::string data = "data";
+    const std::string other = hashAttribute("other");
+    const UByteArray image =
+        imageWithControllerFirmware(aligned(cbfsFile(CBFS_FILE_RAW, "two", data, hashAttribute(data) + other)));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex file = model.index(0, 0, firstItem(model, Types::CbfsFileSystem));
+    const std::string info = str(model.info(file));
+    CHECK(info.find("SHA256 data hash: valid") != std::string::npos);
+    CHECK(info.find("Data hash: not verified, the file has another one") != std::string::npos);
+    CHECK_FALSE(hasMessage(parser, "Hash of the CBFS file is invalid"));
+    const std::vector<INTEGRITY_RECORD> records = integrityOf(model, file);
+    REQUIRE(records.size() == 1);
+    CHECK(records[0].result == IntegrityResults::Valid);
+}
+
 TEST_SUITE_END();
 
 }

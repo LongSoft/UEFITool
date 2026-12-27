@@ -299,6 +299,9 @@ static CbfsAttributes readAttributes(const ByteReader & reader, const CbfsFile &
             attributes.info.hex("Alignment", bigEndian32(number.Value));
         else if (tag == CBFS_ATTRIBUTE_BOOT_BLOCK)
             attributes.info.yesNo("Initial boot block", true);
+        // Only the first hash counts for a boot
+        else if (tag == CBFS_ATTRIBUTE_HASH && attributes.hashSize != 0)
+            attributes.info.notVerified("Data hash", "the file has another one");
         else if (tag == CBFS_ATTRIBUTE_HASH) {
             attributes.hashOffset = offset;
             attributes.hashSize = size;
@@ -581,6 +584,11 @@ static void parseBootBlock(ParserContext & context, const ByteReader & reader, c
         context.imageState.bootBlock = block;
 }
 
+static bool endsBefore(const CbfsFile & file, const UINT64 end)
+{
+    return file.end() < end;
+}
+
 bool findCbfsFilesAround(const UByteArray & system, const ByteRanges & ranges, std::set<UINT32> & files)
 {
     const std::vector<CbfsFile> all = readFiles(ByteReader(system), 0, UINT64_MAX);
@@ -589,11 +597,11 @@ bool findCbfsFilesAround(const UByteArray & system, const ByteRanges & ranges, s
         const UINT64 end = ranges[r].second;
         if (start >= (UINT64)system.size() || end == 0)
             continue;
-        size_t i = 0;
-        while (i < all.size() && all[i].end() < end)
-            i++;
+        const size_t i = (size_t)(std::lower_bound(all.begin(), all.end(), end, endsBefore) - all.begin());
         if (i == all.size() || start < (UINT64)all[i].offset + all[i].headerSize)
             return false;
+        if (files.count(all[i].offset) != 0)
+            continue;
         const UByteArray file = system.mid((int)all[i].offset, (int)(all[i].headerSize + all[i].dataSize));
         const CbfsContents contents = readContents(all[i].type, file.mid((int)all[i].headerSize));
         if (isPackedCbfsFile(file) || contents.headerSize != 0)
