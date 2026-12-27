@@ -48,8 +48,12 @@ typedef struct NVAR_ENTRY_HEADER_ {
     };
 } NVAR_ENTRY_HEADER;
 
-// NVAR signature
+// NVAR signature. It is written last, after the rest of the header and the data
 #define NVRAM_NVAR_ENTRY_SIGNATURE 0x5241564E
+
+// Of an entry whose writing was cut short, and of free space
+#define NVRAM_NVAR_ERASED_SIGNATURE 0xFFFFFFFF
+#define NVRAM_NVAR_ERASED_SIZE      0xFFFF
 
 // Attributes
 #define NVRAM_NVAR_ENTRY_RUNTIME         0x01

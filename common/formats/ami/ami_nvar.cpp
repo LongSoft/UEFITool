@@ -72,6 +72,7 @@ static ItemInfo nvarExtendedAttributesInfo(const UINT8 attributes)
 }
 
 struct NvarEntry {
+    UINT32 signature;
     UINT32 offset;
     UINT32 size;
     UINT8 attributes;
@@ -85,9 +86,14 @@ struct NvarEntry {
     UINT32 extendedSize;
 };
 
+static bool isSigned(const NvarEntry & entry)
+{
+    return entry.signature == NVRAM_NVAR_ENTRY_SIGNATURE;
+}
+
 static bool isEntryValid(const NvarEntry & entry)
 {
-    return (entry.attributes & NVRAM_NVAR_ENTRY_VALID) != 0;
+    return isSigned(entry) && (entry.attributes & NVRAM_NVAR_ENTRY_VALID) != 0;
 }
 
 static bool isDataOnly(const NvarEntry & entry)
@@ -104,6 +110,24 @@ static bool isEntryAt(const ByteReader & reader, const UINT32 offset)
 {
     UINT32 signature = 0;
     return reader.read(offset, signature) && signature == NVRAM_NVAR_ENTRY_SIGNATURE;
+}
+
+// Finds the next entry with a signature, at the offset or behind others without one. The firmware steps over an
+// entry that was never finished, or whose signature is damaged, by its size. That there is one behind them tells
+// such entries from free space and GUIDs
+static bool findSignedEntry(const ByteReader & reader, const UINT32 offset, UINT32 & signedOffset)
+{
+    signedOffset = offset;
+    while (!isEntryAt(reader, signedOffset)) {
+        // A size that doesn't fit leads behind the end, where no header can be read
+        NVAR_ENTRY_HEADER header;
+        if (!reader.read(signedOffset, header)
+            || header.Size <= sizeof(header)
+            || header.Size == NVRAM_NVAR_ERASED_SIZE)
+            return false;
+        signedOffset += header.Size;
+    }
+    return true;
 }
 
 // Reads the GUID or its index and the name, which follow the header. The bytes end with the entry
@@ -167,6 +191,7 @@ static bool readEntry(const UByteArray & store, const UINT32 offset, NvarEntry &
         return false;
     }
     entry = NvarEntry();
+    entry.signature = header.Signature;
     entry.offset = offset;
     entry.size = header.Size;
     entry.attributes = header.Attributes;
@@ -202,6 +227,7 @@ struct NvarStore {
     const bool isPart;
     UINT32 guidCount;                      // Of the GUIDs at the end that the entries name
     std::map<UINT64, UModelIndex> targets; // The last entry that links to each offset
+    std::vector<UINT32> unsignedOffsets;   // Of the entries without a signature, in ascending order
 };
 
 // The GUIDs stand at the end of the store in reverse order. A part of a store doesn't reach them
@@ -264,6 +290,11 @@ static UString entryInfo(const NvarStore & store, const NvarEntry & entry, const
 {
     const UByteArray bytes = store.bytes.mid(entry.offset, entry.size);
     ItemInfo info;
+    if (entry.signature == NVRAM_NVAR_ERASED_SIGNATURE)
+        info.text("Signature", usprintf("%08Xh, never finished", entry.signature));
+    else if (!isSigned(entry))
+        info.text("Signature",
+                  usprintf("%08Xh, should be %08Xh", entry.signature, (UINT32)NVRAM_NVAR_ENTRY_SIGNATURE));
     if (!name.isEmpty())
         info.text("Variable name", name);
     if (guid)
@@ -271,8 +302,14 @@ static UString entryInfo(const NvarStore & store, const NvarEntry & entry, const
     if (entry.hasGuidIndex)
         info.number("GUID index", entry.guidIndex);
     info.add(nvarAttributesInfo(entry.attributes));
-    if (isLink(entry))
-        info.hex("Next node at offset", (UINT64)store.localOffset + entry.offset + entry.next);
+    if (isLink(entry)) {
+        const UINT64 next = (UINT64)entry.offset + entry.next;
+        info.hex("Next node at offset", store.localOffset + next);
+        // The firmware takes the data of the last entry in the chain that it can use
+        const std::vector<UINT32> & others = store.unsignedOffsets;
+        if (isEntryValid(entry) && std::binary_search(others.begin(), others.end(), next))
+            info.text("Next node", UString("can't be used, so this data is the newest"));
+    }
     if (entry.extendedSize > 0)
         info.add(extendedHeaderInfo(entry, bytes));
     return info.lines();
@@ -419,14 +456,22 @@ USTATUS parseAmiNvar(ParserContext & context, const UModelIndex & index, const b
     // The items are only added once it is clear that a probe found a store
     const ByteReader reader(bytes);
     std::vector<NvarEntry> entries;
+    std::vector<UINT32> unsignedOffsets;
     UINT32 end = 0;
+    UINT32 signedOffset = 0;
     UString reason;
-    while (reason.isEmpty() && isEntryAt(reader, end)) {
+    bool hasEntry = isEntryAt(reader, 0);
+    while (hasEntry) {
         NvarEntry entry;
         if (!readEntry(bytes, end, entry, reason))
             break;
         entries.push_back(entry);
+        if (!isSigned(entry))
+            unsignedOffsets.push_back(end);
         end += entry.size;
+        // One search for all entries in front of the next one with a signature
+        if (end > signedOffset)
+            hasEntry = findSignedEntry(reader, end, signedOffset);
     }
     if (!reason.isEmpty()) {
         if (!probe)
@@ -443,7 +488,8 @@ USTATUS parseAmiNvar(ParserContext & context, const UModelIndex & index, const b
     }
 
     const UINT32 localOffset = (UINT32)model->headerSize(index) + partOffset;
-    NvarStore store = { context, bytes, index, localOffset, isPart, 0, std::map<UINT64, UModelIndex>() };
+    NvarStore store = { context,        bytes, index, localOffset, isPart, 0, std::map<UINT64, UModelIndex>(),
+                        unsignedOffsets };
     for (size_t i = 0; i < entries.size(); i++)
         addEntry(store, entries[i]);
     const bool isDamaged = !reason.isEmpty();

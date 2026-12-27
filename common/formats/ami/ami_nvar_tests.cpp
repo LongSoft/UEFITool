@@ -12,6 +12,7 @@
  Unit tests for AMI's stores of UEFI variables.
  */
 
+#include <cstddef>
 #include <string>
 #include <vector>
 
@@ -290,6 +291,141 @@ TEST_CASE("The link of an invalid entry doesn't give its name to another one")
     REQUIRE(parser.parse(storeFile(named + invalid + data + std::string(0x20, '\xFF'))) == U_SUCCESS);
     const UModelIndex file = firstItem(model, Types::File);
     CHECK(namesOf(model, file) == "Link:Boot Invalid: Invalid link: : : ");
+}
+
+// The entry as it is when the power fails before the signature is written, or with another signature
+static std::string withSignature(std::string entry, const UINT32 signature = NVRAM_NVAR_ERASED_SIGNATURE)
+{
+    put(entry, offsetof(NVAR_ENTRY_HEADER, Signature), signature, 4);
+    return entry;
+}
+
+TEST_CASE("Entries without a signature are stepped over when one with a signature follows")
+{
+    const std::string first = variable(0, "First", "abcd");
+    const std::string cut = withSignature(variable(5, "Cut", "efgh"));
+    const std::string shortest = withSignature(entryOf(VALID_DATA, "x"));
+    const std::string damaged = withSignature(variable(6, "Damaged", "ijkl"), 0x4241564E);
+    const std::string entries = first + cut + shortest + damaged + variable(0, "Last", "mnop") + cut;
+    const UByteArray image = storeFile(entries + std::string(0x20, '\xFF') + guidOf('\x11'));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+    CHECK(messageCount(parser, "NVAR") == 0);
+    const UModelIndex file = firstItem(model, Types::File);
+    // Behind the last entry with a signature, nothing tells a cut one from other data
+    CHECK(namesOf(model, file) == "Full:First Invalid: Invalid: Invalid: Full:Last Non-empty: : ");
+    CHECK(model.type(model.index(5, 0, file)) == Types::Padding);
+    CHECK(model.type(model.index(6, 0, file)) == Types::NvarGuidStore);
+    CHECK(model.bodySize(model.index(6, 0, file)) == sizeof(EFI_GUID));
+
+    const UModelIndex cutEntry = model.index(1, 0, file);
+    CHECK(model.name(cutEntry) == UString("Invalid"));
+    CHECK(model.headerSize(cutEntry) == sizeof(NVAR_ENTRY_HEADER));
+    CHECK(contains(model.info(cutEntry),
+                   "\nSignature: FFFFFFFFh, never finished\nAttributes: 82h (AsciiName, Valid)"));
+    CHECK_FALSE(contains(model.info(cutEntry), "Variable"));
+    CHECK(contains(model.info(model.index(3, 0, file)), "\nSignature: 4241564Eh, should be 5241564Eh\n"));
+    CHECK_FALSE(contains(model.info(model.index(4, 0, file)), "Signature"));
+    NVAR_ENTRY_RECORD entryRecord;
+    REQUIRE(model.record(cutEntry, entryRecord));
+    CHECK_FALSE(entryRecord.isValid);
+    CHECK(entryRecord.next == NVRAM_NVAR_NO_NEXT_ENTRY);
+}
+
+TEST_CASE("Bytes that lead to no entry with a signature end the entries")
+{
+    const std::string last = variable(0, "Last", "abcd");
+    std::string tooSmall = withSignature(entryOf(VALID_DATA, last));
+    put(tooSmall, offsetof(NVAR_ENTRY_HEADER, Size), sizeof(NVAR_ENTRY_HEADER), 2);
+    std::string tooLarge = withSignature(entryOf(VALID_DATA, "abcd")) + last;
+    put(tooLarge, offsetof(NVAR_ENTRY_HEADER, Size), 0x1000, 2);
+    // A store of more than 64 KB, in which an entry of FFFFh bytes would lead to the last one
+    std::string erasedSize = withSignature(entryOf(VALID_DATA, "")) + std::string(0xFFF5, '\xFF') + last;
+    put(erasedSize, offsetof(NVAR_ENTRY_HEADER, Size), 0xFFFF, 2);
+    const std::string rests[] = {
+        tooSmall,
+        tooLarge,
+        erasedSize,
+        withSignature(entryOf(VALID_DATA, "abcd")) + std::string(0x40, '\xFF') + last,
+        withSignature(entryOf(VALID_DATA, "abcd")),
+        withSignature(entryOf(VALID_DATA, "abcd")) + "NVA",
+    };
+    for (size_t i = 0; i < sizeof(rests) / sizeof(rests[0]); i++) {
+        CAPTURE(i);
+        const UByteArray image = storeFile(variable(0, "Setup", "abcd") + rests[i] + guidOf('\x11'));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        CHECK(messageCount(parser, "NVAR") == 0);
+        CHECK(countItems(model, Types::NvarEntry) == 1);
+        CHECK(model.type(model.index(1, 0, firstItem(model, Types::File))) == Types::Padding);
+    }
+}
+
+TEST_CASE("A damaged entry behind one without a signature is an error")
+{
+    std::string damaged = variable(0, "Boot", "abcd");
+    put(damaged, offsetof(NVAR_ENTRY_HEADER, Size), 0x100, 2);
+    const std::string front = variable(0, "Setup", "abcd") + withSignature(variable(0, "Cut", "abcd"));
+    const UByteArray image = storeFile(front + damaged);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+    CHECK(messageCount(parser,
+                       str(usprintf("NVAR entry at offset %Xh can't be parsed: its size 100h is larger",
+                                    (UINT32)front.size())))
+          == 1);
+    CHECK(namesOf(model, firstItem(model, Types::File)) == "Full:Setup Invalid: Non-empty: : ");
+}
+
+TEST_CASE("A store begins with an entry that has a signature")
+{
+    const std::string store =
+        withSignature(variable(0, "Cut", "abcd")) + variable(0, "Setup", "abcd") + std::string(0x20, '\xFF');
+    const UByteArray guids[] = { UByteArray(16, '\x44'), NVRAM_NVAR_STORE_FILE_GUID,
+                                 NVRAM_NVAR_BB_DEFAULTS_FILE_GUID };
+    for (size_t i = 0; i < 3; i++) {
+        CAPTURE(i);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(storeFile(store, guids[i])) == U_SUCCESS);
+        CHECK(countItems(model, Types::NvarEntry) == 0);
+    }
+    // One in the middle doesn't keep a file of another GUID from being a store
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(storeFile(variable(0, "First", "abcd") + store, guids[0])) == U_SUCCESS);
+    CHECK(namesOf(model, firstItem(model, Types::File)) == "Full:First Invalid: Full:Setup : : ");
+}
+
+TEST_CASE("A link to an entry without a signature leaves its own data the newest")
+{
+    const std::string newer = entryOf(VALID_DATA, "newer");
+    const UINT32 distance = (UINT32)variable(0, "Boot", "old", 1).size();
+    const std::string last = variable(0, "Last", "");
+    const std::string line = "\nNext node: can't be used, so this data is the newest";
+    for (int isCut = 0; isCut < 2; isCut++) {
+        for (int isDeleted = 0; isDeleted < 2; isDeleted++) {
+            CAPTURE(isCut);
+            CAPTURE(isDeleted);
+            std::string link = variable(0, "Boot", "old", distance);
+            if (isDeleted)
+                link[sizeof(NVAR_ENTRY_HEADER) - 1] &= (char)~NVRAM_NVAR_ENTRY_VALID;
+            const std::string target = isCut ? withSignature(newer) : newer;
+            // The second cut entry is no target
+            const std::string entries = link + target + withSignature(newer) + last;
+            TreeModel model;
+            FfsParser parser(&model);
+            REQUIRE(parser.parse(storeFile(entries + std::string(0x20, '\xFF'))) == U_SUCCESS);
+            const UModelIndex index = firstItem(model, Types::NvarEntry);
+            CHECK(contains(model.info(index), "\nNext node at offset: "));
+            CHECK(contains(model.info(index), line) == (isCut && !isDeleted));
+        }
+    }
 }
 
 TEST_CASE("A damaged entry ends the store, and the ones in front of it stay")

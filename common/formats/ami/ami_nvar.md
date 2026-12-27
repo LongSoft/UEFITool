@@ -10,7 +10,7 @@ AMI's stores of UEFI variables. A store is a file in a volume, so it has no head
 | `NvarEntry` | `FullNvarEntry` | NVAR entry, Full: a variable with its data |
 | `NvarEntry` | `LinkNvarEntry` | NVAR entry, Link: a variable whose newer data is in another entry |
 | `NvarEntry` | `DataNvarEntry` | NVAR entry, Data: the newest data of a variable that another entry names |
-| `NvarEntry` | `InvalidNvarEntry` | NVAR entry, Invalid: deleted |
+| `NvarEntry` | `InvalidNvarEntry` | NVAR entry, Invalid: deleted, never finished, or with a damaged signature |
 | `NvarEntry` | `InvalidLinkNvarEntry` | NVAR entry, Invalid link: data that no valid entry links to |
 | `NvarGuidStore` | | NVAR GUID store |
 
@@ -43,7 +43,15 @@ CEF5B9A3-476D-497F-9FDC-E98143E0422C        File              Raw       NVAR sto
 
 ## Layout
 
-The entries follow each other without gaps. The first bytes that don't start with `NVAR` end them.
+The first entry starts the store, and the others follow it without gaps.
+
+The firmware writes the header of an entry without its signature first, then the data, and `NVAR` last. When the
+power fails in between, an entry stays that has a size, and FFFFFFFFh in place of its signature. The firmware steps
+over it by its size, and over an entry with a damaged signature as well. A size of Ah or less, of FFFFh, or one
+that doesn't fit into the store ends the entries.
+
+UEFITool does the same, but only when an entry with a signature follows sooner or later. So free space and GUIDs
+don't turn into entries, and an unfinished entry behind the last one with a signature is a part of the padding.
 
 | Field | Where | What |
 |-------|-------|------|
@@ -53,12 +61,15 @@ The entries follow each other without gaps. The first bytes that don't start wit
 | Data | behind the name | |
 | `NVAR_EXTENDED_HEADER` | at the end | timestamp and hash of an authenticated variable, and a checksum |
 
-- An entry with the attribute `NVRAM_NVAR_ENTRY_DATA_ONLY` has no GUID and no name. It has the ones of the entry that
-  links to it.
-- The size of the extended header is in the last two bytes of the entry. One that can't be right means there is none.
+- An entry with the attribute `NVRAM_NVAR_ENTRY_DATA_ONLY` has no GUID and no name. It has the ones of the entry
+  that links to it.
+- The firmware reads the newest data of a variable from the last entry of its chain that it can use. When a link
+  leads to an entry without a signature, the info of the entry with the link says that its data is the newest.
+- The size of the extended header is in the last two bytes of the entry. One that can't be right means there is
+  none.
 - The checksum makes the sum of the size, the attributes, the data and the extended header zero.
-- The GUIDs stand at the end of the store, the first one last. Nothing tells how many there are: the entries tell the
-  last one in use, and the GUIDs of deleted entries stay between it and the free space.
+- The GUIDs stand at the end of the store, the first one last. Nothing tells how many there are: the entries tell
+  the last one in use, and the GUIDs of deleted entries stay between it and the free space.
 
 ## Messages
 
