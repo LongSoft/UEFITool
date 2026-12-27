@@ -217,6 +217,15 @@ static void collectResetVolumes(const TreeModel & model, const UModelIndex & ind
         collectResetVolumes(model, model.index(i, 0, index), volumes);
 }
 
+// Whether the image can be what a flash chip holds. A chip lies at a multiple of 64 KB in the address space, while
+// the headers around a flash image in a file or capsule move it to another place
+static bool canBeFlashImage(const TreeModel & model)
+{
+    static const UINT64 FLASH_ALIGNMENT = 0x10000;
+    ADDRESS_MAPPING_RECORD mappingRecord = { };
+    return model.record(model.index(0, 0), mappingRecord) && mappingRecord.addressDiff % FLASH_ALIGNMENT == 0;
+}
+
 // Whether data can take the place of a microcode update: another one, or one that empty bytes fill up to the old
 // size, or only those
 static bool canReplaceUpdate(const UByteArray & bytes, const UINT32 oldSize)
@@ -357,9 +366,11 @@ std::vector<BuildRefusal> refusalsBefore(const TreeModel & model, const ItemChan
             lineOf(block, UString("The capsule is signed as a whole, and only its vendor can sign it again")),
             UString(OPEN_FLASH_IMAGE)));
     }
+    // Some flash images have the volume with the reset vector in a file themselves
     std::vector<UModelIndex> volumes;
-    collectResetVolumes(model, model.index(0, 0), volumes);
-    for (size_t i = 0; i < volumes.size() && !items.empty(); i++) {
+    if (!items.empty() && !canBeFlashImage(model))
+        collectResetVolumes(model, model.index(0, 0), volumes);
+    for (size_t i = 0; i < volumes.size(); i++) {
         const UModelIndex file = model.findParentOfType(volumes[i], Types::File);
         if (!file.isValid())
             continue;

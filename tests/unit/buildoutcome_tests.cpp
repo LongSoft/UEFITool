@@ -1224,6 +1224,28 @@ TEST_CASE("An image that only holds a flash image is told by where the reset vec
     CHECK(refusalsBefore(holder.model, ItemChanges()).empty());
 }
 
+TEST_CASE("A flash image can have the volume with the reset vector in a file")
+{
+    static const size_t FLASH_SIZE = 0x20000;
+    const std::string inner = topVolume(std::vector<std::string>(1, fileWith('A', 0x20)), 0xFFFFFFFF, 0x1000);
+    const std::string file = ffsFile('F', EFI_FV_FILETYPE_RAW, inner);
+    // The file ends with the image, or 100h bytes in front of its end
+    const size_t behind[] = { 0, 0x100 };
+    for (size_t i = 0; i < 2; i++) {
+        CAPTURE(i);
+        const size_t headers = fileWith('B', 0).size();
+        const size_t front = FLASH_SIZE - 0x48 - file.size() - behind[i];
+        std::vector<std::string> files(1, fileWith('B', front - headers));
+        files.push_back(file);
+        const std::string image = ffsVolume(files, FLASH_SIZE);
+        REQUIRE(image.size() == FLASH_SIZE);
+        const Parsed parsed(image);
+        CHECK(countItems(parsed.model, Types::Volume) == 2);
+        const std::vector<BuildRefusal> found = refusalsBefore(parsed.model, removing(parsed.file('B')));
+        CHECK(found.size() == i);
+    }
+}
+
 TEST_CASE("Every reason for a build to fail says what was tried, and what can be done")
 {
     const Parsed before(volumeOf(fileWith('A', 0x20), fileWith('B', 0x20)));
