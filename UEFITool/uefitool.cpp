@@ -665,9 +665,10 @@ void UEFITool::goToBase()
 
     UINT32 offset = (UINT32)goToBaseDialog->ui->hexSpinBox->value();
     QModelIndex index = model->findByBase(offset);
-    if (index.isValid()) {
+    if (index.isValid())
         selectItem(index);
-    }
+    else
+        ui->statusBar->showMessage(tr("No item at base %1h").arg(QString::number(offset, 16).toUpper()));
 }
 
 void UEFITool::goToAddress()
@@ -718,9 +719,10 @@ void UEFITool::goToAddress()
             index = model->findByBase((UINT32)(address - indexesAddressDiffs.at(selected).second), index);
     }
 
-    if (index.isValid()) {
+    if (index.isValid())
         selectItem(index);
-    }
+    else
+        ui->statusBar->showMessage(tr("No item at address %1h").arg(QString::number(address, 16).toUpper()));
 }
 
 // With several referenced items, the action becomes a submenu that lists them. Selecting another item fills it
