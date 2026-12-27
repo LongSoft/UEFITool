@@ -129,7 +129,8 @@ check each other. What is allowed, refused or asked is decided in `common/`, for
   answer with the builder's for each size in a loop. Builder, unit test and check had the same fault when all three
   came from one sentence of a document.
 - **A rule that holds files back** is counted before the commit: how many it holds on every machine of `boot-test`
-  and in a slice of the images. One held more than half of the drivers of one machine.
+  and in a slice of the images. One held more than half of the drivers of one machine. Then run the whole
+  `boot-test`, not only the machine that failed.
 - **Count first.** Before the code, count over the baselines how often each case of a rule happens, with a script
   on `snapread.py` or with `query`. That holds for what a plan says and for "most images" in a document too. A
   default or a majority that the builder relies on is counted, and it reports or fails where an image disagrees.

@@ -54,6 +54,7 @@ The formats in `common/formats/` have a document of their own next to the code: 
   last fix, not before it, and join a build and its run with `&&`: after a failed build, the old program passes.
   - Or write the next change in a copy of the checkout with a builds folder of its own, and bring only its files
     over afterwards. Give them new dates (`cp`, `tar xmf`): with their old ones, a build takes them for compiled.
+    The number of unit tests tells whether the new ones ran.
   - **Its result:** send all output to a file and keep the exit code, `harness.py check > LOG 2>&1; echo $?`. Read
     the whole file before you note a result or commit, and never in the same call. Behind `| tail`, a run with
     findings ended with 0.

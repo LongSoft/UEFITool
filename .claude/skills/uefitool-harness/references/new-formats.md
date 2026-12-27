@@ -202,6 +202,8 @@ at the end that no known signature protects the hashes.
   --marks`.
 
 Cases to test of each new check, as each was wrong once:
+- two layouts of the structure: name the field in the bytes that chooses one. "The one whose hash is valid" hides
+  damage;
 - a range of no bytes, a hash of zeros (not set) and an erased item: none of them is valid or invalid;
 - the limit of hashed bytes used up (`takeHashingBudget`): the answer is "not verified". A helper that returns
   false for "differs" and for "not hashed" calls genuine data invalid;

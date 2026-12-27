@@ -35,6 +35,10 @@ has its own way of being wrong, so each one comes with its test.
 - Dates: tally how many are valid BCD, and compare the failures with another date of the same item.
 - Offsets: test each candidate origin against the item's own position.
 - A value that spells a word proves an encoding.
+- Bytes that look like the commands of a chip are proven by going from command to command by their sizes: the last
+  one has to end with the data.
+- What the number of a setting means is told in three places of the image itself: the modules that ask for it, the
+  questions of the setup that are tied to it, and tables that name such numbers.
 - A probe of layouts is calibrated on every instance, and decides only where exactly one layout reads the data.
 
 ## Two copies
@@ -93,6 +97,7 @@ FFFFFFFFh, and test the finding with one copy changed on purpose. It has to fail
 ## Before it goes into the parser
 
 - Walk the whole structure before you name it by its first part.
+- Check in the bytes what a note says, whoever wrote it, before you code it. Good notes had wrong details.
 - Count again on today's images before planning from an old note: they were added, replaced and unpacked since.
 - Measure each rule of a specification over all images, with a small program linked against the parser's
   library, so packed data counts too. The numbers say whether the parser or the images are wrong.

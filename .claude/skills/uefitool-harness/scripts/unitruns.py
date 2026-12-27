@@ -52,6 +52,7 @@ def run_range(command, folder, env, first, last):
     work = os.path.join(folder, str(first))
     os.makedirs(work)
     r = run_quietly(command + ['--first=%d' % first, '--last=%d' % last], cwd=work, env=env)
+    # Its line about test cases counts those outside of the range as well
     checks = re.search(r'^\[doctest\] assertions:\s*(\d+)', r.stdout, re.M)
     failed, reported = failed_tests(r.stdout), reports(r.stderr)
     ended = None

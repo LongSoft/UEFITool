@@ -68,7 +68,11 @@ Read this before changing `UEFITool/`.
   - After a failed parse: which docks are enabled, which helper objects exist, and what each context-menu
     action dereferences. Keep a small image that fails the normal parse (an FFS run with no volume) at hand.
   - Text search looks for text; header bytes are found in the Hex and GUID tabs.
+- **A new Qt class:** the static Qt of the release builds is made without many of them, such as `QTreeWidget` and
+  `QTextBrowser`, and the Qt of this computer has them all. Run `harness.py platforms --only build_release_macos`
+  before the commit.
 - **Recipes:**
+  - `QMessageBox::about` doesn't wait on macOS, so `gui-probe` doesn't see it. It sees a `QDialog`.
   - A `QTableWidget` filled while shown keeps its last column narrow after `resizeColumnsToContents`; toggle
     `setStretchLastSection(false)` and back after sizing.
   - Header-click sorting with a row that stays first: a `QTableWidgetItem` subclass whose `operator<` reads

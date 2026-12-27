@@ -349,6 +349,12 @@ runs once more for an image with a driver added next to the DXE core, where AMI'
 
 ## Writing a check
 
+- **Three changes** are possible for each kind of item: something in it, all of it, and its body. Both important
+  faults of one feature were in the second, and all checks tried only the first.
+- **What it can't reach** is written beside the check. One that changes a byte never made packed data grow, as our
+  packer is better than the vendors'.
+- **A line of the log with a reason** names the change in that very item, which only a test with two changed items
+  can tell.
 - **Count first** in how many images it has something to do. Boot Guard signs nearly every hash file of a vendor,
   so a check of hashes that can follow a change had few images until it worked on copies without the pointer to the
   FIT.

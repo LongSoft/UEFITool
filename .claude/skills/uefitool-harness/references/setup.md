@@ -118,6 +118,8 @@ the machines for CI's jobs (Platforms).
   - `values`: the placeholders of the jobs' steps on this machine.
   - The commands run on this computer and are lists of words. A word that starts with `~/` is a path in the
     home folder here.
+  - A virtual machine and its copy on another computer announce the same name on the network. Give each a name of
+    its own, or take the address from the virtualization software.
 - **jobs**, by their keys in `main.yml`, and `s390x_system`: `machine`; `values`, which add to the machine's and
   win over them; `env`, variables for the job's steps, whose values may name the shell's own (`$PATH`,
   `$env:PATH`).
