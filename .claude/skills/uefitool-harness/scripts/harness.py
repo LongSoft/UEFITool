@@ -186,7 +186,8 @@ qmake on PATH, and Homebrew's qt@5. The fuzz build uses CC and CXX, Homebrew's L
                                            its log
   selftest                                 run the tests of every skill's scripts
 """
-import argparse, ast, base64, collections, contextlib, fcntl, gzip, json, os, re, shlex, shutil, subprocess, sys
+import argparse, ast, base64, collections, contextlib, fcntl, gzip, hashlib, json, os, re, shlex, shutil
+import subprocess, sys
 import tempfile, time
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 
@@ -2682,6 +2683,54 @@ def long_name_cases(extract, work, data):
             case('patterns', ['find', 'file', patterns], {}, 'body count %s\n1\n\n' % pattern)]
 
 
+def utef_faults(printed, code, image=None, data_path=None, has_info=False):
+    """What is wrong about a stream of UTEF, or an empty text. Without an image it has to say why there is none"""
+    if b'\r' in printed or not printed.endswith(b'\n'):
+        return 'wrong line ends'
+    try:
+        lines = [json.loads(line) for line in printed.decode('utf-8').splitlines()]
+    except ValueError as e:
+        return 'not all lines are JSON: %s' % e
+    kinds, start, end = [line['kind'] for line in lines], lines[0], lines[-1]
+    if kinds[0] != 'start' or kinds[-1] != 'end' or start['format'] != 'utef' or end['exit_code'] != code:
+        return 'wrong start or end'
+    if image is None:
+        return '' if kinds == ['start', 'problem', 'end'] and end['exit'] != 'done' else 'not only a problem'
+
+    def file_of(data):
+        return {'sha256': hashlib.sha256(data).hexdigest(), 'size': len(data)}
+    items = [line for line in lines if line['kind'] == 'item']
+    if end['exit'] != 'done' or start['image'] != file_of(image) or not items:
+        return 'wrong image or no items'
+    if any(('info' in item) != has_info for item in items):
+        return 'info of the items'
+    if data_path is None:
+        return 'names a data file' if 'data' in start else ''
+    data = read_bytes(data_path)
+    return '' if data.startswith(image) and start.get('data') == file_of(data) else 'wrong data file'
+
+
+def utef_cases(extract, work, path, image):
+    """The tree for other programs: cases of cmd_cli"""
+    out, missing = os.path.join(work, 'tree.data'), os.path.join(work, 'missing')
+
+    def prints(title, words, **wanted):
+        return ('utef: ' + title, [extract, path, 'utef'] + words, True, {},
+                lambda printed, code: utef_faults(printed, code, image, **wanted))
+
+    def refuses(title, words, why, name=path):
+        return ('utef: ' + title, [extract, name, 'utef'] + words, why, {}, utef_faults)
+    return [prints('tree', []),
+            prints('tree with info', ['--info'], has_info=True),
+            prints('tree with a data file', ['--data', out], data_path=out),
+            prints('all of it', ['--info', '--data', out + '2'], data_path=out + '2', has_info=True),
+            refuses('unknown option', ['--what'], 'unknown argument "--what"'),
+            refuses('no name of a data file', ['--data'], 'needs the name of one file'),
+            refuses('two data files', ['--data', out, '--data', out], 'needs the name of one file'),
+            refuses('data file in no folder', ['--data', os.path.join(missing, 'tree.data')], 'cannot write'),
+            refuses('missing image', [], 'cannot read', missing + '.bin')]
+
+
 def volume_dump_cases(extract, work):
     """Dumps of several items without output folders, and of volumes by their GUID: cases of cmd_cli. The GUID
     database of the working directory names one of the files, which its GUID must still select."""
@@ -3060,7 +3109,7 @@ def cmd_cli(a):
         cases.append(('dump: Boot Guard keys', [extract, keyed, 'dump'], True,
                       dict((os.path.join(keyed + '.dump', f), check) for f, check in key_files.items()), None))
         cases += (volume_dump_cases(extract, work) + search_cases(extract, work, typed)
-                  + long_name_cases(extract, work, dump_image))
+                  + long_name_cases(extract, work, dump_image) + utef_cases(extract, work, typed, dump_image))
         try:
             for name, cmd, succeeds, files, stdout in cases:
                 r = subprocess.run(cmd, cwd=work, capture_output=True, timeout=120)
@@ -3077,8 +3126,11 @@ def cmd_cli(a):
                                                 'unexpected' if data is None else 'differs'))
                 if wrong:
                     good, message = False, ', '.join(wrong)
-                if stdout is not None and printed != stdout:
-                    good, message = False, 'printed %r' % printed
+                # What other programs read is checked as it is, with its line ends
+                wrong = stdout(r.stdout, r.returncode) if callable(stdout) else (
+                    'printed %r' % printed if stdout is not None and printed != stdout else '')
+                if wrong:
+                    good, message = False, wrong
                 ok = ok and good
                 print('%-6s %-26s %-6s exit %-3d %s' % (build, name, 'ok' if good else 'FAILED', r.returncode,
                                                          message[:80]))

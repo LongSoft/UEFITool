@@ -28,6 +28,9 @@ std::vector<std::string> systemArguments(int argc, char* argv[]);
 std::ostream & systemOutput();
 std::ostream & systemErrors();
 
+// For streams that other programs read: Windows puts a carriage return in front of every line feed otherwise
+void keepLineFeeds();
+
 // While there is one, std::cout and std::cerr write to these streams too, for code that knows only them
 class ConsoleStreams {
 public:

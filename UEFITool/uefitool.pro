@@ -64,6 +64,7 @@ HEADERS += uefitool.h \
  ../common/utef/json.h \
  ../common/utef/names.h \
  ../common/utef/places.h \
+ ../common/utef/treewriter.h \
  ../common/files.h \
  ../common/filesystem.h \
  ../common/itemcopies.h \
@@ -341,6 +342,7 @@ SOURCES += uefitool_main.cpp \
  ../common/utef/json.cpp \
  ../common/utef/names.cpp \
  ../common/utef/places.cpp \
+ ../common/utef/treewriter.cpp \
  ../common/files.cpp \
  ../common/filesystem.cpp \
  ../common/itemcopies.cpp \

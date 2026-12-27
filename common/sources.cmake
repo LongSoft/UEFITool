@@ -11,6 +11,7 @@ SET(COMMON_SOURCES
  utef/json.cpp
  utef/names.cpp
  utef/places.cpp
+ utef/treewriter.cpp
  ffsparser.cpp
  ffsreport.cpp
  iteminfo.cpp

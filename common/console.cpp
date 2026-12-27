@@ -20,8 +20,11 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #if defined(_WIN32)
 #include <windows.h>
 
+#include <fcntl.h>
+#include <io.h>
 #include <shellapi.h>
 
+#include <cstdio>
 #include <streambuf>
 #endif
 
@@ -88,6 +91,12 @@ std::ostream & systemErrors()
     return isConsole(GetStdHandle(STD_ERROR_HANDLE)) ? stream : std::cerr;
 }
 
+void keepLineFeeds()
+{
+    std::cout.flush();
+    (void)_setmode(_fileno(stdout), _O_BINARY);
+}
+
 std::vector<std::string> wordsOf(const wchar_t* const commandLine)
 {
     std::vector<std::string> words;
@@ -118,6 +127,8 @@ std::vector<std::string> systemArguments(int argc, char* argv[])
         words.push_back(argv[i]);
     return words;
 }
+
+void keepLineFeeds() { }
 
 std::ostream & systemOutput()
 {

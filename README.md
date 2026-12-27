@@ -68,6 +68,20 @@ These commands take the place of those of UEFIFind:
 
 The lines of the result and of a file of patterns are the same as before. The search goes into more data now, such as ME firmware, NVRAM and images without volumes, so there can be a line of zeros where there was none, and it finds a pattern that begins in one section and ends in the next.
 
+## Reading the tree with another program
+
+UEFIExtract prints everything it knows about an image in a form that is made for programs, one JSON object per line:
+
+```
+UEFIExtract image.bin utef
+UEFIExtract image.bin utef --data image.data --info
+```
+
+* **Format:** UTEF, the UEFITool Exchange Format. Its [description](common/utef/utef.md), a schema and examples are in `common/utef`.
+* **Content:** each item with its type, GUID, place and sizes, and each message with its number and the item it is about. `--info` adds the text that the Information field of UEFITool shows.
+* **Data:** `--data` writes a file with the image and all unpacked data behind it. Each item says where in this file its bytes are, so a program doesn't have to unpack anything itself.
+* **Errors:** the last line holds the exit code. If the image can't be parsed, the line before says why.
+
 ## Changing images in the GUI
 
 The right-click menu of an item inserts, replaces and removes files and sections, and replaces regions, volumes, padding and microcode updates. Sizes and checksums are corrected, packed data is packed again, and files move where they have to. A microcode update for Intel processors can be replaced by a larger or smaller one, removed, or get another one next to it: the updates behind it move, and the entries of the Intel Firmware Interface Table (FIT) follow them, come and go. `Keep in place` holds an item where it is, whatever moves around it.

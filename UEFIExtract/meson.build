@@ -5,6 +5,7 @@ executable(
     'ffsdumper.cpp',
     'patternfinder.cpp',
     'findcommand.cpp',
+    'utefcommand.cpp',
     'searchpattern.cpp',
     '../common/console.cpp',
   ],

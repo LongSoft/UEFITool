@@ -24,6 +24,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "ffsdumper.h"
 #include "findcommand.h"
 #include "searchpattern.h"
+#include "utefcommand.h"
 
 enum ReadType { READ_INPUT, READ_OUTPUT, READ_MODE, READ_SECTION, READ_PATTERN };
 
@@ -88,7 +89,12 @@ void print_usage()
         << "         count or sections, and lines that begin with # are skipped." << std::endl
         << "       A pattern is hex digits, with . for any digit, or text:words for a text in ASCII or UTF-16,"
         << std::endl
-        << "       in small or capital letters." << std::endl;
+        << "       in small or capital letters." << std::endl
+        << "       UEFIExtract imagefile utef [ --data FILE ] [ --info ]" << std::endl
+        << "         Print the tree and messages for other programs, one JSON object per line, in" << std::endl
+        << "         the UEFITool Exchange Format. --data writes the image and all unpacked data" << std::endl
+        << "         to a file, and the tree says where in it each item is. --info adds the" << std::endl
+        << "         information about each item." << std::endl;
 }
 // clang-format on
 
@@ -98,6 +104,14 @@ static int fail(const USTATUS status, const UString & message)
 {
     std::cerr << "UEFIExtract: " << message.toLocal8Bit() << std::endl;
     return (int)status;
+}
+
+// The same for a program that reads the standard output too. What it reads names no folders, so that the same
+// image always gives the same text
+static int failUtef(const USTATUS status, const UString & problem, const UByteArray* image)
+{
+    UtefCommand::printProblem(status, problem, image);
+    return fail(status, problem);
 }
 
 // Dumps the tree, then the Boot Guard public keys into the same folder
@@ -171,10 +185,18 @@ static int run(int argc, const char* const* argv)
 
     USTATUS result;
 
-    // The search has arguments of its own
+    // These commands have arguments of their own
     const int searchArguments = 3;
     const bool isSearch = argc >= searchArguments && !std::strcmp(argv[searchArguments - 1], "find");
+    const bool isUtef = argc >= searchArguments && !std::strcmp(argv[searchArguments - 1], "utef");
     FindCommand search;
+    UtefCommand utef;
+    if (isUtef) {
+        UString problem;
+        result = utef.readArguments(std::vector<UString>(argv + searchArguments, argv + argc), problem);
+        if (result)
+            return failUtef(result, problem, NULL);
+    }
     if (isSearch) {
         UString problem;
         result = search.readArguments(std::vector<UString>(argv + searchArguments, argv + argc), problem);
@@ -185,8 +207,11 @@ static int run(int argc, const char* const* argv)
     // Check that input file exists
     UByteArray buffer;
     UString path = getAbsPath(argv[1]);
-    if (false == readFileIntoBuffer(path, buffer))
+    if (false == readFileIntoBuffer(path, buffer)) {
+        if (isUtef)
+            return failUtef(U_FILE_OPEN, UString("cannot read the image"), NULL);
         return fail(U_FILE_OPEN, usprintf("cannot read \"%s\"", path.toLocal8Bit()));
+    }
 
     // Hack to support legacy UEFIDump mode
     if (argc == 3 && !std::strcmp(argv[2], "unpack")) {
@@ -201,15 +226,25 @@ static int run(int argc, const char* const* argv)
     ffsParser.setBruteForce(bruteForce);
     // Parse input buffer
     result = ffsParser.parse(buffer);
-    if (result)
-        return fail(
-            result,
-            usprintf("cannot parse \"%s\": %s", path.toLocal8Bit(), errorCodeToUString(result).toLocal8Bit()));
+    if (result) {
+        const UString reason = errorCodeToUString(result);
+        if (isUtef)
+            return failUtef(result, UString("cannot parse the image: ") + reason, &buffer);
+        return fail(result, usprintf("cannot parse \"%s\": %s", path.toLocal8Bit(), reason.toLocal8Bit()));
+    }
 
     if (isSearch) {
         UString problem;
         result = search.run(&model, path, problem);
         return result ? fail(result, problem) : 0;
+    }
+
+    if (isUtef) {
+        const std::vector<Message> messages = ffsParser.getMessages();
+        const ParsedImage image = { buffer, model, messages };
+        UString problem;
+        result = utef.run(image, problem);
+        return result ? failUtef(result, problem, &buffer) : 0;
     }
 
     ffsParser.outputInfo();
