@@ -178,6 +178,44 @@ TEST_CASE("The data of a pad file is searched for items like any other raw area"
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
+TEST_CASE("A padding file is reported once, for the first data in it that no parser knows")
+{
+    const std::string update = microcodeUpdate(0x3D0, 0x400);
+    const std::string blank(0x10, '\xFF');
+    const std::string zeros(0x10, '\0');
+    const std::string unknown(0x10, '\x5A');
+    const struct {
+        std::string body;
+        int unknownItem; // Among the items in the data, -1 for the data itself and -2 for no message
+    } cases[] = {
+        { update, -2 },          { blank + update + update, -2 },   { update + blank + update + zeros, -2 },
+        { update + unknown, 1 }, { unknown + update + unknown, 0 }, { update + blank + update + unknown, 3 },
+        { unknown, -1 },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const std::vector<std::string> files(1, ffsFile(0x22, EFI_FV_FILETYPE_PAD, cases[i].body));
+        const UByteArray image = toBytes(ffsVolume(files, 0x2000));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+
+        const UModelIndex file = firstItem(model, Types::File);
+        CHECK(model.name(file) == UString("Non-empty padding file"));
+        const UModelIndex data = firstOfSubtype(model, Types::Padding, Subtypes::DataPadding, file);
+        REQUIRE(model.name(data) == UString("Non-UEFI data"));
+        CHECK(pinCount(model, data, PinReasons::NotUnderstood, NotUnderstoodCauses::DataPadding) == 1);
+        const std::string text = "Non-UEFI data found in padding file";
+        const size_t expected = cases[i].unknownItem == -2 ? 0 : 1;
+        REQUIRE(messageCount(parser, text) == expected);
+        UModelIndex unknownData = data;
+        if (cases[i].unknownItem >= 0)
+            unknownData = model.index(cases[i].unknownItem, 0, data);
+        CHECK(countMessages(parser, text, unknownData) == expected);
+    }
+}
+
 TEST_CASE("A file that should hold sections but holds another known item shows that item")
 {
     const std::string update = microcodeUpdate(0x3D0, 0x400);

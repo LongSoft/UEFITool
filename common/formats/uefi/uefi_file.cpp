@@ -647,6 +647,19 @@ static bool isStartupCodeData(const UByteArray & data, const UINT64 distance, co
     return isUniformByte(data.mid(found.size), emptyByte);
 }
 
+// The first data in a raw area that no parser knows, which is the area itself when it has no items
+static UModelIndex firstUnknownData(const TreeModel & model, const UModelIndex & area)
+{
+    if (model.rowCount(area) == 0)
+        return area;
+    for (int i = 0; i < model.rowCount(area); i++) {
+        const UModelIndex item = model.index(i, 0, area);
+        if (model.type(item) == Types::Padding && model.subtype(item) == Subtypes::DataPadding)
+            return item;
+    }
+    return UModelIndex();
+}
+
 USTATUS parsePadFileBody(ParserContext & context, const UModelIndex & index)
 {
     TreeModel* model = context.model;
@@ -699,15 +712,18 @@ USTATUS parsePadFileBody(ParserContext & context, const UModelIndex & index)
         return U_SUCCESS;
     }
 
-    // Some vendors keep microcode updates and other items in padding files, so the data is parsed as a raw area
+    // Padding files keep the place of microcode updates, the FIT and other items that firmware finds by address,
+    // so the data is parsed as a raw area. Only what isn't known after that is worth a message
     const UModelIndex dataIndex =
         model->addItem(headerSize + dataOffset, Types::Padding, Subtypes::DataPadding, UString("Non-UEFI data"),
                        UString(), UString(), UByteArray(), padding, UByteArray(), index);
     context.addPin(dataIndex, PinReasons::NotUnderstood, NotUnderstoodCauses::DataPadding);
-    context.msgWarning(FileMessages::NonUefiDataInPadFile, UString("Non-UEFI data found in padding file"),
-                       dataIndex);
     model->setName(index, UString("Non-empty padding file"));
     (void)parseRawArea(context, dataIndex);
+    const UModelIndex unknownData = firstUnknownData(*model, dataIndex);
+    if (unknownData.isValid())
+        context.msgWarning(FileMessages::NonUefiDataInPadFile, UString("Non-UEFI data found in padding file"),
+                           unknownData);
     return U_SUCCESS;
 }
 

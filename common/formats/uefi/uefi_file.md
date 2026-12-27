@@ -121,7 +121,9 @@ FILE-001 to FILE-006 come from the volume parser, which reads the files.
   data is non-UEFI data.
 - **AMI's ROM holes** are fixed in the image, as the firmware finds them by their address.
 - **A pad file** is empty, or holds data behind its empty bytes: startup code at the top of the flash is shown as
-  such, anything else is non-UEFI data.
+  such, anything else is non-UEFI data. It often keeps the place of items the firmware finds by their address, such
+  as microcode, the FIT and what it lists, so these are no reason for a message. FILE-015 comes once for a file
+  with other data, on the first piece of them.
 - **An encrypted volume** in a file is shown as encrypted data, with its size.
 - **Files that aren't aligned** to 8 bytes, as in older Phoenix firmware, are read where they are, with one warning
   for the volume.
