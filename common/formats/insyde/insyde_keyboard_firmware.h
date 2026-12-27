@@ -43,7 +43,8 @@ typedef struct KEYBOARD_FIRMWARE_HEADER_ {
     char Version[160];
 } KEYBOARD_FIRMWARE_HEADER;
 
-// The second block. Its code has a checksum, and keyboard tables without one stand behind it
+// The second block. Its code has a checksum, and keyboard tables without one stand behind it. The checksum makes
+// the bytes from the field in front of the size up to the end of the code sum to zero
 #define INSYDE_KEYBOARD_SIGNATURE       0x00004E49UL // IN
 #define INSYDE_KEYBOARD_MAX_TABLES_SIZE 0x1000
 #define INSYDE_KEYBOARD_BLANK_SIZE      0x200 // The tables end in front of as many blank bytes
@@ -52,10 +53,11 @@ typedef struct INSYDE_KEYBOARD_HEADER_ {
     LE_UINT32 Signature;
     LE_UINT32 Unknown;
     LE_UINT16 Zero;
-    LE_UINT32 Size; // The bytes from the field in front of this one up to here sum to zero
+    LE_UINT32 Size; // Of the header and the code
     LE_UINT16 Unknown2;
     LE_UINT16 One;
-    LE_UINT16 Unknown3;
+    UINT8 Checksum;
+    UINT8 Unknown3;
     LE_UINT16 Four;
 } INSYDE_KEYBOARD_HEADER;
 

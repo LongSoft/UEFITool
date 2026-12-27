@@ -126,13 +126,14 @@ USTATUS parseInsydeKeyboardBlock(ParserContext & context, const UByteArray & dat
     if (!ByteReader(data).read(0, header))
         return U_INVALID_PARAMETER;
     const UINT32 start = offsetof(INSYDE_KEYBOARD_HEADER, Zero);
-    const bool valid = (UINT8)sumOfBytes(data.mid(start, header.Size - start)) == 0;
+    const UINT8 sum = (UINT8)sumOfBytes(data.mid(start, header.Size - start));
+    const UINT8 computed = (UINT8)(header.Checksum - sum);
     ControllerFirmwareInfo item("Keyboard controller firmware", Types::KeyboardControllerFirmware,
                                 Subtypes::UnknownControllerFirmware);
     describeVendor(data, item);
     item.info.size("Checked size", header.Size);
-    item.info.result("Checksum", valid);
-    if (!valid)
+    item.info.checksum("Checksum", header.Checksum, computed, 2);
+    if (computed != header.Checksum)
         item.addError(ControllerMessages::InsydeChecksumInvalid, "checksum is invalid");
     addControllerFirmware(context, data, localOffset, parent, item);
     return U_SUCCESS;

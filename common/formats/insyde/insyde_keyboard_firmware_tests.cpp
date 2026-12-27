@@ -42,8 +42,8 @@ static std::string keyboardFirmware(const UINT32 id, const std::string & texts, 
     return firmware + code;
 }
 
-// The second block of Insyde's firmware: its bytes from 8h on sum to zero up to the stated size, and some tables
-// stand behind it
+// The second block of Insyde's firmware: the byte at 12h makes its bytes from 8h on sum to zero up to the stated
+// size, and some tables stand behind it
 static std::string insydeKeyboardFirmware(const size_t size, const size_t tables)
 {
     std::string firmware(size, '\x21');
@@ -53,8 +53,8 @@ static std::string insydeKeyboardFirmware(const size_t size, const size_t tables
     put(firmware, 0x10, 1, 2);
     put(firmware, 0x14, 4, 2);
     firmware.replace(0x48, 21, "Insyde Software Corp.");
-    firmware[size - 1] = '\0';
-    firmware[size - 1] = (char)(0x100 - (UINT8)sumOfBytes(firmware, 8, size - 8));
+    put(firmware, 0x12, 0, 2);
+    firmware[0x12] = (char)(0x100 - (UINT8)sumOfBytes(firmware, 8, size - 8));
     return firmware + std::string(tables, '\x42');
 }
 
@@ -121,7 +121,7 @@ TEST_CASE("The second block of Insyde's keyboard controller firmware is an item 
         CHECK(model.base(item) == first.size());
         const size_t bodySize = i == 3 ? 0x1234 : second.size();
         CHECK(model.bodySize(item) == bodySize);
-        const char* checksumResult = i == 2 ? "invalid" : "valid";
+        const char* checksumResult = i == 2 ? "91h, invalid, should be 90h" : "91h, valid";
         CHECK(str(model.info(item))
                   .find(std::string("Vendor: Insyde\nChecked size: 1234h (4660)\nChecksum: ") + checksumResult)
               != std::string::npos);
