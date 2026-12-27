@@ -67,45 +67,120 @@ static bool isAprioriFile(const TreeModel & model, const UModelIndex & file)
     return model.type(file) == Types::File && isAprioriGuid(model.header(file));
 }
 
-// Reads the dependencies that the sections of a file state, false if they can't be read
-static bool readDependencies(const UByteArray & file, UByteArray & dependencies)
+// What the sections of a driver say, also those in sections that hold others
+struct DriverContents {
+    UByteArray dependencies;
+    std::vector<UByteArray> unpacked; // The data of the packed sections
+    bool isReadable;
+    bool hasUnknownData; // Packed data that nobody unpacked
+};
+
+// Where the sections in a section that holds others begin, 0 for a packed one
+static UINT32 innerSectionsOf(const UByteArray & section, const UINT8 type)
 {
-    const ByteReader reader(file);
-    UINT64 offset = sizeof(EFI_FFS_FILE_HEADER);
-    while (offset < (UINT64)file.size()) {
-        EFI_COMMON_SECTION_HEADER header = { };
-        if (!reader.read(offset, header))
-            return false;
-        const UINT32 size = uint24ToUint32(header.Size);
-        if (size < sizeof(header) || offset + size > (UINT64)file.size())
-            return false;
-        if (header.Type == EFI_SECTION_DXE_DEPEX || header.Type == EFI_SECTION_MM_DEPEX)
-            dependencies += file.mid((int)offset, (int)size);
-        offset += ALIGN4((UINT64)size);
-    }
-    return true;
+    const ByteReader reader(section);
+    const UINT32 headerSize = sizeof(EFI_COMMON_SECTION_HEADER);
+    EFI_COMPRESSION_SECTION compression = { };
+    EFI_GUID_DEFINED_SECTION guided = { };
+    if (type == EFI_SECTION_COMPRESSION && reader.read(headerSize, compression))
+        return compression.CompressionType == EFI_NOT_COMPRESSED ? headerSize + sizeof(compression) : 0;
+    if (type != EFI_SECTION_GUID_DEFINED || !reader.read(headerSize, guided))
+        return 0;
+    const bool isPlain = (guided.Attributes & EFI_GUIDED_SECTION_PROCESSING_REQUIRED) == 0
+        && guided.DataOffset >= headerSize + sizeof(guided);
+    return isPlain ? (UINT32)guided.DataOffset : 0;
 }
 
-// Whether a driver names a protocol of the CPU, the timer or interrupts and doesn't state that it needs it.
-// Firmware starts one without dependencies behind all drivers that publish these
-static bool hidesInterruptNeed(const UByteArray & file)
+// The item with the section at an offset in the bytes of the one around it, or in the data unpacked from that one.
+// The items in unpacked data have the size of the header in their offsets too
+static UModelIndex itemAt(const TreeModel* model, const UModelIndex & parent, const UINT64 offset)
+{
+    if (!model || !parent.isValid())
+        return UModelIndex();
+    UINT64 wanted = offset;
+    if (model->holdsUnpackedData(parent))
+        wanted += model->headerSize(parent);
+    for (int i = 0; i < model->rowCount(parent); i++) {
+        const UModelIndex item = model->index(i, 0, parent);
+        if (model->offset(item) == wanted)
+            return item;
+    }
+    return UModelIndex();
+}
+
+// Goes through the sections from the offset on, and through those in them. The tree of the image has what lies in
+// packed ones, below the item that holds all of these bytes. Without it nobody knows
+static void readContents(const UByteArray & sections, const UINT64 start, const TreeModel* model,
+                         const UModelIndex & holder, const int level, DriverContents & contents)
+{
+    static const int MAX_NESTED_SECTIONS = 16;
+    if (level > MAX_NESTED_SECTIONS) {
+        contents.hasUnknownData = true;
+        return;
+    }
+    const ByteReader reader(sections);
+    UINT64 offset = start;
+    while (offset < (UINT64)sections.size()) {
+        EFI_COMMON_SECTION_HEADER header = { };
+        UINT32 size = 0;
+        if (reader.read(offset, header))
+            size = uint24ToUint32(header.Size);
+        if (size < sizeof(header) || !reader.fits(offset, size)) {
+            contents.isReadable = false;
+            return;
+        }
+        const UByteArray section = sections.mid((int)offset, (int)size);
+        if (header.Type == EFI_SECTION_DXE_DEPEX || header.Type == EFI_SECTION_MM_DEPEX)
+            contents.dependencies += section;
+        if (header.Type == EFI_SECTION_COMPRESSION || header.Type == EFI_SECTION_GUID_DEFINED) {
+            const UModelIndex item = itemAt(model, holder, offset);
+            const UINT32 inner = innerSectionsOf(section, header.Type);
+            if (inner != 0) {
+                readContents(section, inner, model, item, level + 1, contents);
+            }
+            else if (item.isValid() && model->holdsUnpackedData(item)) {
+                const UByteArray unpacked = model->uncompressedData(item);
+                contents.unpacked.push_back(unpacked);
+                readContents(unpacked, 0, model, item, level + 1, contents);
+            }
+            else {
+                contents.hasUnknownData = true;
+            }
+        }
+        offset += ALIGN4((UINT64)size);
+    }
+}
+
+static bool namesProtocol(const UByteArray & file, const DriverContents & contents, const UByteArray & protocol)
+{
+    bool isNamed = file.indexOf(protocol) >= 0;
+    for (size_t i = 0; i < contents.unpacked.size() && !isNamed; i++)
+        isNamed = contents.unpacked[i].indexOf(protocol) >= 0;
+    return isNamed;
+}
+
+// Whether a driver names a protocol of the CPU, the timer or interrupts and doesn't state that it needs it, or
+// nobody can tell. Firmware starts one without dependencies behind all drivers that publish these
+static bool hidesInterruptNeed(const UByteArray & file, const TreeModel* model, const UModelIndex & index)
 {
     const UByteArray* const protocols[] = { &EFI_CPU_ARCH_PROTOCOL_GUID, &EFI_TIMER_ARCH_PROTOCOL_GUID,
                                             &HARDWARE_INTERRUPT_PROTOCOL_GUID, &HARDWARE_INTERRUPT_2_PROTOCOL_GUID,
                                             &EFI_LEGACY_8259_PROTOCOL_GUID };
-    UByteArray dependencies;
-    const bool isReadable = readDependencies(file, dependencies);
-    if (isReadable && dependencies.isEmpty())
+    DriverContents contents = { UByteArray(), std::vector<UByteArray>(), true, false };
+    readContents(file, sizeof(EFI_FFS_FILE_HEADER), model, index, 0, contents);
+    if (contents.hasUnknownData)
+        return true;
+    if (contents.isReadable && contents.dependencies.isEmpty())
         return false;
     for (size_t i = 0; i < sizeof(protocols) / sizeof(protocols[0]); i++) {
-        const bool isStated = isReadable && dependencies.indexOf(*protocols[i]) >= 0;
-        if (!isStated && file.indexOf(*protocols[i]) >= 0)
+        const bool isStated = contents.isReadable && contents.dependencies.indexOf(*protocols[i]) >= 0;
+        if (!isStated && namesProtocol(file, contents, *protocols[i]))
             return true;
     }
     return false;
 }
 
-bool isMovableDriver(const UByteArray & file)
+static bool canLieAnywhere(const UByteArray & file, const TreeModel* model, const UModelIndex & index)
 {
     EFI_FFS_FILE_HEADER header = { };
     if (!ByteReader(file).read(0, header) || isAprioriGuid(file))
@@ -116,14 +191,19 @@ bool isMovableDriver(const UByteArray & file)
         case EFI_FV_FILETYPE_DRIVER:
         case EFI_FV_FILETYPE_MM:
         case EFI_FV_FILETYPE_COMBINED_MM_DXE:
-        case EFI_FV_FILETYPE_MM_STANDALONE:   return !hidesInterruptNeed(file);
+        case EFI_FV_FILETYPE_MM_STANDALONE:   return !hidesInterruptNeed(file, model, index);
     }
     return false;
 }
 
+bool isMovableDriver(const UByteArray & file)
+{
+    return canLieAnywhere(file, NULL, UModelIndex());
+}
+
 bool isMovableDriver(const TreeModel & model, const UModelIndex & file)
 {
-    return model.type(file) == Types::File && isMovableDriver(model.full(file));
+    return model.type(file) == Types::File && canLieAnywhere(model.full(file), &model, file);
 }
 
 bool holdsDriversOnly(const TreeModel & model, const UModelIndex & volume)

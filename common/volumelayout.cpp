@@ -269,6 +269,14 @@ static bool isJoined(const VolumePart & part, const VolumePart & before)
     return part.neighbour == before.index || part.neighbour == before.neighbour;
 }
 
+// The tree knows what is in the packed sections of a file, as long as that file has no change
+static bool isMovablePart(const TreeModel* model, const VolumePart & part)
+{
+    if (part.index.isValid() && model->full(part.index) == part.bytes)
+        return isMovableDriver(*model, part.index);
+    return isMovableDriver(part.bytes);
+}
+
 // Puts the drivers of a volume into another order, as far as nothing but files is in front of them. New files that
 // go next to the item behind them stay there
 static void orderDrivers(const TreeModel* model, const std::vector<VolumePart> & parts, const VolumeFacts & facts,
@@ -281,7 +289,7 @@ static void orderDrivers(const TreeModel* model, const std::vector<VolumePart> &
         const bool isFile = !part.index.isValid() || model->type(part.index) == Types::File;
         if (!isFile || endsWithVolume(model, part, facts))
             break;
-        OrderedFile file = { part.bytes, 0, !placed.items[i].isFixed && isMovableDriver(part.bytes), false };
+        OrderedFile file = { part.bytes, 0, !placed.items[i].isFixed && isMovablePart(model, part), false };
         EFI_FFS_FILE_HEADER header = { };
         (void)ByteReader(part.bytes).read(0, header);
         file.type = header.Type;

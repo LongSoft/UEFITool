@@ -35,7 +35,8 @@ bool isStartedFile(const TreeModel & model, const UModelIndex & file);
 // Whether a file can lie anywhere in a volume of drivers: a driver, an MM module, an application, or data that
 // is found by its GUID. An a priori file can't, as it goes first. Nor can a driver that names a protocol above
 // and doesn't state that it needs it: once the timer runs, firmware crashes at the first interrupt that nothing
-// handles yet, and only the order of the volume says which driver has to start first
+// handles yet, and only the order of the volume says which driver has to start first.
+// Of a file that isn't in the tree nobody knows what its packed sections hold, so one with such sections can't
 bool isMovableDriver(const UByteArray & file);
 bool isMovableDriver(const TreeModel & model, const UModelIndex & file);
 

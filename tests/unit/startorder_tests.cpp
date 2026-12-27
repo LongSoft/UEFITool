@@ -11,12 +11,14 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
 */
 
+#include <cstddef>
 #include <string>
 #include <vector>
 
 #include "../../common/formats/uefi/uefi_file.h"
 #include "../../common/formats/uefi/uefi_section.h"
 #include "../../common/startorder.h"
+#include "../../common/third-party/zlib/zlib.h"
 #include "image_helpers.h"
 #include "parsed_image.h"
 #include "unit_tests.h"
@@ -158,6 +160,84 @@ TEST_CASE("Drivers that need the CPU, the timer or interrupts and don't state it
         CHECK_FALSE(canMove(driverNaming(next, stated + end)));
     }
     CHECK(canMove(driverNaming(toBytes(std::string(16, 'Q')), other + end)));
+}
+
+// The sections of a driver in a section with their CRC32, and in a compressed one that isn't packed
+static std::string checkedSection(const std::string & sections)
+{
+    std::string fields = textOf(EFI_GUIDED_SECTION_CRC32) + std::string(8, '\0');
+    const size_t dataOffset = sizeof(EFI_COMMON_SECTION_HEADER) + fields.size();
+    put(fields, offsetof(EFI_GUID_DEFINED_SECTION, DataOffset), dataOffset, 2);
+    put(fields, offsetof(EFI_GUID_DEFINED_SECTION, Attributes), EFI_GUIDED_SECTION_AUTH_STATUS_VALID, 2);
+    const UINT8* const data = reinterpret_cast<const UINT8*>(sections.data());
+    put(fields, sizeof(EFI_GUID_DEFINED_SECTION), crc32(0, data, (uInt)sections.size()), 4);
+    return ffsSection(EFI_SECTION_GUID_DEFINED, fields + sections);
+}
+
+static std::string storedSection(const std::string & sections)
+{
+    std::string header(sizeof(EFI_COMPRESSION_SECTION), '\0');
+    put(header, offsetof(EFI_COMPRESSION_SECTION, UncompressedLength), sections.size(), 4);
+    return ffsSection(EFI_SECTION_COMPRESSION, header + sections);
+}
+
+TEST_CASE("A driver whose sections lie in another one keeps its order for the same reasons")
+{
+    const std::string always = "\x06\x08";
+    const std::string timer = textOf(EFI_TIMER_ARCH_PROTOCOL_GUID);
+    std::string (*const wraps[])(const std::string &) = { checkedSection, storedSection, lzmaSectionOf };
+    for (size_t i = 0; i < sizeof(wraps) / sizeof(wraps[0]); i++) {
+        CAPTURE(i);
+        const bool isPacked = wraps[i] == lzmaSectionOf;
+        const struct {
+            std::string driver;
+            bool canMove;
+        } cases[] = {
+            { driverNaming(EFI_TIMER_ARCH_PROTOCOL_GUID, always), false },
+            { driverNaming(EFI_TIMER_ARCH_PROTOCOL_GUID, "\x02" + timer + "\x08"), true },
+            { driverNaming(EFI_TIMER_ARCH_PROTOCOL_GUID), true },
+            { driverNaming(toBytes(std::string(16, 'Q')), always), true },
+        };
+        for (size_t k = 0; k < sizeof(cases) / sizeof(cases[0]); k++) {
+            CAPTURE(k);
+            const std::string sections = cases[k].driver.substr(sizeof(EFI_FFS_FILE_HEADER));
+            const std::string wrapped = wraps[i](sections);
+            const std::string files[] = { ffsFile('A', EFI_FV_FILETYPE_DRIVER, wrapped),
+                                          ffsFile('A', EFI_FV_FILETYPE_DRIVER, checkedSection(wrapped)),
+                                          ffsFile('A', EFI_FV_FILETYPE_DRIVER,
+                                                  lzmaSectionOf(lzmaSectionOf(wrapped))) };
+            for (size_t n = 0; n < sizeof(files) / sizeof(files[0]); n++) {
+                CAPTURE(n);
+                const Parsed parsed(volumeOf(files[n], fileWith('B', 0x20)));
+                CHECK(isMovableDriver(parsed.model, parsed.file('A')) == cases[k].canMove);
+                // What is packed can't be read in the bytes alone, so nobody knows what the driver needs
+                CHECK(isMovableDriver(toBytes(files[n])) == (cases[k].canMove && !isPacked && n < 2));
+            }
+        }
+    }
+}
+
+TEST_CASE("The dependencies of a driver can lie beside its packed code")
+{
+    const std::string code = lzmaSectionOf(ffsSection(EFI_SECTION_PE32, textOf(EFI_CPU_ARCH_PROTOCOL_GUID)));
+    const std::string depends = ffsSection(EFI_SECTION_DXE_DEPEX, "\x06\x08") + std::string(2, '\0');
+    const Parsed parsed(volumeOf(ffsFile('A', EFI_FV_FILETYPE_DRIVER, depends + code), fileWith('B', 0x20)));
+    CHECK_FALSE(isMovableDriver(parsed.model, parsed.file('A')));
+}
+
+TEST_CASE("A driver with packed data that can't be unpacked keeps its order")
+{
+    const std::string file = ffsFile('A', EFI_FV_FILETYPE_DRIVER, lzmaSection(std::string(0x40, 'x')));
+    const Parsed parsed(volumeOf(file, fileWith('B', 0x20)));
+    CHECK_FALSE(isMovableDriver(parsed.model, parsed.file('A')));
+}
+
+TEST_CASE("Sections nested without an end are not read to it")
+{
+    std::string sections = ffsSection(EFI_SECTION_PE32, std::string(0x20, 'x'));
+    for (int i = 0; i < 1000; i++)
+        sections = storedSection(sections);
+    CHECK_FALSE(isMovableDriver(toBytes(ffsFile('A', EFI_FV_FILETYPE_DRIVER, sections))));
 }
 
 TEST_CASE("A driver that names such a protocol keeps its order if its sections can't be read")
