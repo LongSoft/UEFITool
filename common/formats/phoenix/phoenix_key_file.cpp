@@ -18,11 +18,22 @@
 
 #include "../../bytereader.h"
 #include "../../certificates.h"
+#include "../../iteminfo.h"
 #include "../../messages.h"
 #include "../../parsercontext.h"
 
 extern const UByteArray PHOENIX_KEY_FILE_GUID // 934D938A-AFEB-4445-A108-4B100C375E73
     ("\x8A\x93\x4D\x93\xEB\xAF\x45\x44\xA1\x08\x4B\x10\x0C\x37\x5E\x73", 16);
+
+static const char* keyTypeName(const UINT32 type)
+{
+    switch (type) {
+        case PHOENIX_KEY_TYPE_SYMMETRIC: return "symmetric";
+        case PHOENIX_KEY_TYPE_PUBLIC:    return "public";
+        case PHOENIX_KEY_TYPE_PRIVATE:   return "private";
+    }
+    return "unknown";
+}
 
 USTATUS parsePhoenixKeyFile(ParserContext & context, const UModelIndex & index)
 {
@@ -38,6 +49,14 @@ USTATUS parsePhoenixKeyFile(ParserContext & context, const UModelIndex & index)
     if (!isRsaModulus(modulus))
         return U_INVALID_PARAMETER;
     const RsaKeyItem key = { context.model->headerSize(index), data.left(sizeof(header)), body };
-    addRsaKeyItem(context, key, modulus, PhoenixMessages::UpdateKeyLeaked, index);
+    const UModelIndex item = addRsaKeyItem(context, key, modulus, PhoenixMessages::UpdateKeyLeaked, index);
+    const std::vector<ItemInfo::BitName> flags = { { PHOENIX_KEY_FLAG_EXPORTABLE, "exportable" },
+                                                   { PHOENIX_KEY_FLAG_ENCRYPTION, "encryption" },
+                                                   { PHOENIX_KEY_FLAG_SIGNATURE, "signature" },
+                                                   { PHOENIX_KEY_FLAG_HASHING, "hashing" } };
+    ItemInfo info;
+    info.named("Key type", header.KeyType, UString(keyTypeName(header.KeyType)));
+    info.bitsByMask("Key flags", header.KeyFlags, flags, 0);
+    context.model->addInfoLine(item, info.lines());
     return U_SUCCESS;
 }

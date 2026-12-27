@@ -34,9 +34,9 @@ static std::string keyFile(const UINT32 bits = KEY_SIZE * 8, const UINT32 size =
     std::string file(sizeof(PHOENIX_KEY_HEADER), '\0');
     put(file, offsetof(PHOENIX_KEY_HEADER, KeyBits), bits, 4);
     put(file, offsetof(PHOENIX_KEY_HEADER, ModulusSize), size, 4);
-    put(file, offsetof(PHOENIX_KEY_HEADER, SignatureSize), size, 4);
-    put(file, offsetof(PHOENIX_KEY_HEADER, Unknown1), 2, 4);
-    put(file, offsetof(PHOENIX_KEY_HEADER, Unknown2), 5, 4);
+    put(file, offsetof(PHOENIX_KEY_HEADER, BlockSize), size, 4);
+    put(file, offsetof(PHOENIX_KEY_HEADER, KeyType), 2, 4);
+    put(file, offsetof(PHOENIX_KEY_HEADER, KeyFlags), 5, 4);
     return file + "\x11" + std::string(KEY_SIZE - 2, '\x22') + "\xC3";
 }
 
@@ -55,10 +55,26 @@ TEST_CASE("Phoenix's key file shows its key")
     const UModelIndex key = firstItem(model, Types::PublicKey);
     REQUIRE(key.isValid());
     CHECK(str(model.name(key)) == "RSA key");
-    CHECK(str(model.info(key)).find("Key size: 3072 bits") != std::string::npos);
+    CHECK(str(model.info(key))
+              .find("Key size: 3072 bits\nKey type: 2h (public)\nKey flags: 5h (exportable, signature)")
+          != std::string::npos);
     CHECK(model.headerSize(key) == sizeof(PHOENIX_KEY_HEADER));
     CHECK(model.bodySize(key) == KEY_SIZE);
     CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+TEST_CASE("The numbers of Phoenix's key that have no name are shown as they are")
+{
+    std::string file = keyFile();
+    put(file, offsetof(PHOENIX_KEY_HEADER, KeyType), 7, 4);
+    put(file, offsetof(PHOENIX_KEY_HEADER, KeyFlags), 0x1A, 4);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(keyFileImage(file)) == U_SUCCESS);
+    const UModelIndex key = firstItem(model, Types::PublicKey);
+    REQUIRE(key.isValid());
+    CHECK(str(model.info(key)).find("\nKey type: 7h (unknown)\nKey flags: 1Ah (encryption, hashing, unknown 10h)")
+          != std::string::npos);
 }
 
 TEST_CASE("Phoenix's key file isn't read when its sizes don't fit, or when it holds no modulus")

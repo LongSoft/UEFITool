@@ -29,11 +29,18 @@ extern const UByteArray PHOENIX_KEY_FILE_GUID; // 934D938A-AFEB-4445-A108-4B100C
 typedef struct PHOENIX_KEY_HEADER_ {
     LE_UINT32 KeyBits;
     LE_UINT32 ModulusSize;
-    LE_UINT32 SignatureSize; // Or another size that is always the same as the one before it
-    LE_UINT32 Unknown1;      // Always 2
-    LE_UINT32 Unknown2;      // Always 5
+    LE_UINT32 BlockSize; // Of the cipher
+    LE_UINT32 KeyType;
+    LE_UINT32 KeyFlags;
     // UINT8 Modulus[ModulusSize]; which starts with its lowest byte
 } PHOENIX_KEY_HEADER;
+#define PHOENIX_KEY_TYPE_SYMMETRIC  1
+#define PHOENIX_KEY_TYPE_PUBLIC     2
+#define PHOENIX_KEY_TYPE_PRIVATE    3
+#define PHOENIX_KEY_FLAG_EXPORTABLE 0x01
+#define PHOENIX_KEY_FLAG_ENCRYPTION 0x02
+#define PHOENIX_KEY_FLAG_SIGNATURE  0x04
+#define PHOENIX_KEY_FLAG_HASHING    0x08
 
 // Restore previous packing rules
 #pragma pack(pop)

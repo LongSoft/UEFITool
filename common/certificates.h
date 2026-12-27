@@ -58,10 +58,10 @@ struct RsaKeyItem {
 // Whether some bytes, the highest one first, can be the modulus of a key: of a usual size, odd and no shorter than
 // they say
 bool isRsaModulus(const UByteArray & modulus);
-// Adds the item of a key without an exponent, which is 65537. When anyone knows its private part, this gives a
-// warning with the number
-void addRsaKeyItem(ParserContext & context, const RsaKeyItem & item, const UByteArray & modulus,
-                   const UINT32 leakedMessage, const UModelIndex & parent);
+// Adds the item of a key without an exponent, which is 65537, and returns it. When anyone knows its private part,
+// this gives a warning with the number
+UModelIndex addRsaKeyItem(ParserContext & context, const RsaKeyItem & item, const UByteArray & modulus,
+                          const UINT32 leakedMessage, const UModelIndex & parent);
 
 const size_t MAX_CERTIFICATES = 8; // Of a chain. Real ones have two or three
 

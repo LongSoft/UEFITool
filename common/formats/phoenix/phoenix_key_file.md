@@ -21,13 +21,15 @@ Name       Type          Text
 RSA key    Public key
 
 Key size: 2048 bits
+Key type: 2h (public)
+Key flags: 5h (exportable, signature)
 ```
 
 ## Layout
 
 | Offset | Structure | What |
 |--------|-----------|------|
-| 0 | `PHOENIX_KEY_HEADER` | size of the key in bits, two sizes in bytes, and two numbers that are always 2 and 5 |
+| 0 | `PHOENIX_KEY_HEADER` | size of the key in bits and in bytes, block size of the cipher, type and flags of the key |
 | 14h | | the modulus, with the lowest byte first |
 
 The exponent isn't stored, and 65537 is the only one that is used with such keys. A key is taken for one when its size is 80h,
@@ -41,7 +43,7 @@ The exponent isn't stored, and 65537 is the only one that is used with such keys
 
 ## Not known
 
-What the second size and the two numbers mean.
+Nothing.
 
 ## Changing it
 

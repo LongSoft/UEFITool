@@ -80,8 +80,8 @@ bool isRsaModulus(const UByteArray & modulus)
     return ((UINT8)modulus.at(0) & HIGHEST_BIT) != 0 && ((UINT8)modulus.at(modulus.size() - 1) & 1) != 0;
 }
 
-void addRsaKeyItem(ParserContext & context, const RsaKeyItem & item, const UByteArray & modulus,
-                   const UINT32 leakedMessage, const UModelIndex & parent)
+UModelIndex addRsaKeyItem(ParserContext & context, const RsaKeyItem & item, const UByteArray & modulus,
+                          const UINT32 leakedMessage, const UModelIndex & parent)
 {
     ItemInfo info;
     info.text("Key size", usprintf("%u bits", (UINT32)modulus.size() * 8));
@@ -92,11 +92,12 @@ void addRsaKeyItem(ParserContext & context, const RsaKeyItem & item, const UByte
     const std::string lowestFirst(bytes.rbegin(), bytes.rend());
     const UString leaked = leakedKeyLookup(rsaPublicKeyPem(lowestFirst, USUAL_RSA_EXPONENT));
     if (leaked.isEmpty())
-        return;
+        return index;
     context.model->addInfo(index, leakedKeyInfo("Key is leaked", leaked));
     context.msgWarning(
         leakedMessage,
         UString("Key file lists a leaked key (") + leaked + UString("), which anyone can sign with"), index);
+    return index;
 }
 
 static bool isText(const UINT8 tag)
