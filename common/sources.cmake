@@ -6,6 +6,8 @@ SET(COMMON_SOURCES
  addresses.cpp
  bruteforce.cpp
  databases.cpp
+ files.cpp
+ filesystem.cpp
  ffsparser.cpp
  ffsreport.cpp
  iteminfo.cpp
@@ -246,11 +248,6 @@ SET(COMMON_SOURCES
  third-party/zlib/zutil.c
 )
 
-# The replacements of the Qt types, for builds without Qt
-SET(COMMON_NONQT_SOURCES
- filesystem.cpp
-)
-
 # The image builder, which packs data too. Only the programs that change images build it
 SET(COMMON_BUILDER_SOURCES
  compression/packing.cpp
@@ -266,7 +263,6 @@ SET(COMMON_BUILDER_SOURCES
  buildreport.cpp
  buildsession.cpp
  changelist.cpp
- files.cpp
  itemcopies.cpp
  listfiles.cpp
  listresolver.cpp
@@ -358,6 +354,6 @@ SET(COMMON_WEBP_SOURCES
  third-party/libwebp/src/utils/utils.c
 )
 
-FOREACH(LIST_NAME COMMON_SOURCES COMMON_NONQT_SOURCES COMMON_BUILDER_SOURCES COMMON_WEBP_SOURCES)
+FOREACH(LIST_NAME COMMON_SOURCES COMMON_BUILDER_SOURCES COMMON_WEBP_SOURCES)
  LIST(TRANSFORM ${LIST_NAME} PREPEND "${CMAKE_CURRENT_LIST_DIR}/")
 ENDFOREACH()

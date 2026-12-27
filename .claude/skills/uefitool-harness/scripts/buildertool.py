@@ -20,6 +20,7 @@ ELSEWHERE = '33333333-0000-0000-0000-000000000009'
 FREEFORM, DRIVER, PE32 = 0x02, 0x07, 0x10
 NEW_BODY = b'a new body of another size'
 SPACED = 'new image \u00fc.bin'
+LONG = '/'.join(['long' * 25] * 3) + '/'  # More letters than the 260 that Windows takes by itself
 
 
 def write_inputs(folder):
@@ -38,6 +39,9 @@ def write_inputs(folder):
         'place.txt': b'remove item 0.0.0\n',
         'protected/image.bin': make_crafted.volume([first], size=0x1000),
         'kept.bin': b'an older image',
+        LONG + 'image.bin': make_crafted.volume([first, second], size=0x1000),
+        LONG + 'changes.txt': changes.encode(),
+        LONG + 'new body.bin': NEW_BODY,
     }
     for name, data in files.items():
         path = os.path.join(folder, name)
@@ -64,6 +68,8 @@ def cases(folder):
         Case('list', [image, 'changes.txt', '-o', 'new.bin'], 0, 'Saved as new.bin', saved),
         Case('names with spaces', [os.path.join(folder, image), 'replace', FIRST, '19', 'body', 'new body.bin',
                                    '-o', SPACED], 0, 'Saved as', (SPACED, SPACED + '.log')),
+        Case('long names', [LONG + image, LONG + 'changes.txt', '-o', LONG + 'new.bin'], 0, 'Saved as',
+             (LONG + 'new.bin', LONG + 'new.bin.log')),
         Case('patch', [image, FIRST, '19', 'P:%s:%s' % (b'first'.hex(), b'FIRST'.hex()), '-o', 'new.bin'], 0,
              'Patch ', saved),
         Case('mistake in a list', [image, 'mistake.txt', '-o', 'new.bin'], 2, 'Line 1: ', ()),

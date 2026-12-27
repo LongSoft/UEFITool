@@ -23,7 +23,7 @@ LIST(FILTER C_SOURCES INCLUDE REGEX "\\.c$")
 ADD_LIBRARY(uefitool_c STATIC ${C_SOURCES})
 
 # The engine with our own types. The GUI compiles these sources itself, with the types of Qt
-SET(CXX_SOURCES ${COMMON_SOURCES} ${COMMON_NONQT_SOURCES})
+SET(CXX_SOURCES ${COMMON_SOURCES})
 LIST(FILTER CXX_SOURCES EXCLUDE REGEX "\\.c$")
 ADD_LIBRARY(uefitool_common STATIC EXCLUDE_FROM_ALL ${CXX_SOURCES})
 TARGET_LINK_LIBRARIES(uefitool_common PUBLIC uefitool_c)

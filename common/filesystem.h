@@ -14,14 +14,18 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #ifndef FILESYSTEM_H
 #define FILESYSTEM_H
 
+#include "basetypes.h"
 #include "ustring.h"
 #include "ubytearray.h"
 
+// Files and folders by names with any letters, which can be longer than the 260 that Windows takes by itself
+
 bool isExistOnFs(const UString & path);
 bool makeDirectory(const UString & dir);
-bool changeDirectory(const UString & dir);
 bool removeDirectory(const UString & dir);
 bool readFileIntoBuffer(const UString & inPath, UByteArray & buf);
+// Writes over a file that is there. A text gets the line ends of the system
+USTATUS writeBufferIntoFile(const UString & path, const UByteArray & data, const bool isText);
 UString getAbsPath(const UString & path);
 
 #endif

@@ -59,7 +59,6 @@ private:
     bool isSelected(const UModelIndex & index, const UString & selector) const;
     bool holdsPattern(const UModelIndex & index) const;
     bool makePath(const UString & path) const;
-    USTATUS writeFile(const UString & filename, const UByteArray & data, const bool text = false);
     TreeModel* model;
     UString currentPath;
     UString dumpPath;
@@ -70,6 +69,9 @@ private:
     std::set<UModelIndex> chosenItems; // Those of dumpItems, which take the place of a selector
     SearchPattern pattern;
 };
+
+// Writes the report of an image into a file beside it
+USTATUS writeReport(const UString & path, const std::vector<UString> & report);
 
 // Dumps every item of an image into a folder, with a report of the tree
 class UEFIDumper {
@@ -94,6 +96,7 @@ private:
     FfsParser ffsParser;
     FfsReport ffsReport;
 
+    UString dumpPath;
     UByteArray currentBuffer;
     bool initialized;
     bool dumped;

@@ -22,7 +22,6 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include <cctype>
 #include <cstddef>
 #include <cstring>
-#include <fstream>
 #include <iomanip>
 #include <iostream>
 #include <sstream>
@@ -106,6 +105,27 @@ static UString infoText(const TreeModel & model, const UModelIndex & index)
     return info + model.info(index) + UString("\n");
 }
 
+// Writes one file of the dump. A file that can't be created or written stops the dump with a message that names
+// it, so an incomplete dump never goes unnoticed
+static USTATUS writeFile(const UString & filename, const UByteArray & data, const bool isText = false)
+{
+    const USTATUS result = writeBufferIntoFile(filename, data, isText);
+    const char* const failed = result == U_FILE_OPEN ? "create" : "write";
+    if (result)
+        std::cerr << "Cannot " << failed << " file \"" << filename.toLocal8Bit() << "\"." << std::endl;
+    return result;
+}
+
+USTATUS writeReport(const UString & path, const std::vector<UString> & report)
+{
+    std::string text;
+    for (size_t i = 0; i < report.size(); i++) {
+        text += report[i].toLocal8Bit();
+        text += '\n';
+    }
+    return writeBufferIntoFile(path + UString(".report.txt"), UByteArray(text.data(), (int)text.size()), true);
+}
+
 USTATUS FfsDumper::dump(const UModelIndex & root, const UString & path, const DumpMode dumpMode,
                         const UINT8 sectionType, const UString & selector, const SearchPattern & searchPattern)
 {
@@ -119,8 +139,8 @@ USTATUS FfsDumper::dump(const UModelIndex & root, const UString & path, const Du
         && isGuidString(selector)
         && ustringToGuid(selector, guid);
 
-    if (changeDirectory(path)) {
-        fprintf(stderr, "Directory \"%s\" already exists.\n", static_cast<const char*>(path.toLocal8Bit()));
+    if (isExistOnFs(path)) {
+        std::cerr << "Directory \"" << path.toLocal8Bit() << "\" already exists." << std::endl;
         return U_DIR_ALREADY_EXIST;
     }
 
@@ -131,14 +151,22 @@ USTATUS FfsDumper::dump(const UModelIndex & root, const UString & path, const Du
     if (!result && volumesAsFiles)
         result = dumpFilesOfVolumes(root, path, guid);
     if (result) {
-        fprintf(stderr, "Dump into \"%s\" stopped: %s.\n", static_cast<const char*>(path.toLocal8Bit()),
-                static_cast<const char*>(errorCodeToUString(result).toLocal8Bit()));
+        std::cerr
+            << "Dump into \""
+            << path.toLocal8Bit()
+            << "\" stopped: "
+            << errorCodeToUString(result).toLocal8Bit()
+            << "."
+            << std::endl;
         return result;
     }
     else if (!dumped) {
         if (removeDirectory(path)) {
-            printf("Removed directory \"%s\" since nothing was dumped.\n",
-                   static_cast<const char*>(path.toLocal8Bit()));
+            std::cout
+                << "Removed directory \""
+                << path.toLocal8Bit()
+                << "\" since nothing was dumped."
+                << std::endl;
         }
         return U_ITEM_NOT_FOUND;
     }
@@ -206,7 +234,7 @@ bool FfsDumper::holdsPattern(const UModelIndex & index) const
 // the rest of the tree. Names of item folders have no slashes, so the path below the dump folder splits at them
 bool FfsDumper::makePath(const UString & path) const
 {
-    if (changeDirectory(path))
+    if (isExistOnFs(path))
         return true;
     const std::string full(static_cast<const char*>(path.toLocal8Bit()));
     const std::string base(static_cast<const char*>(dumpPath.toLocal8Bit()));
@@ -215,7 +243,7 @@ bool FfsDumper::makePath(const UString & path) const
     size_t end = base.size();
     while (true) {
         const UString folder(full.substr(0, end).c_str());
-        if (!changeDirectory(folder) && !makeDirectory(folder))
+        if (!isExistOnFs(folder) && !makeDirectory(folder))
             return false;
         if (end >= full.size())
             return true;
@@ -242,7 +270,7 @@ USTATUS FfsDumper::recursiveDump(const UModelIndex & index, const UString & path
         }
 
         if (!makePath(path)) {
-            fprintf(stderr, "Cannot create directory \"%s\".\n", static_cast<const char*>(path.toLocal8Bit()));
+            std::cerr << "Cannot create directory \"" << path.toLocal8Bit() << "\"." << std::endl;
             return U_DIR_CREATE;
         }
 
@@ -387,7 +415,7 @@ USTATUS FfsDumper::dumpFilesOfVolumes(const UModelIndex & index, const UString &
         const UString childPath = path + UString("/") + itemFolderName(model, child);
         if (isSelectedVolume && model->type(child) == Types::File) {
             if (!makePath(path)) {
-                fprintf(stderr, "Cannot create directory \"%s\".\n", static_cast<const char*>(path.toLocal8Bit()));
+                std::cerr << "Cannot create directory \"" << path.toLocal8Bit() << "\"." << std::endl;
                 return U_DIR_CREATE;
             }
             const USTATUS result = writeFile(childPath + UString(".ffs"),
@@ -403,8 +431,6 @@ USTATUS FfsDumper::dumpFilesOfVolumes(const UModelIndex & index, const UString &
     return U_SUCCESS;
 }
 
-// Writes one file of the dump. A file that can't be created or written, often because its path is too long for
-// the system, stops the dump with a message that names it, so an incomplete dump never goes unnoticed.
 // Each key goes into the dump folder as "<kind> public key.pem", a name no item's folder or file has there
 USTATUS FfsDumper::dumpPublicKeys(const std::vector<std::pair<UString, UByteArray>> & keys, const UString & path)
 {
@@ -417,25 +443,9 @@ USTATUS FfsDumper::dumpPublicKeys(const std::vector<std::pair<UString, UByteArra
     return U_SUCCESS;
 }
 
-USTATUS FfsDumper::writeFile(const UString & filename, const UByteArray & data, const bool text)
-{
-    std::ofstream file(filename.toLocal8Bit(), text ? std::ofstream::out : std::ofstream::binary);
-    if (!file) {
-        fprintf(stderr, "Cannot create file \"%s\".\n", static_cast<const char*>(filename.toLocal8Bit()));
-        return U_FILE_OPEN;
-    }
-    file.write(data.constData(), data.size());
-    if (!file) {
-        fprintf(stderr, "Cannot write file \"%s\".\n", static_cast<const char*>(filename.toLocal8Bit()));
-        return U_FILE_WRITE;
-    }
-    return U_SUCCESS;
-}
-
 USTATUS UEFIDumper::dump(const UByteArray & buffer, const UString & inPath)
 {
     UString path = UString(inPath) + UString(".dump");
-    UString reportPath = UString(inPath) + UString(".report.txt");
 
     if (initialized) {
         // Check if called with a different buffer as before
@@ -460,12 +470,9 @@ USTATUS UEFIDumper::dump(const UByteArray & buffer, const UString & inPath)
         FfsReport ffsReport(&model);
         std::vector<UString> report = ffsReport.generate(ffsParser.getBruteForceFinds());
         if (report.size()) {
-            std::ofstream ofs;
-            ofs.open(reportPath.toLocal8Bit(), std::ofstream::out);
-            for (size_t i = 0; i < report.size(); i++) {
-                ofs << report[i].toLocal8Bit() << std::endl;
-            }
-            ofs.close();
+            result = writeReport(inPath, report);
+            if (result)
+                return result;
         }
 
         initialized = true;
@@ -475,13 +482,11 @@ USTATUS UEFIDumper::dump(const UByteArray & buffer, const UString & inPath)
     if (isExistOnFs(path))
         return U_DIR_ALREADY_EXIST;
 
-    // Create dump directory and cd to it
+    // Create dump directory
     if (!makeDirectory(path))
         return U_DIR_CREATE;
 
-    if (!changeDirectory(path))
-        return U_DIR_CHANGE;
-
+    dumpPath = path;
     dumped = false;
     USTATUS result = recursiveDump(model.index(0, 0));
     if (result)
@@ -498,7 +503,7 @@ USTATUS UEFIDumper::recursiveDump(const UModelIndex & index)
         return U_INVALID_PARAMETER;
 
     // Construct file name
-    UString orgName = uniqueItemName(index);
+    UString orgName = dumpPath + UString("/") + uniqueItemName(index);
     UString name = orgName;
     // Names that are taken get a number of three digits
     const int lastNumber = 999;
@@ -512,45 +517,29 @@ USTATUS UEFIDumper::recursiveDump(const UModelIndex & index)
     }
 
     if (!nameFound) {
-        printf("Cannot find unique name for \"%s\".\n", static_cast<const char*>(orgName.toLocal8Bit()));
+        std::cout << "Cannot find unique name for \"" << orgName.toLocal8Bit() << "\"." << std::endl;
         return U_ITEM_NOT_FOUND;
     }
 
     // Add header and body only for leaf sections
+    USTATUS result = U_SUCCESS;
     if (model.rowCount(index) == 0) {
-        // Header
-        UByteArray data = model.header(index);
-        if (!data.isEmpty()) {
-            std::ofstream file;
-            UString str = name + UString("_header.bin");
-            file.open(str.toLocal8Bit(), std::ios::out | std::ios::binary);
-            file.write(data.constData(), data.size());
-            file.close();
-        }
-
-        // Body
-        data = model.body(index);
-        if (!data.isEmpty()) {
-            std::ofstream file;
-            UString str = name + UString("_body.bin");
-            file.open(str.toLocal8Bit(), std::ios::out | std::ios::binary);
-            file.write(data.constData(), data.size());
-            file.close();
-        }
+        const UByteArray header = model.header(index);
+        const UByteArray body = model.body(index);
+        if (!header.isEmpty())
+            result = writeFile(name + UString("_header.bin"), header);
+        if (!result && !body.isEmpty())
+            result = writeFile(name + UString("_body.bin"), body);
     }
-    // Info
     const UString info = infoText(model, index);
-
-    std::ofstream file;
-    UString str = name + UString("_info.txt");
-    file.open(str.toLocal8Bit(), std::ios::out);
-    file.write(info.toLocal8Bit(), info.length());
-    file.close();
+    if (!result)
+        result = writeFile(name + UString("_info.txt"), UByteArray(info.toLocal8Bit(), (int)info.length()), true);
+    if (result)
+        return result;
 
     dumped = true;
 
     // Process child items
-    USTATUS result;
     for (int i = 0; i < model.rowCount(index); i++) {
         result = recursiveDump(index.child(i, 0));
         if (result)

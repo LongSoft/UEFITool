@@ -22,6 +22,7 @@
 #endif
 
 #include "../../common/files.h"
+#include "../../common/filesystem.h"
 #include "image_helpers.h"
 #include "test_folder.h"
 #include "unit_tests.h"
@@ -282,6 +283,38 @@ TEST_CASE("A file that can't be written leaves nothing behind")
 }
 
 #endif
+
+// Windows takes no more than 260 letters, unless a name begins in a way that says that it is longer
+TEST_CASE("Names of many letters work")
+{
+    TestFolder folder(FOLDER);
+    std::vector<UString> folders;
+    std::string path = folder.path;
+    for (int i = 0; i < 4; i++) {
+        path += "/" + std::string(100, 'a');
+        folders.push_back(UString(path.c_str()));
+        CHECK(makeDirectory(folders.back()));
+        CHECK(isExistOnFs(folders.back()));
+    }
+    const std::string name = path + "/a.bin";
+    CHECK(takesNewFiles(path));
+    CHECK(writeFile(name, toBytes("abc")));
+    CHECK(contentOf(name) == "abc");
+    CHECK(isSameFile(name, name));
+
+    const UString full = getAbsPath(UString(name.c_str()));
+    CHECK(full.length() > (int)name.size());
+    CHECK(writeBufferIntoFile(full, toBytes("def"), false) == U_SUCCESS);
+    UByteArray bytes;
+    CHECK(readFileIntoBuffer(full, bytes));
+    CHECK(bytes == toBytes("def"));
+    CHECK_FALSE(readFileIntoBuffer(folders.back(), bytes));
+    CHECK(writeBufferIntoFile(folders.back(), bytes, false) == U_FILE_OPEN);
+
+    CHECK(removeFile(name));
+    for (size_t i = folders.size(); i > 0; i--)
+        CHECK(removeDirectory(folders[i - 1]));
+}
 
 TEST_CASE("The names in a list are relative to its folder")
 {

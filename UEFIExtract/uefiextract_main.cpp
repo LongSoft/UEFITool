@@ -9,7 +9,6 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 */
 
 #include <iostream>
-#include <fstream>
 #include <cstring>
 #include <cstdlib>
 
@@ -132,14 +131,6 @@ template <typename T> static T valueFor(const std::vector<T> & values, const siz
     if (values.empty())
         return fallback;
     return values.size() == 1 ? values[0] : values[item];
-}
-
-static USTATUS writeReport(const UString & path, const std::vector<UString> & report)
-{
-    std::ofstream file((path + UString(".report.txt")).toLocal8Bit());
-    for (size_t i = 0; i < report.size(); i++)
-        file << report[i].toLocal8Bit() << '\n';
-    return file ? U_SUCCESS : U_FILE_WRITE;
 }
 
 int main(int argc, char* argv[])

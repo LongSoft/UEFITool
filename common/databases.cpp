@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "certificates.h"
+#include "filesystem.h"
 #include "iteminfo.h"
 #include "records.h"
 #include "ubytearray.h"
@@ -132,16 +133,13 @@ GuidDatabase guidDatabaseFromTreeRecursive(TreeModel* model, const UModelIndex i
 
 USTATUS guidDatabaseExportToFile(const UString & outPath, GuidDatabase & db)
 {
-    std::ofstream outputFile(outPath.toLocal8Bit(), std::ios::out | std::ios::trunc);
-    if (!outputFile)
-        return U_FILE_OPEN;
+    std::string text;
     for (GuidDatabase::iterator it = db.begin(); it != db.end(); it++) {
         std::string guid(guidToUString(it->first, false).toLocal8Bit());
         std::string name(it->second.toLocal8Bit());
-        outputFile << guid << ',' << name << '\n';
+        text += guid + ',' + name + '\n';
     }
-
-    return U_SUCCESS;
+    return writeBufferIntoFile(outPath, UByteArray(text.data(), (int)text.size()), true);
 }
 
 static const char pemHeader[] = "-----BEGIN PUBLIC KEY-----";
@@ -279,14 +277,11 @@ UString leakedKeyLookup(const UByteArray & pem)
 
 USTATUS keyDatabaseExportToFile(const UString & path, const std::vector<std::pair<UString, UByteArray>> & keys)
 {
-    std::ofstream file(path.toLocal8Bit(), std::ios::out | std::ios::binary | std::ios::trunc);
-    if (!file)
-        return U_FILE_OPEN;
-    file << "# Public keys, each as a PEM block after a line that says what the key is\n";
+    std::string text = "# Public keys, each as a PEM block after a line that says what the key is\n";
     for (size_t i = 0; i < keys.size(); i++) {
         const std::string description(keys[i].first.toLocal8Bit());
-        file << '\n' << description << '\n';
-        file.write(keys[i].second.constData(), keys[i].second.size());
+        text += '\n' + description + '\n';
+        text.append(keys[i].second.constData(), (size_t)keys[i].second.size());
     }
-    return file ? U_SUCCESS : U_FILE_WRITE;
+    return writeBufferIntoFile(path, UByteArray(text.data(), (int)text.size()), false);
 }

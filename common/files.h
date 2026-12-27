@@ -86,6 +86,12 @@ std::string besideFile(const std::string & file, const std::string & name);
 std::wstring toWide(const std::string & text);
 std::string fromWide(const std::wstring & wide);
 
+// The name with all folders in front of it, or an empty one if the system knows none
+std::wstring fullName(const std::wstring & name);
+
+// The name to give to the system, which takes long ones only in a form of their own
+std::wstring toSystem(const std::string & name);
+
 #endif
 
 #endif // FILES_H

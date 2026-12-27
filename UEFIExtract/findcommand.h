@@ -47,6 +47,7 @@ private:
     UString patternText;
     SearchPattern pattern;
     UString patternsPath; // Of a file of patterns, which takes the place of the pattern
+    UByteArray patterns;  // What is in it
 };
 
 #endif // FINDCOMMAND_H

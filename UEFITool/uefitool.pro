@@ -62,6 +62,7 @@ HEADERS += uefitool.h \
  ../common/buildsession.h \
  ../common/changelist.h \
  ../common/files.h \
+ ../common/filesystem.h \
  ../common/itemcopies.h \
  ../common/listfiles.h \
  ../common/listresolver.h \
@@ -335,6 +336,7 @@ SOURCES += uefitool_main.cpp \
  ../common/buildsession.cpp \
  ../common/changelist.cpp \
  ../common/files.cpp \
+ ../common/filesystem.cpp \
  ../common/itemcopies.cpp \
  ../common/listfiles.cpp \
  ../common/listresolver.cpp \

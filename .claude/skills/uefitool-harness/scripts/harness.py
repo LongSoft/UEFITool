@@ -2644,6 +2644,39 @@ def dump_by_type_image():
     return image, dumps
 
 
+def long_name_cases(extract, work, data):
+    """All that reads and writes files, in a folder whose path has more letters than the 260 Windows takes by
+    itself: cases of cmd_cli. Each kind of dump has an image of its own, as all make the same folder"""
+    import make_crafted as mc
+    folder = os.path.join(work, *['long' * 25] * 3)
+    os.makedirs(folder)
+    guid, scope, pattern = '33333333-0000-0000-0000-000000000001', 'body', b'inner raw file'.hex()
+
+    def case(title, arguments, files, stdout=None, image=data):
+        path = os.path.join(folder, title.replace(' ', '-') + '.bin')
+        with open(path, 'wb') as f:
+            f.write(image)
+        words = [word.replace('FOLDER', folder) for word in arguments]
+        return ('long name: ' + title, [extract, path] + words, True,
+                dict((path + name if name.startswith('.') else os.path.join(folder, name), wanted)
+                     for name, wanted in files.items()), stdout)
+
+    def is_filled(found):
+        return bool(found)
+    volume = '.dump/0 8C8CE578-8A3D-4F1C-9935-896185C32DD3/'
+    patterns = os.path.join(folder, 'patterns.txt')
+    with open(patterns, 'w') as f:
+        f.write('body count %s\n' % pattern)
+    return [case('report', ['report'], {'.report.txt': is_filled}),
+            case('guids', ['guids'], {'.guids.csv': ('%s,Named\n' % guid).encode()},
+                 image=mc.volume([mc.ffs_file(guid, 0x02, mc.section(0x15, 'Named\0'.encode('utf-16-le')))])),
+            case('all', ['all'], {'.report.txt': is_filled, volume + 'header.bin': is_filled}),
+            case('unpack', ['unpack'], {'.dump/Image_UEFI_UEFI_image_info.txt': is_filled}),
+            case('output folder', [guid, '-m', 'info', '-o', 'FOLDER/out'], {'out/info.txt': is_filled}),
+            case('found items', ['find', scope, pattern, '--dump'], {volume + 'info.txt': None}),
+            case('patterns', ['find', 'file', patterns], {}, 'body count %s\n1\n\n' % pattern)]
+
+
 def volume_dump_cases(extract, work):
     """Dumps of several items without output folders, and of volumes by their GUID: cases of cmd_cli. The GUID
     database of the working directory names one of the files, which its GUID must still select."""
@@ -3021,7 +3054,8 @@ def cmd_cli(a):
             f.write(keys_image)
         cases.append(('dump: Boot Guard keys', [extract, keyed, 'dump'], True,
                       dict((os.path.join(keyed + '.dump', f), check) for f, check in key_files.items()), None))
-        cases += volume_dump_cases(extract, work) + search_cases(extract, work, typed)
+        cases += (volume_dump_cases(extract, work) + search_cases(extract, work, typed)
+                  + long_name_cases(extract, work, dump_image))
         try:
             for name, cmd, succeeds, files, stdout in cases:
                 r = subprocess.run(cmd, cwd=work, capture_output=True, text=True, errors='replace', timeout=120)

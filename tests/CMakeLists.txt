@@ -29,10 +29,6 @@ INCLUDE(${COMMON}/sources.cmake)
 # The image builder too, which not every program has
 LIST(APPEND COMMON_SOURCES ${COMMON_BUILDER_SOURCES})
 
-IF(NOT UEFITOOL_TESTS_USE_QT)
-  LIST(APPEND COMMON_SOURCES ${COMMON_NONQT_SOURCES})
-ENDIF()
-
 ADD_LIBRARY(uefitool_common STATIC ${COMMON_SOURCES})
 # The warnings qmake turns on by default, so every build shows a new warning, not only the qmake one
 IF(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")

@@ -12,68 +12,74 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 */
 
 #include "filesystem.h"
+#include "files.h"
+
+#include <cstdio>
+#include <string>
+
+#if defined(_WIN32)
+#include <windows.h>
+#else
+#include <stdlib.h>
 #include <sys/stat.h>
-#include <fstream>
+#include <unistd.h>
+#endif
+
+// In UTF-8 on every system
+static std::string nameOf(const UString & path)
+{
+#if defined(QT_CORE_LIB)
+    return path.toStdString();
+#else
+    return std::string(path.toLocal8Bit());
+#endif
+}
 
 bool readFileIntoBuffer(const UString & inPath, UByteArray & buf)
 {
-    if (!isExistOnFs(inPath))
-        return false;
-
-    std::ifstream inputFile(inPath.toLocal8Bit(), std::ios::in | std::ios::binary);
-    if (!inputFile)
-        return false;
-    std::vector<char> buffer(std::istreambuf_iterator<char>(inputFile), (std::istreambuf_iterator<char>()));
-    inputFile.close();
-
-    buf = buffer;
-
-    return true;
+    return readFile(nameOf(inPath), buf);
 }
 
-#if defined(_WIN32) || defined(__MINGW32__)
-#include <direct.h>
-#include <stdlib.h>
+USTATUS writeBufferIntoFile(const UString & path, const UByteArray & data, const bool isText)
+{
+#if defined(_WIN32)
+    const wchar_t* const mode = isText ? L"w" : L"wb";
+    FILE* const file = _wfopen(toSystem(nameOf(path)).c_str(), mode);
+#else
+    const char* const mode = isText ? "w" : "wb";
+    FILE* const file = fopen(nameOf(path).c_str(), mode);
+#endif
+    if (!file)
+        return U_FILE_OPEN;
+    const size_t size = (size_t)data.size();
+    const bool isWritten = size == 0 || fwrite(data.constData(), 1, size, file) == size;
+    // What is still in a buffer is written when the file is closed, so that can fail too
+    const bool isClosed = fclose(file) == 0;
+    return isWritten && isClosed ? U_SUCCESS : U_FILE_WRITE;
+}
+
+#if defined(_WIN32)
 bool isExistOnFs(const UString & path)
 {
-    struct _stat buf;
-    return (_stat(path.toLocal8Bit(), &buf) == 0);
+    return GetFileAttributesW(toSystem(nameOf(path)).c_str()) != INVALID_FILE_ATTRIBUTES;
 }
 
 bool makeDirectory(const UString & dir)
 {
-    return (_mkdir(dir.toLocal8Bit()) == 0);
-}
-
-bool changeDirectory(const UString & dir)
-{
-    return (_chdir(dir.toLocal8Bit()) == 0);
+    return CreateDirectoryW(toSystem(nameOf(dir)).c_str(), NULL) != 0;
 }
 
 bool removeDirectory(const UString & dir)
 {
-    int r = _rmdir(dir.toLocal8Bit());
-    // Hack: unlike *nix, Windows does not permit deleting current directories
-    if (r < 0 && errno == EACCES && changeDirectory(dir + UString("/../"))) {
-        return (_rmdir(dir.toLocal8Bit()) == 0);
-    }
-    return (r == 0);
+    return RemoveDirectoryW(toSystem(nameOf(dir)).c_str()) != 0;
 }
 
 UString getAbsPath(const UString & path)
 {
-    char* abs = static_cast<char*>(calloc(0x8000, 1));
-    UString new_path;
-    if (_fullpath(abs, path.toLocal8Bit(), 0x8000))
-        new_path = UString(abs);
-    else
-        new_path = path;
-    free(abs);
-    return new_path;
+    const std::string full = fromWide(fullName(toWide(nameOf(path))));
+    return full.empty() ? path : UString(full.c_str());
 }
 #else
-#include <unistd.h>
-#include <stdlib.h>
 #if !defined(ACCESSPERMS)
 #define ACCESSPERMS (S_IRWXU | S_IRWXG | S_IRWXO)
 #endif
@@ -91,11 +97,6 @@ bool makeDirectory(const UString & dir)
 bool removeDirectory(const UString & dir)
 {
     return (rmdir(dir.toLocal8Bit()) == 0);
-}
-
-bool changeDirectory(const UString & dir)
-{
-    return (chdir(dir.toLocal8Bit()) == 0);
 }
 
 UString getAbsPath(const UString & path)

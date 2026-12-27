@@ -44,6 +44,11 @@ struct FileIdentity {
 static const char SEPARATORS[] = "/\\:";
 // The system takes a name behind this as it is, without other separators and "." for a folder
 static const wchar_t NAME_AS_IT_IS[] = L"\\\\?\\";
+// The same for a folder that another computer shares, in place of the two separators in front
+static const wchar_t SHARED_AS_IT_IS[] = L"\\\\?\\UNC\\";
+static const wchar_t SHARED[] = L"\\\\";
+// Names of folders can't be longer without that, as the system wants room for a short name of a file in them
+static const size_t LONGEST_NAME = MAX_PATH - sizeof("12345678.123");
 
 std::wstring toWide(const std::string & text)
 {
@@ -65,12 +70,33 @@ std::string fromWide(const std::wstring & wide)
     return text;
 }
 
-static std::wstring toSystem(const std::string & name)
+std::wstring fullName(const std::wstring & name)
+{
+    const DWORD size = GetFullPathNameW(name.c_str(), 0, NULL, NULL);
+    std::wstring full(size, L'\0');
+    if (size == 0)
+        return full;
+    const DWORD length = GetFullPathNameW(name.c_str(), size, &full[0], NULL);
+    // It needs more room if the working directory has changed in between
+    if (length >= size)
+        return std::wstring();
+    full.resize(length);
+    return full;
+}
+
+std::wstring toSystem(const std::string & name)
 {
     std::wstring wide = toWide(name);
-    if (wide.find(NAME_AS_IT_IS) == 0)
+    if (wide.find(NAME_AS_IT_IS) == 0) {
         std::replace(wide.begin(), wide.end(), L'/', L'\\');
-    return wide;
+        return wide;
+    }
+    const std::wstring full = fullName(wide);
+    if (full.size() <= LONGEST_NAME)
+        return wide;
+    if (full.find(SHARED) == 0)
+        return SHARED_AS_IT_IS + full.substr(wcslen(SHARED));
+    return NAME_AS_IT_IS + full;
 }
 
 // Opens a file or a folder that is there to ask about it, or fails if it doesn't give that access

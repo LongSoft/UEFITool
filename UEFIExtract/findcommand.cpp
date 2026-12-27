@@ -16,8 +16,8 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "ffsdumper.h"
 
 #include <cstring>
-#include <fstream>
 #include <iostream>
+#include <sstream>
 #include <string>
 
 // Of UTF-8
@@ -72,7 +72,7 @@ USTATUS FindCommand::readArguments(const std::vector<UString> & arguments, UStri
             return U_INVALID_PARAMETER;
         }
         patternsPath = words[1];
-        if (!isExistOnFs(patternsPath) || !std::ifstream(patternsPath.toLocal8Bit())) {
+        if (!readFileIntoBuffer(patternsPath, patterns)) {
             problem = usprintf("cannot read \"%s\"", patternsPath.toLocal8Bit());
             return U_FILE_OPEN;
         }
@@ -174,7 +174,7 @@ UString FindCommand::searchLine(PatternFinder & finder, const std::string & line
 
 USTATUS FindCommand::runPatternsFile(PatternFinder & finder, UString & problem) const
 {
-    std::ifstream file(patternsPath.toLocal8Bit());
+    std::istringstream file(std::string(patterns.constData(), (size_t)patterns.size()));
     std::string line;
     bool isAnyFound = false;
     bool isFirstLine = true;
