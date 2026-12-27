@@ -19,6 +19,7 @@
 #include "../../../tests/unit/image_helpers.h"
 #include "../../../tests/unit/unit_tests.h"
 #include "../../ffsparser.h"
+#include "../../parserinvariants.h"
 #include "../../treemodel.h"
 #include "../../types.h"
 #include "../../utility.h"
@@ -93,6 +94,84 @@ TEST_CASE("The checksum of an IFWI 1.7 header is a CRC32 of HeaderSize bytes beh
     // A header size that runs past the region leaves the checksum unverified
     put(image, region + offsetof(IFWI_17_LAYOUT_HEADER, HeaderSize), 0xFFFF, 2);
     CHECK(ifwi17HeaderInfo(image).find(", not verified, header size is invalid") != std::string::npos);
+}
+
+// An Intel image whose region of the number given, at 1000h, is an IFWI 1.7 layout. The data partition given is at
+// 1000h of the region, and a boot partition with a BPDT behind it
+static std::string ifwi17ImageWith(const UINT16 regionNumber, const std::string & dataPartition)
+{
+    const std::string bootPartition = bpdtPartition(std::string(0x1000, 'b'));
+    std::string layout(0x1000, '\0');
+    put(layout, offsetof(IFWI_17_LAYOUT_HEADER, HeaderSize), sizeof(IFWI_17_LAYOUT_HEADER) - 0x10, 2);
+    put(layout, offsetof(IFWI_17_LAYOUT_HEADER, DataPartition.Offset), 0x1000, 4);
+    put(layout, offsetof(IFWI_17_LAYOUT_HEADER, DataPartition.Size), dataPartition.size(), 4);
+    put(layout, offsetof(IFWI_17_LAYOUT_HEADER, BootPartition), 0x3000, 4);
+    put(layout, offsetof(IFWI_17_LAYOUT_HEADER, BootPartition) + 4, bootPartition.size(), 4);
+    std::vector<std::vector<UINT16>> regions;
+    regions.push_back(region(Subtypes::BiosRegion, 6, 7));
+    regions.push_back(region(regionNumber, 1, 5));
+    return intelDescriptor(regions)
+        + layout
+        + padTo(dataPartition, 0x2000, '\xFF')
+        + bootPartition
+        + ffsVolume(std::vector<std::string>(), 0x2000);
+}
+
+TEST_CASE("The data partition of an OSSE region has a partition table only where its signature is")
+{
+    const std::string table = meRegionFile(std::string(0x10, '\xFF'), 0x20);
+    const std::string code = std::string("\x31\xC0\x89\xE5", 4) + std::string(0x1FFC, '\x90');
+    std::string laterTable = code;
+    laterTable.replace(0x20, 4, "$FPT");
+    const struct {
+        std::string data;
+        size_t tables;
+        const char* message;
+    } cases[] = {
+        { table, 1, NULL },
+        { table.substr(0x10) + std::string(0x10, '\xFF'), 1, NULL },
+        { code, 0, NULL },
+        { laterTable, 0, NULL },
+        { std::string(0x2000, '\xFF'), 0, NULL },
+        // A partition cut short, with a table that begins in it
+        { table.substr(0, 0x28), 0, "Region too small to fit the FPT partition table header" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const UByteArray image = toBytes(ifwi17ImageWith(Subtypes::IeRegion, cases[i].data));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        const UModelIndex header = firstItem(model, Types::IfwiHeader);
+        REQUIRE(header.isValid());
+        CHECK(model.subtype(model.parent(header)) == Subtypes::OsseRegion);
+        const UModelIndex dataPartition = model.index(header.row() + 2, 0, model.parent(header));
+        REQUIRE(str(model.name(dataPartition)) == "Data partition");
+        CHECK(countItems(model, Types::FptStore) == cases[i].tables);
+        CHECK((model.rowCount(dataPartition) > 0) == (cases[i].tables > 0));
+        CHECK(countItems(model, Types::BpdtStore) == 1);
+        CHECK(hasMessage(parser, "FPT partition table") == (cases[i].message != NULL));
+        if (cases[i].message)
+            CHECK(hasMessage(parser, cases[i].message));
+    }
+}
+
+TEST_CASE("A partition table that is cut short in the ME region is an error")
+{
+    // The layout of the region is known by the signature, which the shorter partition doesn't hold as a whole
+    const UINT32 sizes[] = { 0x18, 2 };
+    for (size_t i = 0; i < sizeof(sizes) / sizeof(sizes[0]); i++) {
+        CAPTURE(i);
+        std::string image =
+            ifwi17ImageWith(Subtypes::MeRegion, meRegionFile(std::string(0x10, '\xFF'), 0x20).substr(0x10));
+        put(image, 0x1000 + offsetof(IFWI_17_LAYOUT_HEADER, DataPartition.Size), sizes[i], 4);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(toBytes(image)) == U_SUCCESS);
+        CHECK(firstItem(model, Types::IfwiHeader).isValid());
+        CHECK(hasMessage(parser, "Region too small to fit the FPT partition table header"));
+    }
 }
 
 TEST_SUITE_END();

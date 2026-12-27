@@ -2,7 +2,8 @@
 
 An ME region starts with a [partition table](intel_fpt.md), or with an IFWI layout: a header that places a data
 partition and up to five boot partitions. The data partition starts with a partition table, the boot partitions
-with a [BPDT](intel_bpdt.md). The OSSE region of newer platforms is an IFWI 1.7 layout too.
+with a [BPDT](intel_bpdt.md). The OSSE region of newer platforms is an IFWI 1.7 layout too, whose data partition is
+empty or holds program code.
 
 - **Code:** `intel_ifwi.h` has the layouts, `intel_ifwi.cpp` the parser, `intel_ifwi_tests.cpp` the tests.
 - **Items:** the header, then the partitions in offset order, with paddings between them. The version of the ME
@@ -124,6 +125,10 @@ Looking for the layout of an ME region adds ME-003 to ME-006, which are listed w
   cut at its end, and the gaps between them are paddings.
 - A boot partition of IFWI 1.7 that starts with a partition table is parsed as one. A data partition of IFWI 1.7
   whose bytes are all the same, as the OSSE leaves it, says so in its info, and has no partition table to parse.
+- In the OSSE region, a data partition is only read as a partition table when the signature of one is at its start
+  or behind a ROM bypass vector of 10h bytes. Without it, the partition has no items below it and no message, as
+  the OSSE can keep program code there. In an ME region a data partition always has a table, so a damaged one is
+  an error.
 - The OSSE has no FTPR partition to give a version.
 
 ## Not done yet

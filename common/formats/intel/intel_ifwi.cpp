@@ -62,7 +62,7 @@ bool isIfwi17MeRegion(const UByteArray & region)
 }
 
 // Region 10 holds the Innovation Engine on servers, and on Lunar Lake and later the OSSE: an IFWI 1.7 layout
-// whose data partition is empty and whose boot partitions start with a BPDT
+// whose boot partitions start with a BPDT. Its data partition is empty or holds program code
 bool isOsseRegion(const UByteArray & region)
 {
     const ByteReader reader(region);
@@ -213,6 +213,16 @@ ifwiPartitionMap(ParserContext & context, std::vector<IfwiPartitionInfo> partiti
     return consistent;
 }
 
+// Whether a partition table starts the partition, or follows a ROM bypass vector there
+static bool holdsPartitionTable(const UByteArray & partition)
+{
+    const ByteReader reader(partition);
+    UINT32 signature = 0;
+    if (reader.read(0, signature) && signature == FPT_HEADER_SIGNATURE)
+        return true;
+    return reader.read(ME_ROM_BYPASS_VECTOR_SIZE, signature) && signature == FPT_HEADER_SIGNATURE;
+}
+
 // Adds the partitions of the map and parses what they hold: a data partition starts with a partition table, a
 // boot partition with a BPDT. In IFWI 1.7, a boot partition can start with a partition table, an empty data
 // partition says so, and the redundancy flag adds a backup to each partition table
@@ -220,6 +230,8 @@ static void addIfwiPartitions(ParserContext & context, const UByteArray & region
                               const std::vector<IfwiPartitionInfo> & partitions, const bool isIfwi17,
                               const bool redundant, const UModelIndex & parent, UString & meVersion)
 {
+    const bool isOsse =
+        context.model->type(parent) == Types::Region && context.model->subtype(parent) == Subtypes::OsseRegion;
     for (size_t i = 0; i < partitions.size(); i++) {
         const IfwiPartitionInfo & entry = partitions[i];
         if (entry.ptEntry.Offset >= (UINT32)region.size())
@@ -235,7 +247,6 @@ static void addIfwiPartitions(ParserContext & context, const UByteArray & region
             name = UString("Data partition");
         else if (entry.subtype == Subtypes::BootIfwiPartition)
             name = UString("Boot partition");
-        // The OSSE leaves its data partition empty, with no partition table to parse
         UINT32 emptyByte = UINT32_MAX;
         if (isIfwi17 && entry.subtype == Subtypes::DataIfwiPartition)
             emptyByte = uniformByte(partition);
@@ -252,7 +263,11 @@ static void addIfwiPartitions(ParserContext & context, const UByteArray & region
         const bool isBoot = entry.subtype == Subtypes::BootIfwiPartition;
         const bool startsWithFpt = ByteReader(partition).read(0, signature) && signature == FPT_HEADER_SIGNATURE;
         const bool fptInBootPartition = isIfwi17 && startsWithFpt;
-        const bool holdsFpt = (isData && emptyByte > UINT8_MAX) || (isBoot && fptInBootPartition);
+        // The OSSE leaves its data partition empty or keeps program code in it. In an ME region, a data partition
+        // without a partition table is damaged
+        bool holdsFpt = isBoot && fptInBootPartition;
+        if (isData && emptyByte > UINT8_MAX)
+            holdsFpt = !isOsse || holdsPartitionTable(partition);
         if (holdsFpt)
             parseFptRegion(context, partition, partitionIndex, tableIndex, meVersion, 0, NULL, redundant);
         else if (isBoot)
