@@ -65,6 +65,26 @@ class Unpack(unittest.TestCase):
                 f.write(data)
             self.assertEqual(unpack.hints(path), found)
 
+    def test_the_flash_of_a_thunderbolt_controller_is_a_hint_and_its_labels_alone_are_none(self):
+        # The labels also stand in the ME region of images, where no pointer leads to them
+        firmware = bytearray(b'\xff' * 0x800)
+        struct.pack_into('<I', firmware, 0x75, 0x610)
+        struct.pack_into('<I', firmware, 0x10E, 0x210)
+        firmware[0x200:0x208] = b'DROM    '
+        firmware[0x600:0x608] = b'ARC PARM'
+        blank = b'\xff' * 0x1000
+        first = b'\0\x20\0' + b'\xff' * 0xFFD
+        other = firmware.replace(b'ARC PARM', b'ARC CACH')
+        path = os.path.join(self.dir, 'chip.bin')
+        for data, found in ((first + blank + firmware, ['thunderbolt']),
+                            (blank + first + firmware, ['thunderbolt']),
+                            (b'\0' * 0x1000 + first + firmware, ['thunderbolt']), (blank * 2 + firmware, []),
+                            (first + blank + other, []), (first + blank + firmware[:0x100], []),
+                            (first + blank + firmware[:0x400], []), (b'\0\x20', []), (b'', [])):
+            with open(path, 'wb') as f:
+                f.write(data)
+            self.assertEqual(unpack.hints(path), found)
+
     def test_a_cabinet_stays_one_leaf_that_names_its_kind(self):
         # Curate refuses archive leaves, so a cabinet with firmware inside never becomes an image itself
         with open(os.path.join(self.downloads, 'source-1-firmware.cab'), 'wb') as f:

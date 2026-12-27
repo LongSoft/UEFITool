@@ -155,6 +155,19 @@ def has_hash_segment(data):
                 return True
     return False
 
+def has_thunderbolt_firmware(data):
+    """Whether the data is the flash of an Intel Thunderbolt controller: a pointer at the start, or at 1000h if
+    that one isn't set, leads to firmware whose own two pointers lead behind the labels of these parts"""
+    for place in (0, 0x1000):
+        start = int.from_bytes(data[place:place + 3], 'little')
+        if start == 0 or start % 0x1000 or start + 0x112 > len(data):
+            continue
+        parts = [(start + struct.unpack_from('<I', data, start + field)[0] - 0x10, label)
+                 for field, label in ((0x75, b'ARC PARM'), (0x10E, b'DROM    '))]
+        if all(part > start and data[part:part + 8] == label for part, label in parts):
+            return True
+    return False
+
 def is_text(path):
     """Whether the first 1 MB is text. Blank flash isn't: its FFh bytes don't count as text"""
     with open(path, 'rb') as f:
@@ -177,6 +190,8 @@ def hints(path):
         found.add('pfr_capsule')
     if has_hash_segment(data):
         found.add('qualcomm')
+    if has_thunderbolt_firmware(data):
+        found.add('thunderbolt')
     return sorted(found)
 
 def main():

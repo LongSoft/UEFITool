@@ -108,6 +108,7 @@ path per line. The corpus layout is in `references/corpus.md`.
      Renaming images added by mistake is in `references/corpus.md`.
    - Only files with a strong firmware signature get in; weak-only matches stay out. The signatures are
      `HINTS` in `scripts/unpack.py`; capsule GUIDs and the mark of a PFR capsule count only at the start of a file.
+     The flash of a Thunderbolt controller counts only with the pointers that lead to its labels.
      A picked file without one only shows in the count behind "without firmware signatures, not included", so
      look at that line and find out why.
    - Curate rebuilds only the projects manifest. After changing `HINTS`, run `samples.py rehint` to
