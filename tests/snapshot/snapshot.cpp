@@ -264,6 +264,7 @@ static std::string integrityMechanismName(const UINT8 mechanism)
         case IntegrityMechanisms::AmiHashedRomLayout:   return "ami-hashed-rom-layout";
         case IntegrityMechanisms::LenovoTcpaBlock:      return "lenovo-tcpa-block";
         case IntegrityMechanisms::LenovoObbDigest:      return "lenovo-obb-digest";
+        case IntegrityMechanisms::InsydeSbbDigest:      return "insyde-sbb-digest";
         case IntegrityMechanisms::HpHashTableSignature: return "hp-hash-table-signature";
         case IntegrityMechanisms::VbootSignature:       return "vboot-signature";
         case IntegrityMechanisms::CbfsHeadersHash:      return "cbfs-headers-hash";

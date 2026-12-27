@@ -149,6 +149,7 @@ HEADERS += uefitool.h \
  ../common/formats/insyde/insyde_fdc.h \
  ../common/formats/insyde/insyde_flash_device_map.h \
  ../common/formats/insyde/insyde_keyboard_firmware.h \
+ ../common/formats/insyde/insyde_sbb_digest.h \
  ../common/formats/insyde/insyde_software_list.h \
  ../common/formats/insyde/insyde_key_file.h \
  ../common/formats/insyde/insyde_stored_file.h \
@@ -411,6 +412,7 @@ SOURCES += uefitool_main.cpp \
  ../common/formats/insyde/insyde_fdc.cpp \
  ../common/formats/insyde/insyde_flash_device_map.cpp \
  ../common/formats/insyde/insyde_keyboard_firmware.cpp \
+ ../common/formats/insyde/insyde_sbb_digest.cpp \
  ../common/formats/insyde/insyde_software_list.cpp \
  ../common/formats/insyde/insyde_key_file.cpp \
  ../common/formats/insyde/insyde_stored_file.cpp \

@@ -469,6 +469,21 @@ ByteRanges joined(ByteRanges ranges)
     return result;
 }
 
+UByteArray withErasedGaps(const UByteArray & image, const HASHED_REGION_RECORD & region, const ByteRanges & ranges)
+{
+    const UINT64 regionEnd = (UINT64)region.offset + region.size;
+    if (regionEnd > (UINT64)image.size())
+        return UByteArray();
+    std::string bytes(region.size, (char)ERASED_BYTE);
+    for (size_t i = 0; i < ranges.size(); i++) {
+        if (ranges[i].first < region.offset || ranges[i].first > ranges[i].second || ranges[i].second > regionEnd)
+            return UByteArray();
+        std::copy(image.constData() + ranges[i].first, image.constData() + ranges[i].second,
+                  bytes.begin() + (size_t)(ranges[i].first - region.offset));
+    }
+    return UByteArray(bytes.data(), (int)bytes.size());
+}
+
 ByteRanges placesOf(const TreeModel* model, const UModelIndex & index, const UINT32 offset, const UINT32 size)
 {
     ByteRanges fieldPlaces;

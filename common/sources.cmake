@@ -92,6 +92,7 @@ SET(COMMON_SOURCES
  formats/insyde/insyde_fdc.cpp
  formats/insyde/insyde_flash_device_map.cpp
  formats/insyde/insyde_keyboard_firmware.cpp
+ formats/insyde/insyde_sbb_digest.cpp
  formats/insyde/insyde_software_list.cpp
  formats/insyde/insyde_key_file.cpp
  formats/insyde/insyde_stored_file.cpp

@@ -1301,6 +1301,22 @@ std::string hashOfDescriptor(const std::string & descriptor)
     return std::string(hash.rbegin(), hash.rend());
 }
 
+// The region of a hash that has FFh in place of everything its ranges leave out
+static UByteArray withErasedGaps(const TreeModel & model, const UModelIndex & item,
+                                 const std::vector<INTEGRITY_RECORD> & ranges, const UByteArray & image,
+                                 std::string & lines)
+{
+    HASHED_REGION_RECORD region = { };
+    REQUIRE(model.record(item, region));
+    lines += str(usprintf(" in %Xh+%Xh", region.offset, region.size));
+    std::string bytes(region.size, '\xFF');
+    for (size_t i = 0; i < ranges.size(); i++) {
+        const UByteArray range = image.mid((int)ranges[i].offset, (int)ranges[i].size);
+        bytes.replace(ranges[i].offset - region.offset, ranges[i].size, range.constData(), (size_t)range.size());
+    }
+    return toBytes(bytes);
+}
+
 std::string storedHashes(const TreeModel & model, const UModelIndex & item, const UByteArray & image)
 {
     const UByteArray bytes = model.header(item) + model.body(item) + model.tail(item);
@@ -1317,6 +1333,8 @@ std::string storedHashes(const TreeModel & model, const UModelIndex & item, cons
             lines += str(usprintf(" %Xh+%Xh", ranges[j].offset, ranges[j].size));
             covered += image.mid((int)ranges[j].offset, (int)ranges[j].size);
         }
+        if (stored.form == StoredHashForms::ErasedGaps)
+            covered = withErasedGaps(model, item, ranges, image, lines);
         UByteArray hash = hashOf(stored.algorithm, covered);
         if (stored.form == StoredHashForms::FlashDescriptor)
             hash = toBytes(hashOfDescriptor(std::string(covered.constData(), covered.size())));

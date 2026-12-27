@@ -18,6 +18,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
 #include "basetypes.h"
 #include "protectedranges.h"
+#include "records.h"
 #include "treemodel.h"
 #include "ubytearray.h"
 
@@ -41,7 +42,8 @@ struct RenewableHash {
     // Whether AMI's tool ended the range behind the last file of a volume, where it goes with the files. Its
     // address and size follow the hash then
     bool endsBehindFiles;
-    UINT32 volumeStart; // Where that volume begins
+    UINT32 volumeStart;          // Where that volume begins
+    HASHED_REGION_RECORD region; // Of the form ErasedGaps
 };
 
 // All of an image, each behind those whose bytes it covers. One that something else covers isn't among them, such

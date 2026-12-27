@@ -21,6 +21,7 @@
 
 #include "basetypes.h"
 #include "parsercontext.h"
+#include "records.h"
 #include "ubytearray.h"
 #include "ustring.h"
 
@@ -28,6 +29,10 @@
 typedef std::vector<std::pair<UINT64, UINT64>> ByteRanges;
 // The same bytes in order, without ranges that meet or overlap
 ByteRanges joined(ByteRanges ranges);
+// The bytes of a region of the image, with FFh in place of all that the ranges leave out. Empty if the region or
+// one of the ranges lies outside
+UByteArray withErasedGaps(const UByteArray & image, const HASHED_REGION_RECORD & region,
+                          const ByteRanges & ranges);
 // Where some bytes of an item lie in the image. Those in unpacked data have no place there, and those of an item
 // across the cut of split data can lie at either of its places, or at both
 ByteRanges placesOf(const TreeModel* model, const UModelIndex & index, const UINT32 offset, const UINT32 size);

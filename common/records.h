@@ -47,6 +47,7 @@ enum : UINT16 {
     Integrity = 110,
     SignatureBlock = 111,
     StoredHash = 112,
+    HashedRegion = 113,
     Reference = 120,
     Pin = 130,
     RecoveryPath = 140
@@ -60,7 +61,8 @@ enum : UINT8 {
     FlashDescriptor =
         2,           // Over dwords with their bytes reversed and the hash itself as FFh, stored last byte first
     CbfsHeaders = 3, // Over the headers of the files in a CBFS, which can be others after a change
-    CbfsData = 4     // Over the data of the file whose header has the hash, which can get another size
+    CbfsData = 4,    // Over the data of the file whose header has the hash, which can get another size
+    ErasedGaps = 5   // Over the region in the item's record, with FFh in place of what the ranges leave out
 };
 }
 
@@ -168,7 +170,8 @@ enum : UINT8 {
     FlashMapHash = 55,
     QualcommSegmentHash = 56,
     QualcommSignature = 57,
-    FasrVolumeHash = 58
+    FasrVolumeHash = 58,
+    InsydeSbbDigest = 59
 };
 }
 
@@ -428,6 +431,14 @@ typedef struct STORED_HASH_RECORD_ {
     enum { kind = RecordKinds::StoredHash };
 } STORED_HASH_RECORD;
 
+// Added to an item with a hash of the form ErasedGaps: the bytes from the first to the last one it goes over. The
+// offset counts from the start of the image. The integrity records have only the parts that aren't taken as FFh
+typedef struct HASHED_REGION_RECORD_ {
+    UINT32   offset;
+    UINT32   size;
+    enum { kind = RecordKinds::HashedRegion };
+} HASHED_REGION_RECORD;
+
 // A field of an item that points at other bytes, such as the address of a FIT entry: where the field lies in
 // the item's bytes (header, body and tail) and how wide it is, its raw value and encoding, what it is for, and
 // whether the parser found no item at the target. A builder that moves the target writes the field anew
@@ -488,6 +499,7 @@ static_assert(sizeof(LAST_SECTION_PADDING_RECORD) == 4, "LAST_SECTION_PADDING_RE
 static_assert(sizeof(INTEGRITY_RECORD) == 16, "INTEGRITY_RECORD must not have padding");
 static_assert(sizeof(SIGNATURE_BLOCK_RECORD) == 4 + 4 + 4, "SIGNATURE_BLOCK_RECORD must not have padding");
 static_assert(sizeof(STORED_HASH_RECORD) == 4 + 4 + 4, "STORED_HASH_RECORD must not have padding");
+static_assert(sizeof(HASHED_REGION_RECORD) == 4 + 4, "HASHED_REGION_RECORD must not have padding");
 static_assert(sizeof(REFERENCE_RECORD) == 24, "REFERENCE_RECORD must not have padding");
 static_assert(sizeof(PIN_RECORD) == 4, "PIN_RECORD must not have padding");
 static_assert(sizeof(RECOVERY_PATH_RECORD) == 4, "RECOVERY_PATH_RECORD must not have padding");

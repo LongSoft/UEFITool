@@ -34,6 +34,7 @@
 #include "formats/hp/hp_copy_table.h"
 #include "formats/hp/hp_hash_table_signature.h"
 #include "formats/hp/hp_signature_page.h"
+#include "formats/insyde/insyde_sbb_digest.h"
 #include "formats/insyde/insyde_stored_file.h"
 #include "formats/intel/intel_cpd_hashes.h"
 #include "formats/intel/intel_fsp.h"
@@ -133,6 +134,8 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
         verifyDellVolumeHashTables(context);
         verifyLenovoTcpaBlocks(context);
         verifyLenovoObbDigests(context);
+        if (hasAddresses)
+            verifyInsydeSbbDigests(context);
     }
 
     // The brute-force search goes before the info, so its finds get their offsets and addresses too. Data the

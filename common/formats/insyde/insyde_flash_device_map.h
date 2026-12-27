@@ -15,6 +15,8 @@
 #ifndef INSYDE_FLASH_DEVICE_MAP_H
 #define INSYDE_FLASH_DEVICE_MAP_H
 
+#include <vector>
+
 #include "../../basetypes.h"
 #include "../../messages.h"
 #include "../../treemodel.h"
@@ -76,5 +78,15 @@ typedef struct _INSYDE_FLASH_DEVICE_MAP_ENTRY {
 UINT32 insydeFlashDeviceMapSize(RawAreaSearch & search, const UINT32 offset);
 USTATUS parseInsydeFlashDeviceMap(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
                                   const UModelIndex & parent);
+
+// An area by its addresses, the last one behind it
+struct InsydeFlashArea {
+    UINT64 start;
+    UINT64 end;
+    EFI_GUID type;
+    UByteArray id;
+};
+// Those that all maps in the image list. The boot block and its backup have a map each, so most are there twice
+std::vector<InsydeFlashArea> insydeFlashAreas(ParserContext & context);
 
 #endif // INSYDE_FLASH_DEVICE_MAP_H

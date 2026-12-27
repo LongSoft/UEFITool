@@ -41,6 +41,26 @@ static UByteArray topOfFlash(const SegmentList & ibbSegments, const std::string 
         std::vector<size_t>(1, 0));
 }
 
+TEST_CASE("What the ranges of a region leave out is taken as FFh")
+{
+    const UByteArray image = toBytes("0123456789");
+    const HASHED_REGION_RECORD region = { 2, 6 };
+    CHECK((withErasedGaps(image, region, ByteRanges()) == UByteArray(6, '\xFF')));
+    CHECK((withErasedGaps(image, region, { { 3, 5 }, { 7, 8 } })
+           == toBytes("\xFF"
+                      "34"
+                      "\xFF\xFF"
+                      "7")));
+    CHECK((withErasedGaps(image, region, { { 2, 8 } }) == toBytes("234567")));
+    const HASHED_REGION_RECORD tooLarge = { 2, 9 };
+    CHECK(withErasedGaps(image, tooLarge, ByteRanges()).isEmpty());
+    const ByteRanges outside[] = { { { 1, 3 } }, { { 7, 9 } }, { { 5, 4 } } };
+    for (size_t i = 0; i < sizeof(outside) / sizeof(outside[0]); i++) {
+        CAPTURE(i);
+        CHECK(withErasedGaps(image, region, outside[i]).isEmpty());
+    }
+}
+
 TEST_CASE("A protected range outside of the image is named by its addresses")
 {
     const struct {

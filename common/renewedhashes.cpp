@@ -190,7 +190,8 @@ static std::vector<StoredEntry> rightEntries(const TreeModel* model, const Found
         const UModelIndex & holder = found.stored[records[0]].first;
         const STORED_HASH_RECORD & first = found.stored[records[0]].second;
         RenewableHash hash = {
-            holder, first.offset, first.algorithm, first.form, 0, std::vector<ByteRanges>(), 0, false, 0
+            holder, first.offset,          first.algorithm, first.form, 0, std::vector<ByteRanges>(), 0, false,
+            0,      HASHED_REGION_RECORD()
         };
         std::set<UINT32> groups;
         bool isRight = model->inImage(holder);
@@ -207,6 +208,8 @@ static std::vector<StoredEntry> rightEntries(const TreeModel* model, const Found
         }
         if (isRight && hash.form == StoredHashForms::CbfsHeaders)
             isRight = findCbfsWithHeaders(model, hash.covered[0], hash.cbfsStart);
+        if (isRight && hash.form == StoredHashForms::ErasedGaps)
+            isRight = model->record(holder, hash.region);
         if (!isRight)
             continue;
         findVolumeEndedByAmi(model, hash);
@@ -369,5 +372,7 @@ UByteArray hashOver(const RenewableHash & hash, const UByteArray & image)
     }
     if (hash.form == StoredHashForms::FlashDescriptor)
         return calculateDescriptorHash(data);
+    if (hash.form == StoredHashForms::ErasedGaps)
+        data = withErasedGaps(image, hash.region, covered[0]);
     return hashOf(hash.algorithm, data);
 }

@@ -256,6 +256,8 @@ USTATUS parseInsydeFlashDeviceMap(ParserContext & context, const UByteArray & da
     const UModelIndex index = context.model->addItem(
         localOffset, Types::InsydeFlashDeviceMapStore, 0, UString("Insyde H2O FlashDeviceMap"), UString(),
         info.lines(), data.left(header.DataOffset), data.mid(header.DataOffset), UByteArray(), parent);
+    if (hasKnownEntries(header) && context.model->inImage(index))
+        context.verifyLater(ItemLists::InsydeFlashDeviceMaps, index);
     if (!hasKnownEntries(header)) {
         context.msgWarning(FdmMessages::EntryFormatUnknown,
                            UString("FlashDeviceMap store with unknown entry format or size"), index);
@@ -268,4 +270,30 @@ USTATUS parseInsydeFlashDeviceMap(ParserContext & context, const UByteArray & da
     if (hasProtectedRanges)
         context.securityInfo += "\n";
     return U_SUCCESS;
+}
+
+std::vector<InsydeFlashArea> insydeFlashAreas(ParserContext & context)
+{
+    const TreeModel* model = context.model;
+    std::vector<InsydeFlashArea> areas;
+    const std::vector<UModelIndex> & maps = context.itemsToVerify[ItemLists::InsydeFlashDeviceMaps];
+    for (size_t i = 0; i < maps.size() && i < MAX_VERIFIED_ITEMS; i++) {
+        INSYDE_FLASH_DEVICE_MAP_HEADER header;
+        const UByteArray headerBytes = model->header(maps[i]);
+        if (!ByteReader(headerBytes).read(0, header))
+            continue;
+        for (int row = 0; row < model->rowCount(maps[i]); row++) {
+            INSYDE_FLASH_DEVICE_MAP_ENTRY entry;
+            const UByteArray entryBytes = model->header(model->index(row, 0, maps[i]));
+            if (!ByteReader(entryBytes).read(0, entry))
+                continue;
+            InsydeFlashArea area;
+            area.start = (UINT32)(header.FdBaseAddress + entry.RegionOffset);
+            area.end = area.start + (UINT32)entry.RegionSize;
+            area.type = entry.RegionTypeGuid;
+            area.id = UByteArray(reinterpret_cast<const char*>(entry.RegionId), sizeof(entry.RegionId));
+            areas.push_back(area);
+        }
+    }
+    return areas;
 }

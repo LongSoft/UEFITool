@@ -1,0 +1,60 @@
+# Insyde's SBB digest
+
+The SHA-256 of the firmware in front of the boot block and its backup. The firmware keeps a copy of this part on
+the disk, and compares the copy with the digest before it restores the part after a failed update.
+
+- **Code:** `insyde_sbb_digest.h` has the structure, `insyde_sbb_digest.cpp` the parser and the check,
+  `insyde_sbb_digest_tests.cpp` the tests.
+- **Items:** none of its own. The digest is shown in the info of the raw section that holds it.
+
+## Where it is
+
+In the freeform file B2DA2CA8-7259-4F79-64A4-F712625ED2C9, which has a raw section with the digest and a user
+interface section with the name `SbbDigest`. The file is in the boot block, and so also in the backup of it.
+
+## Example
+
+```
+SHA-256 hash: 00112233445566778899AABBCCDDEEFF00112233445566778899AABBCCDDEEFF
+Hash: valid
+Hashed addresses: FED00000h-FF7FFFFFh
+```
+
+## Layout
+
+`INSYDE_SBB_DIGEST` (20h bytes) is the hash. FFh bytes are shown as "not set".
+
+## What is verified
+
+The boot block is at the end of the flash, and its backup in front of it. Both are as large as the two copies of
+the file are apart. The hash goes over all bytes from the first area of the [flash device
+map](insyde_flash_device_map.md) up to the backup, also over those that no area has. Some areas are taken as FFh
+bytes, whatever is in them:
+
+| Areas | Taken as FFh |
+|-------|--------------|
+| variables, state and backup of the fault tolerant write, factory copy of the variable defaults, password, MSDM table, and four areas without a name | always |
+| changes to the SMBIOS tables (8964FEDC), areas 201D65E5 of 1000h bytes | in most images |
+| firmware of the embedded controller (A73EF3BF) | in some images |
+
+The parser tries the three choices that are known, and covers what the right one hashes. If none has the hash, it
+is "not verified", never "invalid", as a vendor can choose other areas.
+
+## Messages
+
+None.
+
+## Not known
+
+Which areas are left out in the images whose digest fits none of the choices. No other choice among the areas of
+their maps fits either.
+
+## For the image builder
+
+A digest that was valid is calculated anew after a change in what it covers, in both copies of the file, unless
+something signed covers them. The file in the boot block is under Boot Guard in most images, so it stays there, and
+the question about the hash tells of it. The device starts with a wrong digest too, but it can't restore this part
+from the disk any more.
+
+A change in an area that is taken as FFh doesn't change the digest. The record of the hash has the form
+`ErasedGaps`, and the region is a record of its own.

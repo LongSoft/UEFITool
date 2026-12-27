@@ -117,6 +117,8 @@ enum {
     AmiHashedRomLayouts,
     LenovoTcpaBlocks,
     LenovoObbDigests,
+    InsydeSbbDigests,
+    InsydeFlashDeviceMaps,
     HpRangeTables,
     InsydeStoredHashes,
     IntelFspManifests,

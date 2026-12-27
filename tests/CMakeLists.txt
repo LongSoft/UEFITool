@@ -290,6 +290,7 @@ ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/image_helpers.cpp
                ${COMMON}/formats/insyde/insyde_fdc_tests.cpp
                ${COMMON}/formats/insyde/insyde_flash_device_map_tests.cpp
                ${COMMON}/formats/insyde/insyde_keyboard_firmware_tests.cpp
+               ${COMMON}/formats/insyde/insyde_sbb_digest_tests.cpp
                ${COMMON}/formats/insyde/insyde_software_list_tests.cpp
                ${COMMON}/formats/insyde/insyde_key_file_tests.cpp
                ${COMMON}/formats/insyde/insyde_stored_file_tests.cpp
