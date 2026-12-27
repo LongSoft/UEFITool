@@ -92,7 +92,7 @@ For the module the FIT lists, an unknown version or subtype is only a warning.
 | ACM-002 | warning | Intel ACM with unknown subtype ... found | the kind of the module isn't known |
 | ACM-003 | error | Unable to parse the lists of the ACM information table | a list runs past the end of the module |
 | ACM-004 | error | Intel ACM header of version ... is too small for its XMSS key and signature | the header is damaged |
-| ACM-005 | error | Unable to parse ACM | the FIT leads to something else, or the sizes contradict each other |
+| ACM-005 | error | Unable to parse ACM | what the FIT leads to is neither an ACM nor a volume nor a FIT, or the sizes contradict each other |
 | ACM-006 | error | RSA signature of the Intel ACM is invalid | the module isn't as Intel signed it |
 | ACM-007 | error | XMSS signature of the Intel ACM is invalid | the module isn't as Intel signed it |
 

@@ -27,6 +27,7 @@
 #include "../../utility.h"
 #include "../formats.h"
 #include "../misc/fasr_manifest.h"
+#include "../uefi/uefi_volume.h"
 #include "intel_acm.h"
 #include "intel_boot_guard.h"
 #include "intel_boot_policy.h"
@@ -407,6 +408,32 @@ static UByteArray bytesHolding(const TreeModel* model, const UModelIndex & item,
     return model->full(holder).mid((UINT32)start);
 }
 
+// Images without an ACM can still have the entry, which leads to the start of a volume or to the FIT itself then
+static bool leadsToOtherThanAcm(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
+                                FitComponent & component)
+{
+    const ByteReader reader(data);
+    UINT32 volumeSignature = 0;
+    UINT64 fitSignature = 0;
+    (void)reader.read((UINT64)localOffset + EFI_FV_SIGNATURE_OFFSET, volumeSignature);
+    (void)reader.read(localOffset, fitSignature);
+    const char* found = NULL;
+    if (volumeSignature == EFI_FV_SIGNATURE)
+        found = "a volume";
+    else if (fitSignature == INTEL_FIT_SIGNATURE)
+        found = "a FIT";
+    if (found == NULL)
+        return false;
+    component.info = ItemInfo();
+    component.info.hex("Local offset", localOffset, 8);
+    component.info.text("Area", usprintf("%s, no ACM", found));
+    context.msgWarning(FitMessages::AcmMissing,
+                       usprintf("ACM entry of the FIT leads to %s at base %Xh, and there is no ACM", found,
+                                context.model->base(component.item) + localOffset),
+                       component.item);
+    return true;
+}
+
 static void followAcm(ParserContext & context, const UINT32 localOffset, FitComponent & component,
                       FitBootGuard & bootGuard)
 {
@@ -417,7 +444,8 @@ static void followAcm(ParserContext & context, const UINT32 localOffset, FitComp
     const UByteArray data = bytesHolding(context.model, component.item, localOffset, moduleSize);
     if (showIntelAcm(context, data, localOffset, component.item, component.info, component.size) == U_SUCCESS)
         bootGuard.acm = component.item;
-    else if (!isEmptyArea(context, "ACM", data, localOffset, component))
+    else if (!isEmptyArea(context, "ACM", data, localOffset, component)
+             && !leadsToOtherThanAcm(context, data, localOffset, component))
         context.msgError(AcmMessages::Unreadable, UString("Unable to parse ACM"), component.item);
     context.addRecoveryPath(component.item, RecoveryPathReasons::Acm);
 }

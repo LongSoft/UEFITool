@@ -142,6 +142,7 @@ they differ. Never add a rule that takes the first or the last one.
 | FIT-012 | info | FIT table candidate found, too small to contain real FIT | |
 | FIT-013 | info | FIT table candidate found, but not referenced from the last VTF | a FIT that a second boot block leads to says so in its info instead |
 | FIT-014 | info | FIT found at address ... | the one the processor reads, and the quickest way to it |
+| FIT-015 | warning | ACM entry of the FIT leads to ... at base ..., and there is no ACM | the entry leads to a volume or to a FIT |
 
 The messages about what the entries lead to are in the documents of those formats.
 

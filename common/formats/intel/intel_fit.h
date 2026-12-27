@@ -43,6 +43,7 @@ enum FitMessage {
     CandidateTooSmall = MessageFormats::Fit + 12,
     CandidateNotReferenced = MessageFormats::Fit + 13,
     Found = MessageFormats::Fit + 14,
+    AcmMissing = MessageFormats::Fit + 15,
 };
 }
 

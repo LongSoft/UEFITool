@@ -25,6 +25,7 @@
 #include "../../utility.h"
 #include "../uefi/uefi_file.h"
 #include "../uefi/uefi_section.h"
+#include "../uefi/uefi_volume.h"
 #include "intel_acm.h"
 #include "intel_boot_guard.h"
 #include "intel_fit.h"
@@ -313,6 +314,38 @@ TEST_CASE("An ACM or Platform Boot Policy entry of a FIT pointing at an empty ar
         if (cases[i].empty != NULL)
             CHECK(hasMessage(parser, cases[i].empty));
         CHECK((fitEntryInfo(model, 1).find("\nArea: empty (") != std::string::npos) == (cases[i].empty != NULL));
+    }
+}
+
+TEST_CASE("An ACM entry of a FIT that leads to a volume or to a FIT says that there is no ACM")
+{
+    const std::string filler(0x300, 'z');
+    std::string volume = filler;
+    put(volume, EFI_FV_SIGNATURE_OFFSET, EFI_FV_SIGNATURE, 4);
+    std::string table = filler;
+    put(table, 0, INTEL_FIT_SIGNATURE, 8);
+    std::string damaged = filler;
+    put(damaged, EFI_FV_SIGNATURE_OFFSET + 1, EFI_FV_SIGNATURE, 4);
+    const struct {
+        std::string area;
+        const char* text; // Or NULL for a module that can't be read
+    } cases[] = {
+        { volume, "ACM entry of the FIT leads to a volume at base 88h, and there is no ACM" },
+        { table, "ACM entry of the FIT leads to a FIT at base 88h, and there is no ACM" },
+        { damaged, NULL },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(manifestImage(std::vector<std::string>(1, cases[i].area), std::vector<size_t>(1, 0),
+                                           INTEL_FIT_TYPE_STARTUP_AC_MODULE))
+                == U_SUCCESS);
+        const bool other = cases[i].text != NULL;
+        CHECK(hasMessage(parser, "Unable to parse ACM") == !other);
+        CHECK((fitEntryInfo(model, 1).find(", no ACM") != std::string::npos) == other);
+        if (other)
+            CHECK(hasMessage(parser, cases[i].text));
     }
 }
 
