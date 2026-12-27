@@ -103,13 +103,13 @@ IFWI 1.7:
 | IFWI-002 | error | IFWI partition has intersection with IFWI layout header, skipped | IFWI 1.6 |
 | IFWI-003 | error | IFWI partition is located outside of the opened image, skipped | IFWI 1.6 |
 | IFWI-004 | error | IFWI partition can't fit into the region, truncated | IFWI 1.6 |
-| IFWI-005 | warning | IFWI partition is located inside another IFWI partition, skipped | IFWI 1.6 |
+| IFWI-005 | info | IFWI partition is located inside another IFWI partition, skipped | IFWI 1.6 |
 | IFWI-006 | error | IFWI partition intersects with previous one, skipped | IFWI 1.6 |
 | IFWI-007 | error | ME region too small to fit IFWI 1.7 layout header | when parsing it |
 | IFWI-008 | error | IFWI partition has intersection with IFWI layout header, skipped | IFWI 1.7 |
 | IFWI-009 | error | IFWI partition is located outside of the opened image, skipped | IFWI 1.7 |
 | IFWI-010 | error | IFWI partition can't fit into the region, truncated | IFWI 1.7 |
-| IFWI-011 | warning | IFWI partition is located inside another IFWI partition, skipped | IFWI 1.7 |
+| IFWI-011 | info | IFWI partition is located inside another IFWI partition, skipped | IFWI 1.7 |
 | IFWI-012 | error | IFWI partition intersects with previous one, skipped | IFWI 1.7 |
 
 Looking for the layout of an ME region adds ME-003 to ME-006, which are listed with the ME region in

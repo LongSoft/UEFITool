@@ -157,6 +157,21 @@ TEST_CASE("The data partition of an OSSE region has a partition table only where
     }
 }
 
+TEST_CASE("A boot partition that lies in the data partition is no fault")
+{
+    const std::string table = meRegionFile(std::string(0x10, '\xFF'), 0x20).substr(0x10);
+    std::string image = ifwi17ImageWith(Subtypes::MeRegion, table);
+    // The data partition once more, without its first page
+    const size_t secondBoot = 0x1000 + offsetof(IFWI_17_LAYOUT_HEADER, BootPartition) + sizeof(IFWI_HEADER_ENTRY);
+    put(image, secondBoot, 0x2000, 4);
+    put(image, secondBoot + 4, table.size() - 0x1000, 4);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(toBytes(image)) == U_SUCCESS);
+    CHECK(messageLevel(parser, "IFWI partition is located inside another IFWI partition, skipped")
+          == MessageLevels::Info);
+}
+
 TEST_CASE("A partition table that is cut short in the ME region is an error")
 {
     // The layout of the region is known by the signature, which the shorter partition doesn't hold as a whole

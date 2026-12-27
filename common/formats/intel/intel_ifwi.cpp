@@ -186,9 +186,9 @@ ifwiPartitionMap(ParserContext & context, std::vector<IfwiPartitionInfo> partiti
             consistent.empty() ? headerSize : consistent.back().ptEntry.Offset + consistent.back().ptEntry.Size;
         if (partition.ptEntry.Offset < previousEnd) {
             if (partition.ptEntry.Offset + partition.ptEntry.Size <= previousEnd)
-                context.msgWarning(messages.insideAnother,
-                                   UString("IFWI partition is located inside another IFWI partition, skipped"),
-                                   header);
+                context.msgInfo(messages.insideAnother,
+                                UString("IFWI partition is located inside another IFWI partition, skipped"),
+                                header);
             else
                 context.msgError(messages.overlap, UString("IFWI partition intersects with previous one, skipped"),
                                  header);
