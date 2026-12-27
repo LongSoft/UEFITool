@@ -141,6 +141,31 @@ typedef struct INTEL_BOOT_POLICY_V2_IBB_SEGMENTS_ {
     UINT8 SegmentCount;
 } INTEL_BOOT_POLICY_V2_IBB_SEGMENTS;
 
+// A TXT element of version 2. The hashes follow, then the count of the segments and these as in an IBBS element
+typedef struct INTEL_BOOT_POLICY_V2_TXTS_ {
+    INTEL_BOOT_POLICY_V2_ELEMENT_HEADER Header;
+    UINT8 Reserved0;
+    UINT8 SetNumber;
+    UINT8 MinSinitSvn;
+    UINT8 Reserved1;
+    LE_UINT32 Flags;
+    LE_UINT16 PowerDownInterval; // In units of 5 seconds
+    UINT8 PttCmosOffsets[2];
+    LE_UINT16 AcpiBaseOffset;
+    LE_UINT16 Reserved2;
+    LE_UINT32 PowerManagementBase;
+    LE_UINT16 HashesSize; // With this field and the next one
+    LE_UINT16 HashCount;
+} INTEL_BOOT_POLICY_V2_TXTS;
+#define INTEL_BOOT_POLICY_TXTS_INTERVAL_UNIT   5
+#define INTEL_BOOT_POLICY_TXTS_PROFILE_MASK    0x0000001F
+#define INTEL_BOOT_POLICY_TXTS_CLEARING_SHIFT  5 // Who clears the memory, 2 bits
+#define INTEL_BOOT_POLICY_TXTS_BACKUP_SHIFT    7 // What happens when the start fails, 2 bits
+#define INTEL_BOOT_POLICY_TXTS_FIELD_MASK      0x00000003
+#define INTEL_BOOT_POLICY_TXTS_PCRS_UNEXTENDED 0x00000200
+#define INTEL_BOOT_POLICY_TXTS_AUX_DELETED     0x80000000
+#define INTEL_BOOT_POLICY_TXTS_KNOWN_FLAGS     0x800003FF
+
 typedef struct INTEL_BOOT_POLICY_IBB_SEGMENT_ {
     LE_UINT16 Reserved;
     LE_UINT16 Flags;

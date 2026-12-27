@@ -116,8 +116,8 @@ Those about its signature and its key are in [intel_boot_guard.md](intel_boot_gu
 
 ## Not done yet
 
-The elements for TXT and PFR are shown without their fields, and the configuration data only with the names of its parts
-and its hashed range.
+The element for PFR is shown without its fields, and the configuration data only with the names of its parts and its hashed
+range.
 
 ## Not known
 

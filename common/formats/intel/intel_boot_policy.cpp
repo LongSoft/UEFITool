@@ -402,6 +402,81 @@ static void addPcdLines(ItemInfo & info, const PcdElement & pcd)
         info.text("Hashed range", usprintf("%08Xh, %Xh bytes", pcd.range.Address, pcd.range.Size));
 }
 
+// The name of a value in the flags of a TXT element, or its number
+static UString txtValueName(const std::vector<const char*> & names, const char* const field, const UINT32 value)
+{
+    if (value < names.size())
+        return UString(names[value]);
+    return usprintf("%s %Xh", field, value);
+}
+
+static std::vector<UString> txtFlagNames(const UINT32 flags)
+{
+    const UINT32 profile = flags & INTEL_BOOT_POLICY_TXTS_PROFILE_MASK;
+    const UINT32 clearing = (flags >> INTEL_BOOT_POLICY_TXTS_CLEARING_SHIFT) & INTEL_BOOT_POLICY_TXTS_FIELD_MASK;
+    const UINT32 backup = (flags >> INTEL_BOOT_POLICY_TXTS_BACKUP_SHIFT) & INTEL_BOOT_POLICY_TXTS_FIELD_MASK;
+    std::vector<UString> names;
+    names.push_back(txtValueName({ "profile A", "profile B", "profile C" }, "profile", profile));
+    if (clearing != 0)
+        names.push_back(
+            txtValueName({ "", "BIOS clears memory", "startup ACM clears memory" }, "memory clearing", clearing));
+    if (backup != 0)
+        names.push_back(
+            txtValueName({ "", "memory power-down as backup action", "Boot Guard shutdown as backup action" },
+                         "backup action", backup));
+    if (flags & INTEL_BOOT_POLICY_TXTS_PCRS_UNEXTENDED)
+        names.push_back(UString("static PCRs not extended by startup ACM"));
+    if (flags & INTEL_BOOT_POLICY_TXTS_AUX_DELETED)
+        names.push_back(UString("reset deletes AUX index"));
+    const UINT32 unknown = flags & ~(UINT32)INTEL_BOOT_POLICY_TXTS_KNOWN_FLAGS;
+    if (unknown != 0)
+        names.push_back(usprintf("unknown %Xh", unknown));
+    return names;
+}
+
+// Adds nothing when the hashes and segments don't take exactly the rest of the element
+static void addTxtLines(ItemInfo & info, const ByteReader & reader)
+{
+    UINT64 offset = 0;
+    INTEL_BOOT_POLICY_V2_TXTS txt;
+    if (!readNext(reader, offset, txt))
+        return;
+    const UINT64 hashesStart = offset;
+    std::vector<PolicyHash> hashes;
+    for (UINT32 i = 0; i < txt.HashCount; i++) {
+        PolicyHash hash;
+        if (!readNextHash(reader, offset, 0, hash))
+            return;
+        hashes.push_back(hash);
+    }
+    const UINT64 hashesSize = offset - hashesStart + sizeof(txt.HashesSize) + sizeof(txt.HashCount);
+    INTEL_BOOT_POLICY_V2_IBB_SEGMENTS counted;
+    std::vector<INTEL_BOOT_POLICY_IBB_SEGMENT> segments;
+    if (txt.HashesSize != hashesSize
+        || !readNext(reader, offset, counted)
+        || !reader.readArray(offset, counted.SegmentCount, segments)
+        || offset + segments.size() * sizeof(INTEL_BOOT_POLICY_IBB_SEGMENT) != reader.size())
+        return;
+
+    info.hex("Set number", txt.SetNumber, 2);
+    info.hex("Minimum SINIT SVN", txt.MinSinitSvn, 2);
+    info.names("Flags", txt.Flags, txtFlagNames(txt.Flags), 8);
+    info.text("Power-down interval",
+              usprintf("%u s", (UINT32)txt.PowerDownInterval * INTEL_BOOT_POLICY_TXTS_INTERVAL_UNIT));
+    info.text("PTT CMOS offsets", usprintf("%02Xh, %02Xh", txt.PttCmosOffsets[0], txt.PttCmosOffsets[1]));
+    info.hex("ACPI base offset", txt.AcpiBaseOffset);
+    info.hex("Power management base", txt.PowerManagementBase, 8);
+    info.number("Hash count", hashes.size());
+    for (size_t i = 0; i < hashes.size(); i++) {
+        const std::string label = std::string(hashTypeToUString(hashes[i].algorithm).toLocal8Bit()) + " hash";
+        info.text(label.c_str(), hexBytes(byteString(hashes[i].hash)));
+    }
+    info.number("Segment count", segments.size());
+    for (const INTEL_BOOT_POLICY_IBB_SEGMENT & segment : segments)
+        info.text("Segment flags",
+                  usprintf("%04Xh, address: %08Xh, size: %Xh", segment.Flags, segment.Address, segment.Size));
+}
+
 // The main fields of an element
 static UString elementInfo(const UByteArray & data, const IntelBootPolicyElement & element,
                            const IntelBootPolicy & policy)
@@ -436,6 +511,9 @@ static UString elementInfo(const UByteArray & data, const IntelBootPolicyElement
     }
     else if (element.signature == INTEL_BOOT_POLICY_PCDS_SIGNATURE) {
         addPcdLines(info, readPcdElement(data));
+    }
+    else if (element.signature == INTEL_BOOT_POLICY_TXTS_SIGNATURE && !isVersion1(policy)) {
+        addTxtLines(info, reader);
     }
     return info.lines();
 }

@@ -117,6 +117,99 @@ TEST_CASE("The elements of a boot policy are items in it")
     }
 }
 
+// A TXT element with its fields, and what follows them
+static std::string txtElement(const UINT32 flags, const std::string & hashes, const UINT16 hashCount,
+                              const std::string & segments, const UINT8 segmentCount)
+{
+    std::string element(sizeof(INTEL_BOOT_POLICY_V2_TXTS), '\0');
+    element.replace(0, sizeof(UINT64), "__TXTS__");
+    put(element, offsetof(INTEL_BOOT_POLICY_V2_ELEMENT_HEADER, Version), 0x21, 1);
+    put(element, offsetof(INTEL_BOOT_POLICY_V2_TXTS, MinSinitSvn), 3, 1);
+    put(element, offsetof(INTEL_BOOT_POLICY_V2_TXTS, Flags), flags, 4);
+    put(element, offsetof(INTEL_BOOT_POLICY_V2_TXTS, PowerDownInterval), 0x3C, 2);
+    put(element, offsetof(INTEL_BOOT_POLICY_V2_TXTS, PttCmosOffsets), 0x7F7E, 2);
+    put(element, offsetof(INTEL_BOOT_POLICY_V2_TXTS, AcpiBaseOffset), 0x500, 2);
+    put(element, offsetof(INTEL_BOOT_POLICY_V2_TXTS, PowerManagementBase), 0xFE000000, 4);
+    put(element, offsetof(INTEL_BOOT_POLICY_V2_TXTS, HashesSize), 4 + hashes.size(), 2);
+    put(element, offsetof(INTEL_BOOT_POLICY_V2_TXTS, HashCount), hashCount, 2);
+    element += hashes + std::string(3, '\0') + std::string(1, (char)segmentCount) + segments;
+    put(element, offsetof(INTEL_BOOT_POLICY_V2_ELEMENT_HEADER, TotalSize), element.size(), 2);
+    return element;
+}
+
+static std::string txtElementInfo(const std::string & element)
+{
+    const SegmentList segments(1, std::make_pair(0xFFFF0000U, 0x10U));
+    const UByteArray image = componentImage(
+        bootPolicyV2(TCG_HASH_ALGORITHM_ID_SHA256, std::string(32, '\x5A'), HashList(), segments, element));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+    const UModelIndex policy = firstItem(model, Types::BootGuardBootPolicy);
+    REQUIRE(policy.isValid());
+    REQUIRE(model.rowCount(policy) == 3);
+    CHECK(str(model.name(model.index(1, 0, policy))) == "TXT element");
+    return str(model.info(model.index(1, 0, policy)));
+}
+
+TEST_CASE("The info of a TXT element shows its fields")
+{
+    const std::string start = "Version: 21h\nSet number: 00h\nMinimum SINIT SVN: 03h\n";
+    const std::string middle = "Power-down interval: 300 s\nPTT CMOS offsets: 7Eh, 7Fh\nACPI base offset: 500h\n"
+                               "Power management base: FE000000h\n";
+    const std::string plain = txtElementInfo(txtElement(0, "", 0, "", 0));
+    CHECK(plain.find(start + "Flags: 00000000h (profile A)\n" + middle + "Hash count: 0\nSegment count: 0")
+          != std::string::npos);
+
+    std::string hash(4, '\0');
+    put(hash, 0, TCG_HASH_ALGORITHM_ID_SHA256, 2);
+    put(hash, 2, SHA256_HASH_SIZE, 2);
+    hash += std::string(SHA256_HASH_SIZE, '\xAB');
+    std::string segment(sizeof(INTEL_BOOT_POLICY_IBB_SEGMENT), '\0');
+    put(segment, offsetof(INTEL_BOOT_POLICY_IBB_SEGMENT, Flags), 1, 2);
+    put(segment, offsetof(INTEL_BOOT_POLICY_IBB_SEGMENT, Address), 0xFFF00000, 4);
+    put(segment, offsetof(INTEL_BOOT_POLICY_IBB_SEGMENT, Size), 0x2000, 4);
+    const std::string full = txtElementInfo(txtElement(0x80000321, hash, 1, segment, 1));
+    CHECK(
+        full.find(start
+                  + "Flags: 80000321h\n  profile B\n  BIOS clears memory\n  Boot Guard shutdown as backup action\n"
+                    "  static PCRs not extended by startup ACM\n  reset deletes AUX index\n"
+                  + middle
+                  + "Hash count: 1\nSHA256 hash: ABABAB")
+        != std::string::npos);
+    CHECK(full.find("\nSegment count: 1\nSegment flags: 0001h, address: FFF00000h, size: 2000h")
+          != std::string::npos);
+}
+
+TEST_CASE("The values of a TXT element without a name are shown as numbers")
+{
+    CHECK(txtElementInfo(txtElement(0x0000047F, "", 0, "", 0))
+              .find("\nFlags: 0000047Fh\n  profile 1Fh\n  memory clearing 3h\n  unknown 400h\n")
+          != std::string::npos);
+    CHECK(txtElementInfo(txtElement(0x000000C2, "", 0, "", 0))
+              .find("\nFlags: 000000C2h\n  profile C\n  startup ACM clears memory\n"
+                    "  memory power-down as backup action\n")
+          != std::string::npos);
+    CHECK(txtElementInfo(txtElement(0x00000180, "", 0, "", 0))
+              .find("\nFlags: 00000180h (profile A, backup action 3h)\n")
+          != std::string::npos);
+}
+
+TEST_CASE("Of a TXT element whose lists don't fit in it only the version is shown")
+{
+    const std::string right = txtElement(0, "", 0, "", 0);
+    std::string longer = right + "1234";
+    put(longer, offsetof(INTEL_BOOT_POLICY_V2_ELEMENT_HEADER, TotalSize), longer.size(), 2);
+    std::string wrongSize = right;
+    put(wrongSize, offsetof(INTEL_BOOT_POLICY_V2_TXTS, HashesSize), 5, 2);
+    const std::string elements[] = { txtElement(0, "", 1, "", 0), txtElement(0, "", 0, "", 1), longer, wrongSize };
+    for (size_t i = 0; i < sizeof(elements) / sizeof(elements[0]); i++) {
+        CAPTURE(i);
+        CHECK(txtElementInfo(elements[i]).find("Set number") == std::string::npos);
+    }
+}
+
 // A PMDA element of version 1 with one range, whose hash is 32 bytes long, with a header or without
 static std::string pmdaElementV1(const UINT32 version, const UINT16 hashSize)
 {
