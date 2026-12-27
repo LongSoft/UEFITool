@@ -778,12 +778,13 @@ def bpm_v1_with_pmda(data_addr, data, kinds=ALL_HASHES):
             + struct.pack('<HH', 0x0B, 0) + bytes(32) + struct.pack('<I', 0xFFFFFFF0)
             + struct.pack('<HH', 0x0B, 32) + sha256 + b'\0')
     v1 = [(sha256, ), (b'\x5a' * 32, )] if kinds == ALL_HASHES else [(sha256, )]
-    pmda1 = b'__PMDA__\x01' + struct.pack('<HII', 0, 1, len(v1)) + b''.join(
-        struct.pack('<II', data_addr, len(data)) + h for h, in v1)
-    known, unknown = [(0x0004, 20, sha1 + bytes(12)), (0x000B, 32, sha256)], [(0x1234, 32, sha256)]
+    ranges1 = b''.join(struct.pack('<II', data_addr, len(data)) + h for h, in v1)
+    # The size of the element counts what stands behind it: its version, the number of ranges and the ranges
+    pmda1 = b'__PMDA__\x01' + struct.pack('<HII', 8 + len(ranges1), 1, len(v1)) + ranges1
+    known, unknown = [(0x0004, 20, sha1), (0x000B, 32, sha256)], [(0x1234, 32, sha256)]
     v2 = {ALL_HASHES: known + unknown, VALID_HASHES: known, UNKNOWN_HASHES: unknown}[kinds]
-    pmda2 = b'__PMDA__\x01' + struct.pack('<HII', 0, 2, len(v2)) + b''.join(
-        struct.pack('<IIHH', data_addr, len(data), alg, n) + h for alg, n, h in v2)
+    ranges2 = b''.join(struct.pack('<IIHH', data_addr, len(data), alg, n) + h for alg, n, h in v2)
+    pmda2 = b'__PMDA__\x01' + struct.pack('<HII', 8 + len(ranges2), 2, len(v2)) + ranges2
     pmsg = (b'__PMSG__\x01' + struct.pack('<BHBHI', 0x10, 1, 0x10, 2048, 0x10001) + b'\x11' * 256
             + struct.pack('<HBHH', 0x14, 0x10, 2048, 0x0B) + b'\x22' * 256)
     return acbp + ibbs + (b'' if kinds == UNKNOWN_HASHES else pmda1) + pmda2 + pmsg
