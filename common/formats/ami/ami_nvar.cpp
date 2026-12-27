@@ -506,7 +506,7 @@ static UINT8 stateOfStore(const TreeModel* model, const UModelIndex & file)
 {
     const UByteArray headerBytes = model->header(file);
     EFI_FFS_FILE_HEADER header;
-    FILE_RECORD fileRecord;
+    FILE_RECORD fileRecord = { };
     if (!ByteReader(headerBytes).read(0, header) || !model->record(file, fileRecord))
         return 0;
     return (UINT8)(header.State ^ fileRecord.emptyByte);

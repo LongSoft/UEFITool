@@ -424,7 +424,7 @@ USTATUS pspParseISHDirectory(ParserContext & context, const UByteArray & amdImag
         + sizeof(AMD_ISH_DIRECTORY_TABLE::Checksum); // Start after checksum field
     const UINT32 checksum = fletcher32(amdImage.mid(offset + checksumOffset, sizeof(tbl) - checksumOffset));
     const bool isRight = checksum == tbl.Checksum;
-    AMD_ISH_SHORT_DIRECTORY_TABLE shortTable;
+    AMD_ISH_SHORT_DIRECTORY_TABLE shortTable = { };
     const bool isShort = !isRight && isShortSlotHeader(context, amdImage, offset, shortTable);
     const UINT32 length = isShort ? sizeof(shortTable) : sizeof(tbl);
     const UINT32 address = isShort ? shortTable.L2Address : tbl.L2Address;
