@@ -25,7 +25,6 @@
 #include <iterator>
 #include "../formats.h"
 #include "../hp/hp_boot_block.h"
-#include "../hp/hp_version_block.h"
 #include "../intel/intel_microcode.h"
 #include "../phoenix/phoenix_hash_file.h"
 #include "uefi_volume_entry.h"
@@ -518,14 +517,11 @@ USTATUS parseVolumeNonUefiData(ParserContext & context, const UByteArray & data,
     if (!index.isValid())
         return U_INVALID_PARAMETER;
 
-    // Data of a known format at the end of a volume need no padding around them. HP's signature can stand in front
-    // of such data
+    // Data of a known format at the end of a volume need no padding around them
     RawAreaSearch search(context, data, index);
     search.placeOnly = true;
     RawAreaItem item;
-    if (findNextRawAreaItem(context, search, 0, item) == U_SUCCESS
-        && item.format
-        && (item.offset == 0 || item.offset == HP_VERSION_SIGNATURE_SIZE))
+    if (findNextRawAreaItem(context, search, 0, item) == U_SUCCESS && item.format && item.offset == 0)
         return parseRawArea(context, index, localOffset - model->headerSize(index), (UINT32)data.size());
 
     // Other data is kept in a padding item, which is searched like other raw areas

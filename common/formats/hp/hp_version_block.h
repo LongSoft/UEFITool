@@ -25,8 +25,7 @@ struct RawAreaSearch;
 // Make sure we use right packing rules
 #pragma pack(push, 1)
 
-#define HP_VERSION_SIGNATURE      0x47495324UL // $SIG
-#define HP_VERSION_SIGNATURE_SIZE 0x100        // Of the RSA signature that some volumes have in front of the block
+#define HP_VERSION_SIGNATURE 0x47495324UL // $SIG
 
 typedef struct HP_VERSION_BLOCK_ {
     LE_UINT32 Signature;
@@ -36,7 +35,7 @@ typedef struct HP_VERSION_BLOCK_ {
     LE_UINT32 Checksum; // Makes the 32-bit words of the volume up to here sum to zero
 } HP_VERSION_BLOCK;
 
-#define HP_VERSION_CHECKSUM_NOT_SET 0xFFFFFFFFUL // Until the firmware sets it
+#define HP_VERSION_CHECKSUM_NOT_SET 0xFFFFFFFFUL // A signed volume has none
 
 // Restore previous packing rules
 #pragma pack(pop)

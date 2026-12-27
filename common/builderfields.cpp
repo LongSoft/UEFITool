@@ -493,7 +493,7 @@ static bool volumeChecksum(const UByteArray & item, const FieldFacts & facts, De
                        sizeof(UINT16), volumeHeaderChecksum(item, header));
 }
 
-// The 32-bit words of a volume that ends with a version block of HP add up to 0. An update leaves that to firmware
+// The 32-bit words of a volume that ends with a version block of HP add up to 0, unless the volume is signed
 static bool volumeHpVersionSum(const UByteArray & item, const FieldFacts & facts, DerivedField & field)
 {
     U_UNUSED_PARAMETER(facts);

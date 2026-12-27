@@ -301,6 +301,7 @@ enum ItemTypes {
     Var2Entry,
     // Pictures one behind the other in a section, which setup shows
     PictureList,
+    HpVolumeSignature,
 };
 }
 

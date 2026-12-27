@@ -40,7 +40,7 @@ UINT32 hpVersionBlockSize(RawAreaSearch & search, const UINT32 offset)
 }
 
 // The checksum covers the volume from its start to the end of the block, which is the end of the volume in
-// every image. It is set when the firmware runs, so the files of an update have none
+// every image. A signed volume has none
 static bool addChecksum(ParserContext & context, ItemInfo & info, const HP_VERSION_BLOCK & block,
                         const UINT32 localOffset, const UModelIndex & parent)
 {

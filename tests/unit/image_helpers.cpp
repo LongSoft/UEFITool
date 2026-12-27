@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "../../common/bytereader.h"
+#include "../../common/crypto/modular.h"
 #include "../../common/crypto/sha2.h"
 #include "../../common/der.h"
 #include "../../common/ffsparser.h"
@@ -2629,6 +2630,65 @@ std::string obbPartition()
 }
 
 // The version of the $IMD records here, 5.9.69.0
+// The product of the primes 2^k - 1 with k = 1279, 607, 107, 31, 19 and 5
+static const char WEAK_KEY_MODULUS[] =
+    "F7FFE0FE10003DFFFFFFFFFFFFE10003E03DFFF83FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF"
+    "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFE10003E03DFFF840000000000003DFFF83F84000F"
+    "7FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF"
+    "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFE10003E03DFFF840000000000003DFFF83F84000F800000000000000000000000"
+    "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000003DFFF83F8"
+    "4000F7FFFFFFFFFFFF84000F80F7FFE1";
+
+static const char WEAK_KEY_EXPONENT[] =
+    "0000000001970AAFB6160B9B64D0F74A1FBC40425F7DDB6DD34D1861A28A0C30DF7DDB6DD34D1861A28A0C30DF7DDB6D"
+    "D34D1861A28A0C30DF7DDB6DD34D1861A28A0C30DF7DDB6DD34D1861A28A0C30D921B0AEFAF4E9F40F462F08608CDA64"
+    "5555AAAA5555AAAA5555AAAA5555AAAA5555AAAA5555AAAA5555AAAA5555AAAA5555AAAA5555AAAA5555AAAA5555AAAA"
+    "5555AAAA5555AAAA5555AAAA5555AAAA5555AAAA4EF97FEB7CFD7C3CC211CD81D664A9A0D75E3CF308214923CB2D79E6"
+    "D75E3CF308214923CB2D79E6D75E3CF308214923CB2D79E6D75E3CF308214923CB2D79E6D75E3CF308214923CB2D79E6"
+    "F0CEE7EE698202DA183CEE88D3224119";
+
+std::string weakTestKey()
+{
+    return bytesOfHex(WEAK_KEY_MODULUS);
+}
+
+std::string weakKeySignature(const UINT16 algorithm, const std::string & hash)
+{
+    const char* const names[] = { "3021300906052B0E03021A05000414",           // SHA-1
+                                  "3031300D060960864801650304020105000420" }; // SHA-256
+    const size_t kind = algorithm == TCG_HASH_ALGORITHM_ID_SHA1 ? 0 : 1;
+    const std::string end = std::string(1, '\0') + bytesOfHex(names[kind]) + hash;
+    const std::string key = weakTestKey();
+    const std::string exponent = bytesOfHex(WEAK_KEY_EXPONENT);
+    const UINT32 size = (UINT32)key.size();
+    const std::string message = std::string("\x00\x01", 2) + std::string(size - 2 - end.size(), '\xFF') + end;
+
+    modular_modulus modulus;
+    modular_number number;
+    modular_number power;
+    modular_set_modulus(&modulus, reinterpret_cast<const UINT8*>(key.data()), size);
+    modular_from_bytes(&number, reinterpret_cast<const UINT8*>(message.data()), size);
+    modular_from_bytes(&power, reinterpret_cast<const UINT8*>(exponent.data()), size);
+    modular_enter(&number, &number, &modulus);
+    modular_number result;
+    modular_power(&result, &number, &power, size / 4, &modulus);
+    modular_leave(&result, &result, &modulus);
+    std::vector<UINT8> bytes(size);
+    modular_to_bytes(bytes.data(), size, &result);
+    return std::string(bytes.begin(), bytes.end());
+}
+
+std::string hpBootVolume(const UINT32 keyDistance)
+{
+    const size_t size = 0x2000;
+    std::string body(size - sizeof(EFI_FIRMWARE_VOLUME_HEADER) - 0x10 - sizeof(EFI_FFS_FILE_HEADER), '\x55');
+    const std::string key = weakTestKey();
+    if (keyDistance != 0)
+        body.replace(body.size() - keyDistance, key.size(), std::string(key.rbegin(), key.rend()));
+    const UINT8 name = 0x32;
+    return ffsVolume({ ffsFile(name, EFI_FV_FILETYPE_RAW, body) }, size);
+}
+
 static const UINT16 IMD_RECORD_MAJOR = 5;
 static const UINT16 IMD_RECORD_MINOR = 9;
 static const UINT16 IMD_RECORD_HOTFIX = 69;

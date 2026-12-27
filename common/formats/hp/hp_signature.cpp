@@ -14,12 +14,14 @@
 
 #include "hp_signature.h"
 
+#include <algorithm>
 #include <cstring>
+#include <utility>
 
 #include "../../crypto/rsa.h"
-#include "../../crypto/sha2.h"
 #include "../../parsercontext.h"
 #include "../../records.h"
+#include "../../types.h"
 #include "../../utility.h"
 #include "../uefi/uefi_file.h"
 
@@ -54,11 +56,83 @@ UByteArray openHpSignature(const ParserContext & context, const std::string & si
     return UByteArray();
 }
 
+bool openHpSignatureWithKey(const std::string & key, const std::string & signature, HpOpenedSignature & opened)
+{
+    const struct {
+        UINT16 algorithm;
+        UINT32 hashSize;
+    } kinds[] = { { TCG_HASH_ALGORITHM_ID_SHA256, SHA256_HASH_SIZE },
+                  { TCG_HASH_ALGORITHM_ID_SHA1, SHA1_HASH_SIZE } };
+    const std::string value(signature.rbegin(), signature.rend());
+    for (size_t i = 0; i < sizeof(kinds) / sizeof(kinds[0]); i++) {
+        UINT8 hash[SHA256_HASH_SIZE];
+        const int result = rsa_signed_hash(reinterpret_cast<const UINT8*>(key.data()), (UINT32)key.size(),
+                                           HP_SIGNATURE_EXPONENT, reinterpret_cast<const UINT8*>(value.data()),
+                                           (UINT32)value.size(), kinds[i].algorithm, hash, kinds[i].hashSize);
+        if (result != RSA_SIGNATURE_VALID)
+            continue;
+        opened.algorithm = kinds[i].algorithm;
+        opened.hash = UByteArray(reinterpret_cast<const char*>(hash), (int)kinds[i].hashSize);
+        return true;
+    }
+    return false;
+}
+
+std::vector<UModelIndex> hpFlashVolumes(const TreeModel* model, const UModelIndex & index)
+{
+    std::vector<UModelIndex> volumes;
+    for (int i = 0; i < model->rowCount(index); i++) {
+        const UModelIndex child = model->index(i, 0, index);
+        if (!model->inImage(child))
+            continue;
+        if (model->type(child) == Types::Volume) {
+            volumes.push_back(child);
+            continue;
+        }
+        const std::vector<UModelIndex> inner = hpFlashVolumes(model, child);
+        volumes.insert(volumes.end(), inner.begin(), inner.end());
+    }
+    return volumes;
+}
+
+// Nothing says which volume has the boot block. It is the last one of the flash, so the search begins there
+HpOpenedSignature openHpSignatureWithBootKey(const ParserContext & context, const UModelIndex & root,
+                                             const std::string & signature)
+{
+    static const UINT32 distances[] = { HP_BOOT_KEY_DISTANCE, HP_BOOT_KEY_DISTANCE2 };
+    const TreeModel* model = context.model;
+    const std::vector<UModelIndex> volumes = hpFlashVolumes(model, root);
+    const size_t count = std::min(volumes.size(), (size_t)MAX_HP_KEY_VOLUMES);
+    HpOpenedSignature opened;
+    for (size_t i = 0; i < count; i++) {
+        const UModelIndex & volume = volumes[volumes.size() - 1 - i];
+        for (size_t j = 0; j < sizeof(distances) / sizeof(distances[0]); j++) {
+            if (model->fullSize(volume) < distances[j])
+                continue;
+            const UINT32 keyOffset = model->base(volume) + model->fullSize(volume) - distances[j];
+            const std::string key = byteString(context.openedImage.mid(keyOffset, HP_SIGNATURE_SIZE));
+            if (!openHpSignatureWithKey(std::string(key.rbegin(), key.rend()), signature, opened))
+                continue;
+            opened.keyLine = usprintf("Public key: at base %Xh\n", keyOffset);
+            opened.bootVolume = volume;
+            return opened;
+        }
+    }
+    return opened;
+}
+
+void addHpSignedRanges(ParserContext & context, const UModelIndex & item, const UINT16 algorithm,
+                       const UINT8 result, const ByteRanges & ranges)
+{
+    context.integrityGroups++;
+    for (size_t i = 0; i < ranges.size(); i++)
+        context.addIntegrity(item, IntegrityMechanisms::HpSignature, algorithm, result, context.integrityGroups,
+                             (UINT32)ranges[i].first, (UINT32)(ranges[i].second - ranges[i].first));
+}
+
 void addHpSignedRange(ParserContext & context, const UModelIndex & item, const UINT32 offset, const UINT32 size,
                       const bool valid)
 {
-    const UINT8 result = integrityResultOf(valid);
-    context.integrityGroups++;
-    context.addIntegrity(item, IntegrityMechanisms::HpSignature, TCG_HASH_ALGORITHM_ID_SHA256, result,
-                         context.integrityGroups, offset, size);
+    const ByteRanges range(1, std::make_pair((UINT64)offset, (UINT64)offset + size));
+    addHpSignedRanges(context, item, TCG_HASH_ALGORITHM_ID_SHA256, integrityResultOf(valid), range);
 }

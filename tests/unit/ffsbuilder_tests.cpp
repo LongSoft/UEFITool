@@ -1350,7 +1350,7 @@ TEST_CASE("A checksum of the old item in a new one is wrong from the start, and 
 
 TEST_CASE("A field that a change brings about names that change")
 {
-    // HP's version block states no checksum until firmware sets one
+    // HP's version block states no checksum
     const std::string block = std::string("$SIG0F.0A68PVI") + std::string(14, '\0') + std::string(4, '\xFF');
     TreeModel model;
     FfsParser parser(&model);

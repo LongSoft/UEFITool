@@ -60,6 +60,8 @@ static enum rsa_signature_check rsa_check_pkcs1(const uint8_t* U_COUNTED_BY(size
                                                 const uint8_t* U_COUNTED_BY(hash_size) U_NONNULL hash,
                                                 uint32_t hash_size, uint16_t hash_algorithm)
 {
+    static const uint8_t sha1_info[] = { 0x30, 0x21, 0x30, 0x09, 0x06, 0x05, 0x2B, 0x0E,
+                                         0x03, 0x02, 0x1A, 0x05, 0x00, 0x04, 0x14 };
     static const uint8_t sha256_info[] = { 0x30, 0x31, 0x30, 0x0D, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01,
                                            0x65, 0x03, 0x04, 0x02, 0x01, 0x05, 0x00, 0x04, 0x20 };
     static const uint8_t sha384_info[] = { 0x30, 0x41, 0x30, 0x0D, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01,
@@ -67,7 +69,11 @@ static enum rsa_signature_check rsa_check_pkcs1(const uint8_t* U_COUNTED_BY(size
     static const uint8_t sha512_info[] = { 0x30, 0x51, 0x30, 0x0D, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01,
                                            0x65, 0x03, 0x04, 0x02, 0x03, 0x05, 0x00, 0x04, 0x40 };
     const uint8_t* info = sha256_info;
-    const uint32_t info_size = sizeof(sha256_info);
+    uint32_t info_size = sizeof(sha256_info);
+    if (hash_algorithm == TCG_HASH_ALGORITHM_ID_SHA1) {
+        info = sha1_info;
+        info_size = sizeof(sha1_info);
+    }
     if (hash_algorithm == TCG_HASH_ALGORITHM_ID_SHA384)
         info = sha384_info;
     if (hash_algorithm == TCG_HASH_ALGORITHM_ID_SHA512)
@@ -190,6 +196,8 @@ enum rsa_signature_check rsa_signed_hash(const uint8_t* U_COUNTED_BY(modulus_siz
     enum rsa_signature_check result;
     uint32_t algorithm_size = 0;
 
+    if (hash_algorithm == TCG_HASH_ALGORITHM_ID_SHA1)
+        algorithm_size = SHA1_HASH_SIZE;
     if (hash_algorithm == TCG_HASH_ALGORITHM_ID_SHA256)
         algorithm_size = SHA256_HASH_SIZE;
     if (hash_algorithm == TCG_HASH_ALGORITHM_ID_SHA384)

@@ -86,6 +86,7 @@ SET(COMMON_SOURCES
  formats/hp/hp_signature.cpp
  formats/hp/hp_signature_page.cpp
  formats/hp/hp_version_block.cpp
+ formats/hp/hp_volume_signature.cpp
  formats/huawei/huawei_controller_firmware.cpp
  formats/insyde/insyde_blocks.cpp
  formats/insyde/insyde_dmi_store.cpp

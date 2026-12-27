@@ -139,6 +139,7 @@ enum {
     PspFiles,              // Signed by keys in other files
     FasrManifests,         // Hold the hashes of volumes
     EfiExecutables,        // PE32 and TE images for the firmware, not for an operating system
+    HpVolumeSignatures,    // Verified with a key in the boot volume
 };
 }
 

@@ -34,6 +34,7 @@
 #include "formats/hp/hp_copy_table.h"
 #include "formats/hp/hp_hash_table_signature.h"
 #include "formats/hp/hp_signature_page.h"
+#include "formats/hp/hp_volume_signature.h"
 #include "formats/insyde/insyde_sbb_digest.h"
 #include "formats/insyde/insyde_stored_file.h"
 #include "formats/intel/intel_cpd_hashes.h"
@@ -102,6 +103,7 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
         verifyHpBootBlocks(context);
         verifyHpCopies(context);
         verifyHpHashTableSignatures(context);
+        verifyHpVolumeSignatures(context, root);
         verifyVbootBlocks(context);
         verifyCbfsHeaders(context);
         verifyInsydeStoredFiles(context);

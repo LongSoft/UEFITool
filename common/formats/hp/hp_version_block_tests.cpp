@@ -30,26 +30,21 @@ TEST_SUITE_BEGIN("hp_version_block");
 
 TEST_CASE("HP's block at the end of a volume shows the board and the version")
 {
-    for (int i = 0; i < 2; i++) {
-        CAPTURE(i);
-        const std::string block = std::string("$SIG0F.0A68PVI") + std::string(14, '\0') + std::string(4, '\xFF');
-        // Some volumes have a signature in front of it
-        const size_t signatureSize = i == 0 ? 0 : 0x100;
-        const UByteArray image = volumeEndingWith(std::string(signatureSize, '\xA5') + block, 0);
-        TreeModel model;
-        FfsParser parser(&model);
-        REQUIRE(parser.parse(image) == U_SUCCESS);
-        CHECK_FALSE(unknownVolumeData(parser));
-        CHECK(ParserInvariants(&model).verify(image).empty());
-        CHECK(countItems(model, Types::Padding) == i);
-        REQUIRE(countItems(model, Types::HpVersionBlock) == 1);
-        const UModelIndex index = firstItem(model, Types::HpVersionBlock);
-        CHECK(model.type(model.parent(index)) == Types::Volume);
-        CHECK(model.name(index) == UString("HP version block"));
-        CHECK(model.text(index) == UString("0F.0A"));
-        CHECK(model.fullSize(index) == 0x20);
-        CHECK(str(model.info(index)).find("Version: 0F.0A\nBoard ID: 68PVI\n") != std::string::npos);
-    }
+    const std::string block = std::string("$SIG0F.0A68PVI") + std::string(14, '\0') + std::string(4, '\xFF');
+    const UByteArray image = volumeEndingWith(block, 0);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK_FALSE(unknownVolumeData(parser));
+    CHECK(ParserInvariants(&model).verify(image).empty());
+    CHECK(countItems(model, Types::Padding) == 0);
+    REQUIRE(countItems(model, Types::HpVersionBlock) == 1);
+    const UModelIndex index = firstItem(model, Types::HpVersionBlock);
+    CHECK(model.type(model.parent(index)) == Types::Volume);
+    CHECK(model.name(index) == UString("HP version block"));
+    CHECK(model.text(index) == UString("0F.0A"));
+    CHECK(model.fullSize(index) == 0x20);
+    CHECK(str(model.info(index)).find("Version: 0F.0A\nBoard ID: 68PVI\n") != std::string::npos);
 }
 
 TEST_CASE("HP's version block holds a checksum that makes the words of its volume up to its end sum to zero")

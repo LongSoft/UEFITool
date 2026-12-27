@@ -12,7 +12,7 @@ The version of a BIOS of HP and the ID of the board it is for, in one small bloc
 
 ## Where it is
 
-At the very end of an FFSv2 volume. Some volumes have 100h bytes in front of it that look like an RSA signature.
+At the very end of an FFSv2 volume. Some volumes have a [signature](hp_volume_signature.md) in front of it.
 
 ## Example
 
@@ -42,17 +42,14 @@ Checksum: 8B9810B1h, valid
 ## How it is found
 
 By the signature at any offset of a raw area. The version has to have its dot and all its characters, and the zeros
-have to be there. The data behind the files of a volume is searched as a raw area when it begins with this block, or
-with the 100h bytes of a signature and the block behind them.
+have to be there. The data behind the files of a volume is searched as a raw area when it begins with this block or
+with the signature in front of it.
 
 ## What is verified
 
-The checksum, over the volume from its start, header included, to the end of the block. The firmware sets it when it
-runs, so the files of an update keep `HP_VERSION_CHECKSUM_NOT_SET` (FFFFFFFFh) there, which the info shows as
-"Checksum: not set". A block outside a volume, or one that doesn't end on a 32-bit word of its volume, isn't
-verified.
-
-What the bytes in front of the block sign isn't known.
+The checksum, over the volume from its start, header included, to the end of the block. Signed volumes don't have
+it: they have `HP_VERSION_CHECKSUM_NOT_SET` (FFFFFFFFh) there, which the info shows as "Checksum: not set". A block
+outside a volume, or one that doesn't end on a 32-bit word of its volume, isn't verified.
 
 ## Messages
 
@@ -62,7 +59,7 @@ What the bytes in front of the block sign isn't known.
 
 ## Decisions
 
-- **The signature in front is a padding**, because only its size says that it is one.
+- **The signature in front is an item of its own**, because most volumes with this block have none.
 
 ## Not done yet
 
@@ -70,9 +67,9 @@ Nothing.
 
 ## Not known
 
-What the signature in front of the block covers.
+Nothing.
 
 ## For the image builder
 
-The block has to stay at the end of its volume. A changed volume needs a new checksum, or FFFFFFFFh for the firmware
-to set one. A volume with a signature can't be changed without the key of HP.
+The block has to stay at the end of its volume. A changed volume needs a new checksum if it had one, and keeps
+FFFFFFFFh if it hadn't. A volume with a signature can't be changed without the key of HP.

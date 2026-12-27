@@ -223,6 +223,7 @@ UString itemTypeToUString(const UINT8 type)
         case Types::HpCopyTable:                return UString("HP copy table");
         case Types::HpFlashLog:                 return UString("HP flash log");
         case Types::HpVersionBlock:             return UString("HP version block");
+        case Types::HpVolumeSignature:          return UString("HP volume signature");
         case Types::HpRangeTable:               return UString("HP range table");
         case Types::HpRangeTableEntry:          return UString("HP range table entry");
         case Types::HpRomLayout:                return UString("HP ROM layout");

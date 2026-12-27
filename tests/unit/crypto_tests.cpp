@@ -336,8 +336,39 @@ TEST_CASE("The hash that an RSA signature holds is read with the algorithm it wa
                           TCG_HASH_ALGORITHM_ID_SHA384, shortHash, sizeof(shortHash))
           == RSA_SIGNATURE_NOT_SUPPORTED);
     CHECK(rsa_signed_hash(key, (UINT32)n.size(), 65537, value, (UINT32)signature.size(),
-                          TCG_HASH_ALGORITHM_ID_SHA1, shortHash, 20)
+                          TCG_HASH_ALGORITHM_ID_SHA1, shortHash, SHA1_HASH_SIZE)
+          == RSA_SIGNATURE_INVALID);
+    CHECK(rsa_signed_hash(key, (UINT32)n.size(), 65537, value, (UINT32)signature.size(), TCG_HASH_ALGORITHM_ID_SM3,
+                          shortHash, sizeof(shortHash))
           == RSA_SIGNATURE_NOT_SUPPORTED);
+}
+
+// The PKCS#1 v1.5 signature of "abc" with SHA1, made with the weak key of the tests
+static const char* rsaPkcs1Sha1 =
+    "C5495F256FD9BE0FFA561AA2D66A12EE751328BE86F67DADAB0F35CAF2A6C7639CC8E63603F65E32B9BCABC8521918A7"
+    "8E04CB7EE4996826ECC26AE53C241915EF82A9366BCADCA866569BB03E527123DBE22DC0E337F38D8DF73D3CC013A6AD"
+    "79418A7F1BB594CDB66E072D2A9DCAA816603EA54E004D6EF0BFB762CB79CF248937FD3C6D5C07AE10480B5C0F7850BC"
+    "62F4BCB221752FBACAC405CFE108BC7B99573ED1985F4BDFB18B1445C5EE913675267C615DD2F8B1250968C2C4290C15"
+    "3F27B814421787BD5AEBF77771359F97E4579B5EC4390C76BA8FB3A0CA2B4D163609A04A6A4945DA46F99FE4E9E7D6D5"
+    "E4C9A7C264576EFD9550683665855125";
+
+TEST_CASE("The hash that an RSA signature with SHA1 holds is read")
+{
+    const UByteArray n = toBytes(weakTestKey());
+    const UByteArray signature = fromHex(rsaPkcs1Sha1);
+    const UByteArray expected = hashOf(TCG_HASH_ALGORITHM_ID_SHA1, UByteArray("abc", 3));
+    CHECK(weakKeySignature(TCG_HASH_ALGORITHM_ID_SHA1, byteString(expected)) == byteString(signature));
+    const UINT8* key = reinterpret_cast<const UINT8*>(n.constData());
+    const UINT8* value = reinterpret_cast<const UINT8*>(signature.constData());
+    UINT8 hash[SHA1_HASH_SIZE] = { };
+    CHECK(rsa_signed_hash(key, (UINT32)n.size(), 65537, value, (UINT32)signature.size(),
+                          TCG_HASH_ALGORITHM_ID_SHA1, hash, sizeof(hash))
+          == RSA_SIGNATURE_VALID);
+    CHECK(UByteArray(reinterpret_cast<const char*>(hash), sizeof(hash)) == expected);
+    UINT8 longHash[SHA256_HASH_SIZE] = { };
+    CHECK(rsa_signed_hash(key, (UINT32)n.size(), 65537, value, (UINT32)signature.size(),
+                          TCG_HASH_ALGORITHM_ID_SHA256, longHash, sizeof(longHash))
+          == RSA_SIGNATURE_INVALID);
 }
 
 TEST_CASE("An RSA signature of a hash without the name of its algorithm verifies with the hash it was made of")

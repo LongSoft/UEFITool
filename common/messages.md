@@ -325,6 +325,7 @@ The builder has no messages yet. An earlier one used the numbers 001 to 019, so 
 | HP-008 | error | HP flash hash table has an invalid hash of the range at ... |
 | HP-009 | error | HSS signature of the HP flash hash table is invalid |
 | HP-010 | error | RSA signature of the HP flash hash table is invalid |
+| HP-011 | error | HP volume signature is invalid |
 
 ## CTRL: firmware of controllers
 

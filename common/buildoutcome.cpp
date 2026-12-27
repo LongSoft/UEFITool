@@ -1252,6 +1252,7 @@ static bool isAboutOwnHash(const UINT32 message)
         case HpMessages::HashTableHashInvalid:
         case HpMessages::HashTableHssSignatureInvalid:
         case HpMessages::HashTableRsaSignatureInvalid:
+        case HpMessages::VolumeSignatureInvalid:
         case ControllerMessages::EneSignatureInvalid:
         case ControllerMessages::HpSignatureInvalid:
         case ControllerMessages::SmscSignatureInvalid:

@@ -19,7 +19,6 @@
 #include <vector>
 
 #include "../../bytereader.h"
-#include "../../crypto/sha2.h"
 #include "../../iteminfo.h"
 #include "../../messages.h"
 #include "../../parsercontext.h"
@@ -71,25 +70,17 @@ struct FlashVolume {
     UByteArray hash;
 };
 
-// The volumes of the flash with their hashes, without the ones inside of volumes or unpacked data
-static void hashFlashVolumes(const ParserContext & context, const UModelIndex & index,
-                             std::vector<FlashVolume> & volumes)
+static std::vector<FlashVolume> hashFlashVolumes(const ParserContext & context, const UModelIndex & root)
 {
     const TreeModel* model = context.model;
-    for (int i = 0; i < model->rowCount(index); i++) {
-        const UModelIndex child = model->index(i, 0, index);
-        if (!model->inImage(child))
-            continue;
-        if (model->type(child) != Types::Volume) {
-            hashFlashVolumes(context, child, volumes);
-            continue;
-        }
-        const UByteArray data = context.openedImage.mid(model->base(child), model->fullSize(child));
-        UINT8 hash[SHA256_HASH_SIZE];
-        sha256(data.constData(), (size_t)data.size(), hash);
-        const FlashVolume volume = { child, UByteArray(reinterpret_cast<const char*>(hash), sizeof(hash)) };
+    const std::vector<UModelIndex> indexes = hpFlashVolumes(model, root);
+    std::vector<FlashVolume> volumes;
+    for (size_t i = 0; i < indexes.size(); i++) {
+        const UByteArray data = context.openedImage.mid(model->base(indexes[i]), model->fullSize(indexes[i]));
+        const FlashVolume volume = { indexes[i], hashOf(TCG_HASH_ALGORITHM_ID_SHA256, data) };
         volumes.push_back(volume);
     }
+    return volumes;
 }
 
 // Looks for the volume that the first signature is the one of, as the page doesn't tell
@@ -104,7 +95,7 @@ static ItemInfo verifyFirstSignature(ParserContext & context, const UModelIndex 
         return info;
     }
     if (volumes.empty())
-        hashFlashVolumes(context, root, volumes);
+        volumes = hashFlashVolumes(context, root);
     for (size_t i = 0; i < volumes.size(); i++) {
         if (volumes[i].hash != hash)
             continue;

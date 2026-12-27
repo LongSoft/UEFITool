@@ -204,6 +204,15 @@ UModelIndex directoryTableAt(const TreeModel & model, const UINT32 base);
 // 2048-bit test key of manifestKeyModulus and the exponent 65537. Big-endian
 extern const char* hpControllerSignature;
 
+// A 2048-bit RSA key for signatures that a test makes when it runs. Its modulus is a product of small primes, so
+// its private exponent is no secret. The public one is 65537. Big-endian
+std::string weakTestKey();
+// The PKCS#1 v1.5 signature of a SHA-1 or SHA-256 hash, made with this key. Big-endian
+std::string weakKeySignature(const UINT16 algorithm, const std::string & hash);
+// A volume of 2000h bytes like the one with the boot block in older firmware of HP, with this key at the distance
+// from its end, lowest byte first, or without it for 0
+std::string hpBootVolume(const UINT32 keyDistance);
+
 // HP controller firmware of the first layout: an RSA-2048 key, the key's signature, the signature of all from the
 // load table on, then the table, 100h bytes of code, a block of 1Ch bytes and 20h bytes of data
 std::string hpControllerFirmware();
