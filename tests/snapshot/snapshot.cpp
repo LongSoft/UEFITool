@@ -121,8 +121,11 @@ std::string path(const UModelIndex & index)
 {
     if (!index.isValid())
         return "-";
+    // An index keeps the row that its item had when it was made, but others can come in front of the item later.
+    // The items around it are found by the tree itself, with the rows of now
+    const TreeModel* const model = static_cast<const TreeModel*>(index.model());
     std::vector<int> rows;
-    for (UModelIndex i = index; i.isValid(); i = i.parent())
+    for (UModelIndex i = model->updatedIndex(&index); i.isValid(); i = i.parent())
         rows.push_back(i.row());
     std::string out;
     for (size_t k = rows.size(); k > 0; k--) {
