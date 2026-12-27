@@ -113,6 +113,56 @@ TEST_CASE("Only items whose bytes are in the image are inImage")
     CHECK_FALSE(model.inImage(UModelIndex()));
 }
 
+TEST_CASE("The item at a place is found among any children, whatever their order")
+{
+    TreeModel model;
+    const UModelIndex image = model.addItem(0, Types::Image, Subtypes::UefiImage, "Image", UString(), UString(),
+                                            UByteArray(4, 'H'), UByteArray(0x60, 'B'), UByteArray());
+    // The offsets count from the start of the parent, header included. No child holds the bytes from 40h on
+    const struct {
+        UINT32 offset;
+        int size;
+        UINT8 mode;
+    } children[] = { { 0x14, 0x10, CREATE_MODE_APPEND },
+                     { 0x24, 0x04, CREATE_MODE_APPEND },
+                     { 0x04, 0x10, CREATE_MODE_PREPEND },
+                     { 0x30, 0x10, CREATE_MODE_APPEND } };
+    std::vector<UModelIndex> added;
+    for (size_t i = 0; i < 4; i++) {
+        added.push_back(model.addItem(children[i].offset, Types::Padding, Subtypes::DataPadding, "P", UString(),
+                                      UString(), UByteArray(), UByteArray(children[i].size, 'P'), UByteArray(),
+                                      image, children[i].mode));
+    }
+    const struct {
+        UINT32 base;
+        int child; // -1 for the image alone
+    } places[] = {
+        { 0x00, -1 }, { 0x03, -1 }, { 0x04, 2 },  { 0x13, 2 }, { 0x14, 0 }, { 0x23, 0 },  { 0x24, 1 },
+        { 0x27, 1 },  { 0x28, -1 }, { 0x2F, -1 }, { 0x30, 3 }, { 0x3F, 3 }, { 0x40, -1 }, { 0x1000, -1 }
+    };
+    for (size_t round = 0; round < 2; round++) {
+        CAPTURE(round);
+        for (size_t i = 0; i < sizeof(places) / sizeof(places[0]); i++) {
+            CAPTURE(i);
+            UINT32 offset = 0;
+            const UModelIndex found = model.findByBase(places[i].base, UModelIndex(), &offset);
+            if (places[i].child < 0) {
+                CHECK_FALSE(found.isValid());
+                CHECK(offset == places[i].base);
+                continue;
+            }
+            // The rows of the items changed since they were added
+            CHECK(found.internalPointer() == added[(size_t)places[i].child].internalPointer());
+            CHECK(offset == places[i].base - children[places[i].child].offset);
+        }
+        // An item that overlaps the others doesn't take their places, as it comes behind them
+        model.addItem(0x04, Types::Image, Subtypes::UefiImage, "Found later", UString(), UString(), UByteArray(),
+                      UByteArray(0x24, 'I'), UByteArray(), image);
+    }
+    TreeModel empty;
+    CHECK_FALSE(empty.findByBase(0).isValid());
+}
+
 TEST_CASE("Items in the image and in data the PSP decompresses have fixed addresses, others don't")
 {
     TreeModel model;

@@ -749,34 +749,30 @@ UModelIndex TreeModel::findByBase(const UINT32 base, const UModelIndex & parent,
     UINT32 parentBase = this->base(parentIndex);
     UINT32 position = base;
 
-goDeeper:
-    const int n = holdsUnpackedData(parentIndex) ? 0 : rowCount(parentIndex);
-    for (int i = 0; i < n; i++) {
-        UModelIndex currentIndex = parentIndex.model()->index(i, 0, parentIndex);
+    while (parentIndex.isValid() && !holdsUnpackedData(parentIndex) && position >= parentBase) {
+        const TreeItem* const item = static_cast<const TreeItem*>(parentIndex.internalPointer());
+        const int row = item->childRowAt(position - parentBase);
+        if (row < 0)
+            break;
+        // Found a better candidate
+        const UModelIndex currentIndex = index(row, 0, parentIndex);
+        const UINT32 currentBase = parentBase + offset(currentIndex);
+        parentIndex = currentIndex;
+        parentBase = currentBase;
 
-        UINT32 currentBase = parentBase + offset(currentIndex);
-        UINT32 fullSize = this->fullSize(currentIndex);
-        if (currentBase <= position
-            && position < currentBase + fullSize) { // It must be in range [currentBase, currentBase + fullSize)
-            // Found a better candidate
-            parentIndex = currentIndex;
-            parentBase = currentBase;
-
-            // The items in the rest of split data are below the item that shows the whole, and the offsets there
-            // count on from its first part
-            SPLIT_ITEM_REST_RECORD restRecord = { };
-            if (type(currentIndex) == Types::CpdPartition && record(currentIndex, restRecord)) {
-                SPLIT_ITEM_RECORD splitRecord = { };
-                UModelIndex splitItem = findByBase(restRecord.itemBase);
-                while (splitItem.isValid() && !record(splitItem, splitRecord))
-                    splitItem = splitItem.parent();
-                if (splitItem.isValid() && rowCount(splitItem) > 0) {
-                    parentIndex = splitItem;
-                    parentBase = restRecord.itemBase;
-                    position = parentBase + splitRecord.firstSize + (position - currentBase);
-                }
-            }
-            goto goDeeper;
+        // The items in the rest of split data are below the item that shows the whole, and the offsets there count
+        // on from its first part
+        SPLIT_ITEM_REST_RECORD restRecord = { };
+        if (type(currentIndex) != Types::CpdPartition || !record(currentIndex, restRecord))
+            continue;
+        SPLIT_ITEM_RECORD splitRecord = { };
+        UModelIndex splitItem = findByBase(restRecord.itemBase);
+        while (splitItem.isValid() && !record(splitItem, splitRecord))
+            splitItem = splitItem.parent();
+        if (splitItem.isValid() && rowCount(splitItem) > 0) {
+            parentIndex = splitItem;
+            parentBase = restRecord.itemBase;
+            position = parentBase + splitRecord.firstSize + (position - currentBase);
         }
     }
 

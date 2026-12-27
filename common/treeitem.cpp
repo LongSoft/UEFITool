@@ -28,7 +28,8 @@ typedef struct ITEM_RECORD_HEADER_ {
 TreeItem::TreeItem(const UINT32 offset, const UINT8 type, const UINT8 subtype, const UString & name,
                    const UString & text, const UString & info, const UByteArray & header, const UByteArray & body,
                    const UByteArray & tail, const bool compressed, TreeItem* parent)
-    : itemOffset(offset),
+    : childrenInOrder(true),
+      itemOffset(offset),
       itemAction(Actions::NoAction),
       itemType(type),
       itemSubtype(subtype),
@@ -100,12 +101,51 @@ std::vector<ItemRecord> TreeItem::records(const UINT16 kind, const bool firstOnl
     return readRecords(itemRecords, false, kind, firstOnly);
 }
 
+// Whether an item starts behind the end of another one
+static bool isBehind(const TreeItem* item, const TreeItem* other)
+{
+    return item->offset() >= (UINT64)other->offset() + other->fullSize();
+}
+
+void TreeItem::insertChild(const size_t row, TreeItem* item)
+{
+    const bool fitsBehind = row == 0 || isBehind(item, childItems[row - 1]);
+    const bool fitsInFront = row == childItems.size() || isBehind(childItems[row], item);
+    childrenInOrder = childrenInOrder && fitsBehind && fitsInFront;
+    childItems.insert(childItems.begin() + (std::ptrdiff_t)row, item);
+}
+
+static bool startsBehind(const UINT32 offset, const TreeItem* item)
+{
+    return offset < item->offset();
+}
+
+static bool holdsOffset(const TreeItem* item, const UINT32 offset)
+{
+    return offset >= item->offset() && offset - item->offset() < item->fullSize();
+}
+
+int TreeItem::childRowAt(const UINT32 offset) const
+{
+    if (childrenInOrder) {
+        const std::vector<TreeItem*>::const_iterator next =
+            std::upper_bound(childItems.begin(), childItems.end(), offset, startsBehind);
+        const int row = (int)(next - childItems.begin()) - 1;
+        return row >= 0 && holdsOffset(childItems[(size_t)row], offset) ? row : -1;
+    }
+    for (size_t i = 0; i < childItems.size(); i++) {
+        if (holdsOffset(childItems[i], offset))
+            return (int)i;
+    }
+    return -1;
+}
+
 UINT8 TreeItem::insertChildBefore(TreeItem* item, TreeItem* newItem)
 {
     std::vector<TreeItem*>::iterator found = std::find(childItems.begin(), childItems.end(), item);
     if (found == childItems.end())
         return U_ITEM_NOT_FOUND;
-    childItems.insert(found, newItem);
+    insertChild((size_t)(found - childItems.begin()), newItem);
     return U_SUCCESS;
 }
 
@@ -114,7 +154,7 @@ UINT8 TreeItem::insertChildAfter(TreeItem* item, TreeItem* newItem)
     std::vector<TreeItem*>::iterator found = std::find(childItems.begin(), childItems.end(), item);
     if (found == childItems.end())
         return U_ITEM_NOT_FOUND;
-    childItems.insert(++found, newItem);
+    insertChild((size_t)(found - childItems.begin()) + 1, newItem);
     return U_SUCCESS;
 }
 

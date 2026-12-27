@@ -50,15 +50,17 @@ public:
     void appendChild(TreeItem* item)
     {
         item->rowHint.store((int)childItems.size(), std::memory_order_relaxed);
-        childItems.push_back(item);
+        insertChild(childItems.size(), item);
     }
-    void prependChild(TreeItem* item) { childItems.insert(childItems.begin(), item); };
+    void prependChild(TreeItem* item) { insertChild(0, item); }
     UINT8 insertChildBefore(TreeItem* item, TreeItem* newItem); // Non-trivial implementation in CPP file
     UINT8 insertChildAfter(TreeItem* item, TreeItem* newItem);  // Non-trivial implementation in CPP file
 
     // Model support operations
     TreeItem* child(int row); // Non-trivial implementation in CPP file
     int childCount() const { return (int)childItems.size(); }
+    // The row of the first child that holds the byte at the offset, or -1
+    int childRowAt(const UINT32 offset) const;
     int columnCount() const { return TreeColumns::Count; }
     UString data(int column) const; // Non-trivial implementation in CPP file
     int row() const;                // Non-trivial implementation in CPP file
@@ -66,7 +68,12 @@ public:
 
     // Getters and setters for item parameters
     UINT32 offset() const { return itemOffset; }
-    void setOffset(const UINT32 offset) { itemOffset = offset; }
+    void setOffset(const UINT32 offset)
+    {
+        itemOffset = offset;
+        if (parentItem)
+            parentItem->childrenInOrder = false;
+    }
 
     UINT8 type() const { return itemType; }
     void setType(const UINT8 type) { itemType = type; }
@@ -146,7 +153,10 @@ public:
     }
 
 private:
+    void insertChild(const size_t row, TreeItem* item);
+
     std::vector<TreeItem*> childItems;
+    bool childrenInOrder; // Each child starts behind the end of the one before it, so one can be searched for
     UINT32 itemOffset;
     UINT8 itemAction;
     UINT8 itemType;
