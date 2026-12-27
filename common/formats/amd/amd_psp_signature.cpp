@@ -303,16 +303,41 @@ static void addSignedData(std::vector<PspSignedData> & parts, const UByteArray &
     parts.push_back(part);
 }
 
-static bool unpackPspData(ParserContext & context, const UByteArray & compressed, UByteArray & data)
+// What verifying a file or key found, with the reason when it couldn't be verified
+struct PspResult {
+    UINT8 result;
+    const char* reason;
+    PspSignedData part;
+    bool isDamaged; // The data can't be unpacked
+};
+
+static PspResult notVerifiedResult(const char* reason, const bool isDamaged = false)
 {
-    return zlibDecompress(compressed, data) == U_SUCCESS && context.takeHashingBudget((UINT64)data.size());
+    const PspResult result = { IntegrityResults::NotVerified, reason, PspSignedData(), isDamaged };
+    return result;
 }
 
-// What the signature of a file can cover. Files of some older processors were compressed after they were signed,
-// so the signature covers the unpacked data, or is in it. Others were compressed before that
-static std::vector<PspSignedData> signedDataOf(ParserContext & context, const UByteArray & file,
-                                               const AMD_PSP_FILE_HEADER & header, const UINT32 signatureSize)
+static bool unpackPspData(ParserContext & context, const UByteArray & compressed, UByteArray & data,
+                          PspResult & failure)
 {
+    if (zlibDecompress(compressed, data) != U_SUCCESS) {
+        failure = notVerifiedResult("the file can't be unpacked", true);
+        return false;
+    }
+    if (!context.takeHashingBudget((UINT64)data.size())) {
+        failure = notVerifiedResult("there is too much to hash");
+        return false;
+    }
+    return true;
+}
+
+// What the signature of a file can cover, or why that isn't known. Files of some older processors were compressed
+// after they were signed, so the signature covers the unpacked data, or is in it. Others were compressed before
+static std::vector<PspSignedData> signedDataOf(ParserContext & context, const UByteArray & file,
+                                               const AMD_PSP_FILE_HEADER & header, const UINT32 signatureSize,
+                                               PspResult & failure)
+{
+    failure = notVerifiedResult("the end of the file is missing");
     std::vector<PspSignedData> parts;
     const UINT64 headerSize = AMD_PSP_FILE_HEADER_SIZE;
     const UINT64 paddedSize = ((UINT64)header.CompressedSize + PSP_COMPRESSED_DATA_ALIGNMENT - 1)
@@ -323,7 +348,7 @@ static std::vector<PspSignedData> signedDataOf(ParserContext & context, const UB
         const UINT64 end = headerSize + header.SignedSize;
         AMD_PSP_FILE_HEADER inner;
         if (end > (UINT64)file.size()
-            || !unpackPspData(context, file.mid((int)headerSize, (int)header.SignedSize), unpacked)
+            || !unpackPspData(context, file.mid((int)headerSize, (int)header.SignedSize), unpacked, failure)
             || !readPspFileHeader(unpacked, inner))
             return parts;
         const UINT64 innerEnd = headerSize + inner.SignedSize;
@@ -339,8 +364,11 @@ static std::vector<PspSignedData> signedDataOf(ParserContext & context, const UB
         const UINT64 end = headerSize + paddedSize;
         if (end > (UINT64)file.size())
             return parts;
-        if (unpackPspData(context, file.mid((int)headerSize, (int)header.CompressedSize), unpacked)
-            && header.SignedSize <= (UINT64)unpacked.size()) {
+        const UByteArray stream = file.mid((int)headerSize, (int)header.CompressedSize);
+        const bool isUnpacked = unpackPspData(context, stream, unpacked, failure);
+        if (!isUnpacked && !failure.isDamaged)
+            return parts;
+        if (isUnpacked && header.SignedSize <= (UINT64)unpacked.size()) {
             const UByteArray data = file.left((int)headerSize) + unpacked.left((int)header.SignedSize);
             addSignedData(parts, file, data, (UINT32)end, end, signatureSize);
             // Some streams are padded further, and the signature ends with the file
@@ -362,35 +390,26 @@ static std::vector<PspSignedData> signedDataOf(ParserContext & context, const UB
     return parts;
 }
 
-// What verifying a file or key found, with the reason when it couldn't be verified
-struct PspResult {
-    UINT8 result;
-    const char* reason;
-    PspSignedData part;
-};
-
-static PspResult notVerifiedResult(const char* reason)
-{
-    const PspResult result = { IntegrityResults::NotVerified, reason, PspSignedData() };
-    return result;
-}
-
 static PspResult verifyPspFile(ParserContext & context, const UByteArray & file,
                                const AMD_PSP_FILE_HEADER & header, const PspKeys & keys)
 {
     const PspKeys::const_iterator signers = keys.find(keyIdOf(header.KeyId));
     if (signers == keys.end())
         return notVerifiedResult("its key isn't in the image");
-    PspResult result = notVerifiedResult("the end of the file is missing");
+    PspResult result = notVerifiedResult(NULL);
     for (size_t i = 0; i < signers->second.size(); i++) {
         const PspKey & key = signers->second[i];
-        const std::vector<PspSignedData> parts = signedDataOf(context, file, header, signatureSizeOf(key));
+        PspResult failure;
+        const std::vector<PspSignedData> parts =
+            signedDataOf(context, file, header, signatureSizeOf(key), failure);
+        if (parts.empty() && result.result == IntegrityResults::NotVerified)
+            result = failure;
         for (size_t j = 0; j < parts.size(); j++) {
             if (!context.takeHashingBudget(hashedSize(key, parts[j].data)))
                 return notVerifiedResult("there is too much to hash");
             const bool isValid = isValidSignature(key, parts[j]);
-            if (isValid || result.reason != NULL) {
-                const PspResult found = { integrityResultOf(isValid), NULL, parts[j] };
+            if (isValid || result.result == IntegrityResults::NotVerified) {
+                const PspResult found = { integrityResultOf(isValid), NULL, parts[j], false };
                 result = found;
             }
             if (isValid)
@@ -505,7 +524,7 @@ static void verifyPspKey(ParserContext & context, const UModelIndex & index, con
             break;
         }
         const PspResult found = { integrityResultOf(isValidSignature(signers->second[i], parts[0])), NULL,
-                                  parts[0] };
+                                  parts[0], false };
         result = found;
     }
     addResult(info, result);
@@ -536,6 +555,8 @@ static void verifySignedPspFile(ParserContext & context, const UModelIndex & ind
     if (header.SignatureType == AMD_PSP_SIGNATURE_TYPE_RSA4096)
         statedSize = AMD_PSP_SIGNATURE_SIZE_RSA4096;
     recordResult(context, index, IntegrityMechanisms::PspSignature, result, statedSize);
+    if (result.isDamaged)
+        context.msgError(PspMessages::SignedFileUnpackFailed, UString("Signed PSP file can't be unpacked"), index);
     if (result.result == IntegrityResults::Invalid)
         context.msgError(PspMessages::FileSignatureInvalid, UString("Signature of the PSP file is invalid"),
                          index);

@@ -423,6 +423,8 @@ TEST_CASE("The signatures of PSP files are verified over the bytes they were mad
     put(encrypted, offsetof(AMD_PSP_FILE_HEADER, Encrypted), AMD_PSP_FILE_ENCRYPTED, 4);
     std::string changed = plain + signature;
     changed[0x100] ^= 1;
+    std::string damaged = oldFile;
+    damaged[0x200] ^= 1;
     const struct {
         std::string description;
         std::string file;
@@ -447,6 +449,8 @@ TEST_CASE("The signatures of PSP files are verified over the bytes they were mad
         { "of other data", changed, "invalid\nSHA-256 signature invalid 0h+140h own 140h+100h\n" },
         { "cut off", (plain + signature).substr(0, 0x200),
           "not verified, the end of the file is missing\nSHA-256 signature not verified 0h+200h\n" },
+        { "damaged", damaged,
+          "not verified, the file can't be unpacked\nSHA-256 signature not verified 0h+34Bh\n" },
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         CAPTURE(cases[i].description);
@@ -460,6 +464,8 @@ TEST_CASE("The signatures of PSP files are verified over the bytes they were mad
                   + cases[i].expected);
         const int invalidMessages = cases[i].description == "of other data" ? 1 : 0;
         CHECK(messageCount(parser, "Signature of the PSP file is invalid") == invalidMessages);
+        const int damageMessages = cases[i].description == "damaged" ? 1 : 0;
+        CHECK(messageCount(parser, "Signed PSP file can't be unpacked") == damageMessages);
     }
 }
 
