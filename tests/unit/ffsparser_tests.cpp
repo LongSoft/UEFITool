@@ -1726,6 +1726,10 @@ TEST_CASE("A volume cut short by the end of the image holds one cut record")
     VOLUME_CUT_RECORD cutRecord;
     REQUIRE(model.record(volumeIndex, cutRecord));
     CHECK(cutRecord.cutSize == 0x20);
+    // Nothing but free space is missing, so all that the volume held is there
+    const UString text = usprintf("Volume size stored in header %Xh is cut short by 20h bytes of free space",
+                                  (UINT32)volume.size());
+    CHECK(messageLevel(parser, str(text)) == MessageLevels::Warning);
 }
 
 // An NVRAM volume of 2000h bytes holding at 100h a volume of 1000h bytes with one file, whose header gives the

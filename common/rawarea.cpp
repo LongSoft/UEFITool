@@ -323,7 +323,7 @@ USTATUS parseRawArea(ParserContext & context, const UModelIndex & index, const U
             else {
                 // Show messages, and keep the cut for the builder
                 if (cutSize > 0) {
-                    context.msgError(
+                    context.msgWarning(
                         VolumeMessages::CutShortByFreeSpace,
                         usprintf("Volume size stored in header %Xh is cut short by %Xh bytes of free space",
                                  itemSize + cutSize, cutSize),

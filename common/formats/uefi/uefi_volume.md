@@ -105,7 +105,7 @@ file system GUID decides what the volume holds:
 
 | Number | Level | Message |
 |---|---|---|
-| VOL-001 | error | Volume size stored in header ... is cut short by ... bytes of free space |
+| VOL-001 | warning | Volume size stored in header ... is cut short by ... bytes of free space |
 | VOL-002 | error | Volume size stored in header ... runs into the next volume, taken as ... |
 | VOL-003 | error | Volume size stored in header ... differs from calculated using block map ... |
 | VOL-004 | error | Input volume size ... (...) is smaller than volume header size 40h (64) |
@@ -122,7 +122,8 @@ file system GUID decides what the volume holds:
 | VOL-016 | error | Entry of the extended volume header at ... has an invalid size |
 | VOL-017 | error | RSA signature of the volume is invalid |
 
-VOL-001 to VOL-003 come from the search of raw areas, which decides the size of a volume it finds.
+VOL-001 to VOL-003 come from the search of raw areas, which decides the size of a volume it finds. VOL-001 is no error,
+as all files of the volume are there.
 
 ## Decisions
 
