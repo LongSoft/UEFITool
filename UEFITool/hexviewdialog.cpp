@@ -16,6 +16,7 @@
 #include <QClipboard>
 #include <QMenu>
 #include <QMimeData>
+#include <QScrollBar>
 
 HexViewDialog::HexViewDialog(QWidget* parent)
     : QDialog(parent, Qt::WindowTitleHint | Qt::WindowSystemMenuHint | Qt::WindowCloseButtonHint),
@@ -42,6 +43,25 @@ HexViewDialog::~HexViewDialog()
 void HexViewDialog::setFont(const QFont & font)
 {
     hexView->setFont(font);
+    fitWidth();
+}
+
+// The lines of the hex view are as wide as the font makes them. The window gets the width at which they fit beside
+// the vertical scroll bar, which can come and go, and keeps its height
+void HexViewDialog::fitWidth()
+{
+    // With an automatic width, the view limits itself to that of its lines
+    hexView->setAutoWidth(true);
+    int width = hexView->maximumWidth();
+    hexView->setAutoWidth(false);
+    hexView->setMaximumWidth(QWIDGETSIZE_MAX);
+
+    const QScrollBar* const scrollBar = hexView->verticalScrollBar();
+    if (!scrollBar->isVisible())
+        width += scrollBar->sizeHint().width();
+    const QMargins margins = ui->layout->contentsMargins();
+    width += margins.left() + margins.right();
+    resize(qMax(width, minimumSizeHint().width()), height());
 }
 
 // Programs that know bytes on the clipboard get them as they are, the others a text with one character for each
@@ -98,5 +118,5 @@ void HexViewDialog::setItem(const UModelIndex & index, HexViewType type)
     dialogTitle += itemText.isEmpty() ? itemName : itemName + " | " + itemText;
     setWindowTitle(dialogTitle);
     hexView->setData(hexdata);
-    hexView->setFont(QApplication::font());
+    setFont(QApplication::font());
 }

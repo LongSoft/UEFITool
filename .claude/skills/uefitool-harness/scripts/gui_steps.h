@@ -25,6 +25,7 @@
 //   raise DOCK                  brings a tab to the front, by its object name
 //   hide DOCK                   closes a tab, as the button in its title does
 //   picture NAME                saves a picture of the window, or of the dialog in front
+//   font SIZE                   gives the window a font of this size
 //   dark                        gives the window the colors of a dark desktop
 //
 // A step that can't be done prints "failed: " and why.
@@ -194,6 +195,8 @@ private:
             return raise(rest);
         else if (step == "hide")
             return hide(rest);
+        else if (step == "font")
+            QApplication::setFont(QFont(QApplication::font().family(), rest.toInt()));
         else if (step == "dark")
             QApplication::setPalette(QPalette(QColor(DARK), QColor(DARK)));
         else if (step == "write")
@@ -431,7 +434,7 @@ private:
         else if (what == "action")
             return tellAction(rest);
         else if (what == "hex")
-            return tellHex();
+            return rest == "width" ? tellHexWidth() : tellHex();
         else if (what == "clipboard")
             say("clipboard: " + QApplication::clipboard()->text().replace("\n", " / "));
         else
@@ -533,6 +536,28 @@ private:
         say(QString("hex fields: ") + (isBelow(pattern, pattern, offset) ? "aligned" : "not aligned"));
         say(QString("hex buttons: ") + (areButtonsAligned() ? "aligned" : "not aligned"));
         return QString();
+    }
+
+    QString tellHexWidth()
+    {
+        const QHexView* view = hexArea() ? hexArea()->findChild<QHexView*>() : nullptr;
+        if (!view)
+            return "there is no hex view";
+        say("hex width: " + widthOfLines(view));
+        return QString();
+    }
+
+    // Whether a window is as wide as the lines of its hex view, with the scroll bar beside them: 8 digits of the
+    // offset, two characters and a space for each of 16 bytes, one for each in the text, and the room between them
+    static QString widthOfLines(const QHexView* view)
+    {
+        const int characters = 8 + 16 * 3 + 16 + 6;
+        const int lines = view->fontMetrics().size(Qt::TextSingleLine, QString(characters, ' ')).width();
+        const int spare = view->width() - view->verticalScrollBar()->sizeHint().width() - lines;
+        const int character = lines / characters;
+        if (view->horizontalScrollBar()->maximum() > 0)
+            return "too narrow";
+        return spare <= 2 * character ? QString("fits") : QString("%1 characters too wide").arg(spare / character);
     }
 
     // The buttons of the search have one size, and the one of the offset is as high and lies below all of them

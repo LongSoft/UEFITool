@@ -380,6 +380,30 @@ SCENARIOS = {
           > hex fields: aligned
           > hex buttons: aligned
         '''),
+    'width of the hex view': (files_of_volume, '''
+        open image.bin
+        select 0.0.1
+        font 6
+        do actionBodyHexView
+        tell hex width
+          > hex width: fits
+        answer close
+        font 9
+        do actionBodyHexView
+        tell hex width
+          > hex width: fits
+        answer close
+        font 14
+        do actionBodyHexView
+        tell hex width
+          > hex width: fits
+        answer close
+        select 0
+        do actionBodyHexView
+        tell hex width
+          > hex width: fits
+        answer close
+        '''),
     'menu of each type': (files_of_types, '''
         open image.bin
         select 0.0

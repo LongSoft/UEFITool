@@ -37,6 +37,8 @@ private slots:
     void showCopyMenu(const QPoint & position);
 
 private:
+    void fitWidth();
+
     QHexView* hexView;
 };
 
