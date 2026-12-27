@@ -28,7 +28,6 @@ struct RawAreaSearch;
 #define HP_FLASH_LOG_VALUE        0x534C4624UL // $FLS, the start of the marker
 #define HP_FLASH_LOG_MARKER       "$FLSHLOG"
 #define HP_FLASH_LOG_MARKER_SIZE  8
-#define HP_FLASH_LOG_MAX_SIZE     0x2000
 #define HP_FLASH_LOG_RECORD_START 0xAA
 #define HP_FLASH_LOG_RECORD_END   0xEE
 
@@ -40,7 +39,8 @@ struct RawAreaSearch;
 
 typedef struct HP_FLASH_LOG_HEADER_ {
     char Marker[HP_FLASH_LOG_MARKER_SIZE];
-    LE_UINT32 Unknown;
+    LE_UINT16 Version;
+    LE_UINT16 Size;  // Of the room for the log with this header, which ends its page
     LE_UINT32 Blank; // FFFFFFFFh
 } HP_FLASH_LOG_HEADER;
 

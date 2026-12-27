@@ -89,7 +89,7 @@ TEST_CASE("HP's signed backup of the boot block is found with the files or the v
         CHECK(model.headerSize(item) == 0x110);
         CHECK(model.rowCount(item) == cases[i].children);
         const std::string info = str(model.info(item));
-        CHECK((info.find("Marker: $FVBBSIG\nUnknown: 5050505h") != std::string::npos) == (i != 1));
+        CHECK((info.find("Marker: $FVBBSIG\nNumber: 5050505h") != std::string::npos) == (i != 1));
         CHECK((info.find("Marker: HP BB BFR OK") != std::string::npos) == (i == 1));
         CHECK(!hasMessage(parser, "Unaligned file"));
         CHECK(hasMessage(parser, "Non-UEFI data found in sections area") == (i < 2));

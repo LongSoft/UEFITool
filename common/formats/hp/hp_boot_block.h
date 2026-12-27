@@ -40,7 +40,7 @@ extern const UByteArray HP_BOOT_BLOCK_BIOS_FILE_GUID; // 6C2625BF-FCEF-4F5E-A3A0
 
 typedef struct HP_BOOT_BLOCK_HEADER_ {
     char Marker[8];
-    LE_UINT32 Unknown; // The last letters of the second marker
+    LE_UINT32 Number;  // The last letters of the second marker
     LE_UINT32 Size;    // Of the whole block
     UINT8 Signature[HP_SIGNATURE_SIZE];
 } HP_BOOT_BLOCK_HEADER;

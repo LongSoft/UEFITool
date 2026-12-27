@@ -49,25 +49,36 @@ bool readHpRomLayout(const UByteArray & data, const UINT32 offset, const UINT32 
     return true;
 }
 
-// The names of the types whose regions hold the same kind of item in every image, after that item
 static const struct {
     UINT32 type;
+    bool isAmdOnly; // Other images have the type too, but for something else
     const char* name;
 } HP_ROM_LAYOUT_TYPE_NAMES[] = {
-    { HP_ROM_LAYOUT_TYPE_MAIN_VOLUME, "Main volume" },
-    { HP_ROM_LAYOUT_TYPE_SIGNATURE_PAGE, "Signature page" },
-    { HP_ROM_LAYOUT_TYPE_NVRAM, "NVRAM" },
-    { HP_ROM_LAYOUT_TYPE_EC_FIRMWARE, "EC firmware" },
-    { HP_ROM_LAYOUT_TYPE_FET, "Firmware entry table" },
-    { HP_ROM_LAYOUT_TYPE_PSP_COMBO_DIRECTORY, "PSP combo directory" },
-    { HP_ROM_LAYOUT_TYPE_EC_FIRMWARE_2, "EC firmware" },
-    { HP_ROM_LAYOUT_TYPE_PCB, "Platform configuration block" },
+    { HP_ROM_LAYOUT_TYPE_MAIN_VOLUME, false, "Main volume" },
+    { HP_ROM_LAYOUT_TYPE_SIGNATURE_PAGE, false, "Signature page" },
+    { HP_ROM_LAYOUT_TYPE_BOOT_BLOCK_BACKUP, false, "Boot block backup" },
+    { HP_ROM_LAYOUT_TYPE_BOOT_BLOCK, false, "First boot block" },
+    { HP_ROM_LAYOUT_TYPE_PSP_DATA, true, "First PSP data" },
+    { HP_ROM_LAYOUT_TYPE_NVRAM, false, "First NVRAM" },
+    { HP_ROM_LAYOUT_TYPE_NVRAM_2, false, "Second NVRAM" },
+    { HP_ROM_LAYOUT_TYPE_MACHINE_DATA, false, "Machine data" },
+    { HP_ROM_LAYOUT_TYPE_EC_FIRMWARE, false, "First EC firmware" },
+    { HP_ROM_LAYOUT_TYPE_FET, false, "Firmware entry table" },
+    { HP_ROM_LAYOUT_TYPE_BOOT_BLOCK_2, false, "Second boot block" },
+    { HP_ROM_LAYOUT_TYPE_PSP_DATA_2, false, "Second PSP data" },
+    { HP_ROM_LAYOUT_TYPE_EC_FIRMWARE_2, false, "Second EC firmware" },
+    { HP_ROM_LAYOUT_TYPE_PCB, false, "Platform configuration block" },
+    { HP_ROM_LAYOUT_TYPE_FLASH_LOG, false, "Flash log" },
+    { HP_ROM_LAYOUT_TYPE_PSP_DIRECTORY, false, "PSP directory" },
+    { HP_ROM_LAYOUT_TYPE_PSP_DIRECTORY_2, false, "PSP directory" },
+    { HP_ROM_LAYOUT_TYPE_APOB, false, "APOB" },
+    { HP_ROM_LAYOUT_TYPE_PSP_DIRECTORY_3, false, "PSP directory" },
 };
 
-static UString hpRomLayoutTypeName(const UINT32 type)
+static UString hpRomLayoutTypeName(const UINT32 type, const bool isAmd)
 {
     for (size_t i = 0; i < sizeof(HP_ROM_LAYOUT_TYPE_NAMES) / sizeof(HP_ROM_LAYOUT_TYPE_NAMES[0]); i++) {
-        if (HP_ROM_LAYOUT_TYPE_NAMES[i].type == type)
+        if (HP_ROM_LAYOUT_TYPE_NAMES[i].type == type && (isAmd || !HP_ROM_LAYOUT_TYPE_NAMES[i].isAmdOnly))
             return UString(HP_ROM_LAYOUT_TYPE_NAMES[i].name);
     }
     return UString();
@@ -99,7 +110,8 @@ USTATUS parseHpRomLayoutFile(ParserContext & context, const UModelIndex & index)
     for (size_t i = 0; i < entries.size(); i++) {
         const HP_ROM_LAYOUT_ENTRY & entry = entries[i];
         const UINT32 offset = HP_ROM_LAYOUT_SIGNATURE_SIZE + (UINT32)i * entrySize;
-        const UString typeName = hpRomLayoutTypeName(entry.Type);
+        const UString typeName =
+            hpRomLayoutTypeName(entry.Type, encoding == ReferenceEncodings::AmdPhysicalAddress);
         ItemInfo entryInfo;
         if (typeName.isEmpty())
             entryInfo.hex("Type", entry.Type, 2);

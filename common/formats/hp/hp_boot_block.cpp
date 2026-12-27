@@ -104,7 +104,7 @@ USTATUS parseHpBootBlock(ParserContext & context, const UByteArray & data, const
     ItemInfo info;
     if (hasHpMarker(header.Marker, HP_BOOT_BLOCK_MARKER)) {
         info.text("Marker", UString(HP_BOOT_BLOCK_MARKER));
-        info.hex("Unknown", header.Unknown);
+        info.hex("Number", header.Number);
     }
     else {
         info.text("Marker", UString(HP_BOOT_BLOCK_MARKER2));

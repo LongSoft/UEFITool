@@ -47,7 +47,7 @@ UINT32 hpFlashLogSize(RawAreaSearch & search, const UINT32 offset)
     UINT32 size = sizeof(header);
     HP_FLASH_LOG_RECORD record;
     std::vector<char> data;
-    while (size < HP_FLASH_LOG_MAX_SIZE && readRecord(search.reader, (UINT64)offset + size, record, data))
+    while (readRecord(search.reader, (UINT64)offset + size, record, data) && size + record.Size <= header.Size)
         size += record.Size;
     return size == sizeof(header) ? 0 : size;
 }
@@ -77,6 +77,9 @@ USTATUS parseHpFlashLog(ParserContext & context, const UByteArray & data, const 
     // The names and versions in front of the end of an update are those of the update. One that wasn't finished
     // has no end, and is logged again when it is tried again
     const ByteReader reader(data);
+    HP_FLASH_LOG_HEADER header;
+    if (!reader.read(0, header))
+        return U_INVALID_PARAMETER;
     ItemInfo updateLines;
     UINT32 records = 0;
     UINT32 updates = 0;
@@ -102,6 +105,8 @@ USTATUS parseHpFlashLog(ParserContext & context, const UByteArray & data, const 
     }
 
     ItemInfo info;
+    info.number("Version", header.Version);
+    info.size("Room for the log", header.Size);
     info.number("Records", records);
     info.number("Updates", updates);
     info.add(updateLines);

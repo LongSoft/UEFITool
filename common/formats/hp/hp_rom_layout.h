@@ -42,7 +42,7 @@ typedef struct HP_ROM_LAYOUT_ENTRY_ {
     LE_UINT32 Reserved;
 } HP_ROM_LAYOUT_ENTRY;
 
-// The types whose regions hold the same kind of item in every image. Others lead to different kinds
+// The types that mean the same in every image, or in all AMD ones. Others lead to different kinds of items
 // clang-format off
 #define HP_ROM_LAYOUT_TYPE_MAIN_VOLUME         0x01 // The volume the $FVMNSIG page signs
 #define HP_ROM_LAYOUT_TYPE_SIGNATURE_PAGE      0x02 // The $FVMNSIG page
@@ -50,11 +50,19 @@ typedef struct HP_ROM_LAYOUT_ENTRY_ {
 #define HP_ROM_LAYOUT_TYPE_BOOT_BLOCK          0x04
 #define HP_ROM_LAYOUT_TYPE_PSP_DATA            0x05 // A volume in Intel images
 #define HP_ROM_LAYOUT_TYPE_NVRAM               0x06
+#define HP_ROM_LAYOUT_TYPE_NVRAM_2             0x07 // Can be blank
+#define HP_ROM_LAYOUT_TYPE_MACHINE_DATA        0x08 // With the flash log
 #define HP_ROM_LAYOUT_TYPE_EC_FIRMWARE         0x09
 #define HP_ROM_LAYOUT_TYPE_FET                 0x0A // AMD images only
-#define HP_ROM_LAYOUT_TYPE_PSP_COMBO_DIRECTORY 0x12 // AMD images only
+#define HP_ROM_LAYOUT_TYPE_BOOT_BLOCK_2        0x10 // Can be blank
+#define HP_ROM_LAYOUT_TYPE_PSP_DATA_2          0x12 // AMD images only
 #define HP_ROM_LAYOUT_TYPE_EC_FIRMWARE_2       0x14 // Another copy of the size of the first
 #define HP_ROM_LAYOUT_TYPE_PCB                 0x15 // AMD images only
+#define HP_ROM_LAYOUT_TYPE_FLASH_LOG           0x18 // A page in the machine's data
+#define HP_ROM_LAYOUT_TYPE_PSP_DIRECTORY       0x23 // AMD images only, as the next three
+#define HP_ROM_LAYOUT_TYPE_PSP_DIRECTORY_2     0x24
+#define HP_ROM_LAYOUT_TYPE_APOB                0x25
+#define HP_ROM_LAYOUT_TYPE_PSP_DIRECTORY_3     0x26
 // clang-format on
 
 // Restore previous packing rules

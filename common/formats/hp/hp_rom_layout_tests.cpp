@@ -87,7 +87,7 @@ TEST_CASE("The entries of HP's ROM layout are named after what their type leads 
 {
     std::vector<std::string> files;
     files.push_back(hpLayoutFile(hpLayoutEntry(0x01, 0xFF000000, 0x1000)
-                                 + hpLayoutEntry(0x0A, 0xFF001000, 0x1000)
+                                 + hpLayoutEntry(0x04, 0xFF001000, 0x1000)
                                  + hpLayoutEntry(0x2F, 0xFF002000, 0x1000)
                                  + std::string(16, '\0')));
     const UByteArray image = toBytes(topVolume(files));
@@ -101,7 +101,7 @@ TEST_CASE("The entries of HP's ROM layout are named after what their type leads 
         const char* type;
     } expected[] = {
         { "Main volume", "Type: 01h (Main volume)\n" },
-        { "Firmware entry table", "Type: 0Ah (Firmware entry table)\n" },
+        { "First boot block", "Type: 04h (First boot block)\n" },
         { "Type 2Fh", "Type: 2Fh\n" },
     };
     for (int i = 0; i < 3; i++) {
@@ -186,6 +186,7 @@ TEST_CASE("In an AMD image, HP's ROM layout addresses are those the PSP reads th
     const UModelIndex entry = model.index(0, 0, model.index(0, 0, layoutFile));
     const std::vector<REFERENCE_RECORD> references = referencesOf(model, entry);
     REQUIRE(references.size() == 1);
+    CHECK(str(model.name(entry)) == "First PSP data"); // Other images have a volume there
     CHECK(references[0].encoding == ReferenceEncodings::AmdPhysicalAddress);
     CHECK(references[0].value == 0xFFFE1000);
     CHECK(references[0].notFound == 0);

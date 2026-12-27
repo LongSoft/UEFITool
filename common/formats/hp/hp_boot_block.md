@@ -13,8 +13,8 @@ HP's signed backup of the boot block, or a block that only holds the signature o
 
 ## Where it is
 
-Between the volumes of the BIOS, behind a [signature page](hp_signature_page.md). Some Intel images have it in the code
-partition `OEMNCB`.
+Between the volumes of the BIOS, behind a [signature page](hp_signature_page.md). Some Intel images have it in the
+code partition `OEMNCB`.
 
 ## Example
 
@@ -31,7 +31,7 @@ Its info:
 
 ```
 Marker: $FVBBSIG
-Unknown: 16h
+Number: 16h
 Signature: valid
 Signed data: base 430110h, size CB99Bh (833947)
 ```
@@ -41,7 +41,7 @@ Signed data: base 430110h, size CB99Bh (833947)
 | Offset | Field | What |
 |--------|-------|------|
 | 0 | `Marker` | `$FVBBSIG`, or the first 8 letters of `HP BB BFR OK` |
-| 8 | `Unknown` | the last letters of the second marker |
+| 8 | `Number` | a number, or the last letters of the second marker |
 | 0Ch | `Size` | of the whole block |
 | 10h | `Signature` | 100h bytes, all zeros if there is none |
 | 110h | content | one of the three below |
@@ -53,8 +53,8 @@ Signed data: base 430110h, size CB99Bh (833947)
 | Nothing | a block of 1000h bytes with the signature of the boot block |
 
 The compressed sections of the files don't hold sections, but areas of the flash. One file, with the GUID
-6C2625BF-FCEF-4F5E-A3A0-7AB20086C4FB, holds the end of the flash. On AMD platforms it has the directories of the PSP in
-it, and is parsed as an AMD image.
+6C2625BF-FCEF-4F5E-A3A0-7AB20086C4FB, holds the end of the flash. On AMD platforms it has the directories of the
+PSP in it, and is parsed as an AMD image.
 
 ## How it is found
 
@@ -65,8 +65,8 @@ content has to be one of the three kinds.
 
 The signature, over one of these ranges:
 - **In a backup:** all its files.
-- **In a block without content:** from the end of the volume that the signature page in front of it signs to the end of
-  the flash. Without a valid page nothing tells the range.
+- **In a block without content:** from the end of the volume that the signature page in front of it signs to the
+  end of the flash. Without a valid page nothing tells the range.
 
 ## Messages
 
@@ -77,8 +77,8 @@ The signature, over one of these ranges:
 
 ## Decisions
 
-- **The end of an AMD flash is the one image that is parsed inside of a file**, because the directories in it can't be
-  reached in another way.
+- **The end of an AMD flash is the one image that is parsed inside of a file**, because the directories in it can't
+  be reached in another way.
 
 ## Not done yet
 
@@ -86,7 +86,9 @@ Nothing.
 
 ## Not known
 
-The field `Unknown`, and which data the signature in front of an LZMA stream covers.
+- What the field `Number` counts. The program that updates the BIOS and the file with the old header of the
+  backup have the same number.
+- Which data the signature in front of an LZMA stream covers.
 
 ## For the image builder
 

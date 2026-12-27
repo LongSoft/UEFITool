@@ -52,17 +52,28 @@ TEST_CASE("HP's flash log is one item that lists the updates it tells the end of
         + hpFlashLogRecord(0x1001, std::string("\x20\x24\x13\x07\x13\x03\x15", 7))
         + hpFlashLogRecord(0x1001, std::string("\x20\x25\x01\x31\x00\x00\x59", 7));
     const std::string cut = records.substr(0, records.size() - 1);
+    // Room for all records but the last one, and for half of it
+    std::string shortHeader = header;
+    put(shortHeader, 10, header.size() + records.size() - 6, 2);
+    std::string fullHeader = header;
+    put(fullHeader, 10, header.size() + records.size(), 2);
+    std::string noRoom = header;
+    put(noRoom, 10, header.size(), 2);
     const struct {
         std::string log;
         size_t size; // Of the item, or 0 if there is none
         const char* info;
     } cases[] = {
         { header + records, header.size() + records.size(),
-          "Records: 10\nUpdates: 3\nUpdate: 07.12.2024 13:03:15, 08A3D.BIN, F.18 -> F.22\n"
+          "Version: 1\nRoom for the log: F00h (3840)\nRecords: 10\nUpdates: 3\n"
+          "Update: 07.12.2024 13:03:15, 08A3D.BIN, F.18 -> F.22\n"
           "Update: invalid date, 08924F06 -> 08924F30\nUpdate: 31.01.2025 00:00:59\n" },
         { header + cut, header.size() + records.size() - 12, "Records: 9\nUpdates: 2\n" },
         { header + hpFlashLogRecord(0x1011), header.size() + 5, "Records: 1\nUpdates: 0\n" },
         { header, 0, "" },
+        { shortHeader + records, header.size() + records.size() - 12, "Records: 9\nUpdates: 2\n" },
+        { fullHeader + records, header.size() + records.size(), "Records: 10\nUpdates: 3\n" },
+        { noRoom + records, 0, "" },
         { std::string("$FLSHLOGH93u\x06\x80\x7B\x08", 16) + records, 0, "" },
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
