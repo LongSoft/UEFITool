@@ -60,6 +60,8 @@ BOOT_SECONDS = 120
 TESTS_AT_ONCE = 4  # For each machine
 # How much longer than a good boot to wait for one that must not come
 PATIENCE = 2
+# Firmware can crash in only some of its starts when a driver comes before one that it needs
+STARTS_OF_ANOTHER_ORDER = 10
 # How much the packed shell grows, and a PEI module: more than the pad files behind it hold, so the modules behind
 # it move
 SHELL_GROWTH, MODULE_GROWTH = 0x1000, 0x3000
@@ -554,10 +556,10 @@ def filled_up(images, name, firmware, rest):
     return Firmware(images.tools, path, images.work)
 
 
-def boot_step(images, name, prepared, step, lines, words):
-    """Whether a new driver runs that only fits with this step for more room, which the tool tells the user in
-    these words, and whether the prepared firmware boots without the driver too. The name is that of the machine
-    and of the test"""
+def boot_step(images, name, prepared, step, lines, words, starts=1):
+    """Whether a new driver runs in each of so many starts that only fits with this step for more room, which the
+    tool tells the user in these words, and whether the prepared firmware boots without the driver too. The name is
+    that of the machine and of the test"""
     file = '%s-%d' % (packed_volume(prepared)[0]['path'], step)
     r = images.run_builder(file, lines, prepared, ['--log'])
     out = r.stdout + r.stderr
@@ -566,8 +568,14 @@ def boot_step(images, name, prepared, step, lines, words):
     booted, seconds, text = images.boot(file + '-prepared', prepared.path)
     if not booted:
         return report(name + ', before it', False, seconds, text)
-    booted, seconds, text = images.boot(file, images.image_path(file))
-    return report(name, booted and bootcode.DRIVER_LINE in text, seconds, text)
+    total = 0
+    for start in range(1, starts + 1):
+        booted, seconds, text = images.boot(file, images.image_path(file))
+        total += seconds
+        if not booted or bootcode.DRIVER_LINE not in text:
+            which = ', start %d of %d' % (start, starts) if starts > 1 else ''
+            return report(name + which, False, seconds, text)
+    return report(name, True, total, text)
 
 
 def lines_of_driver(images, name, firmware, size=FOREIGN_SIZE):
@@ -622,7 +630,7 @@ def boot_reordered(images, machine):
     rest = room_to_leave(room_lacking(r.stdout + r.stderr), ORDER_STEP)
     prepared = filled_up(images, 'scattered-filled', mixed, rest)
     return boot_step(images, machine + ', drivers in another order', prepared, ORDER_STEP, lines,
-                     'Drivers start in another order than before')
+                     'Drivers start in another order than before', STARTS_OF_ANOTHER_ORDER)
 
 
 def boot_large(images, machine):

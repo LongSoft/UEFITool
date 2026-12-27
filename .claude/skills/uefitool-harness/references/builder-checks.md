@@ -244,6 +244,9 @@ that only the step under test can make room for, so a new step in front of it ca
 subject. Only the x86-64 firmware shows that a packed file can pass another one, as nothing passes one in a volume
 with a SEC core or the PEI core.
 
+An image whose drivers start in another order starts ten times (`STARTS_OF_ANOTHER_ORDER`). Firmware can crash in
+only some of its starts when a driver comes before one that it needs, so one good start proves nothing.
+
 The tests of hashes in `boot-test` put the verifier of the next section among the drivers, where it reads the flash
 of the running machine. `hashimages.py` makes the hash files a vendor's build would have, over the volume with the
 drivers. They lie in another volume, as no hash can cover itself. Three images are booted: as prepared, after

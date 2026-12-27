@@ -230,6 +230,40 @@ class Room(unittest.TestCase):
                 boottest.room_to_leave(lacking, step)
 
 
+class Starts(unittest.TestCase):
+    """How often an image has to start before a change of it counts as good"""
+
+    def started(self, outcomes, **more):
+        """The verdict, the lines printed, and how often the image with the driver was started, whose starts end
+        like this: whether it boots, and whether the driver runs"""
+        images = mock.Mock()
+        images.run_builder.return_value = mock.Mock(returncode=0, stdout='the words', stderr='')
+        ends = [(True, 1.0, b'')] + [(booted, 2.0, bootcode.DRIVER_LINE if runs else b'')
+                                     for booted, runs in outcomes]
+        images.boot.side_effect = ends
+        out = io.StringIO()
+        with mock.patch.object(boottest, 'packed_volume', return_value=[dict(path='0.1')]), \
+                mock.patch.object(boottest, 'room_lacking', return_value={boottest.ORDER_STEP: 0}), \
+                mock.patch.object(boottest, 'REPORTED', []), contextlib.redirect_stdout(out):
+            good = boottest.boot_step(images, 'a machine', mock.Mock(path='prepared'), boottest.ORDER_STEP, [],
+                                      'the words', **more)
+        return good, out.getvalue(), images.boot.call_count - 1
+
+    def test_an_image_starts_once_unless_more_starts_are_asked_for(self):
+        self.assertEqual(self.started([(True, True)] * 5)[::2], (True, 1))
+        good, out, count = self.started([(True, True)] * 5, starts=4)
+        self.assertEqual((good, count), (True, 4))
+        self.assertEqual(len(out.splitlines()), 1)
+        self.assertIn('(8.0 s)', out)  # Of all starts
+
+    def test_one_start_that_fails_is_a_failure_and_ends_the_test(self):
+        for bad in ((False, False), (False, True), (True, False)):
+            good, out, count = self.started([(True, True), (True, True), bad, (True, True)], starts=4)
+            self.assertEqual((good, count), (False, 3))
+            self.assertIn('start 3 of 4', out)
+            self.assertIn('FAILED', out)
+
+
 class Preparations(unittest.TestCase):
     def test_a_section_gets_a_stream_with_another_window_that_holds_the_same_data(self):
         section = b'\0\0\0\x02' + bytes(range(16)) + b'\x18\0\x01\0' + b'old stream'
