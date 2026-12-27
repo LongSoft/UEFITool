@@ -40,7 +40,7 @@ EXPECTED_ERRORS = {OTHER_SIZE: 'has to keep its size', NOT_PACKABLE: "can't be p
                    NEEDS_VERSION_3: 'is in a volume that has to stay one of version 2'}
 # What a hash or signature covers, or a range that can't be verified any more, as the item that gave its
 # addresses is gone
-HASHES = re.compile(r'\b(?:hash|hashes|signature|signed|verified)\b', re.I)
+HASHES = re.compile(r'\b(?:hash|hashes|signature|signed|verified|measures no volume)\b', re.I)
 DUPLICATE = re.compile(r'\bduplicate GUID\b')
 # Data that is read as a whole, so that it is wrong with bytes more or less
 WHOLE_DATA = re.compile(r'\b(?:Apriori file has size|Unaligned volume)\b')
