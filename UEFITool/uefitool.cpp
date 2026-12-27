@@ -1197,6 +1197,12 @@ void UEFITool::resetDocks()
 {
     selectedHexView.setReadOnly(true);
 
+    // A dock that is put next to another one keeps its old place as well, unless it is taken out first. That hides
+    // it
+    const QList<QDockWidget*> docks = findChildren<QDockWidget*>();
+    for (auto dock : docks)
+        removeDockWidget(dock);
+
     addDockWidget(Qt::LeftDockWidgetArea, ui->structureTreeDock);
     addDockWidget(Qt::RightDockWidgetArea, ui->infoDock);
     addDockWidget(Qt::BottomDockWidgetArea, ui->parserMessagesDock);
@@ -1205,8 +1211,10 @@ void UEFITool::resetDocks()
     tabifyDockWidget(ui->verificationDock, ui->finderMessagesDock);
     tabifyDockWidget(ui->finderMessagesDock, ui->bruteForceDock);
     tabifyDockWidget(ui->bruteForceDock, ui->builderMessagesDock);
-    ui->parserMessagesDock->raise();
     tabifyDockWidget(ui->infoDock, ui->hexViewDock);
+    for (auto dock : docks)
+        dock->setHidden(false);
+    ui->parserMessagesDock->raise();
     ui->infoDock->raise();
 
     QSize mainSize = size();
@@ -1221,13 +1229,13 @@ void UEFITool::resetDocks()
 
     QMargins margins = ui->structureTreeWidgetContents->layout()->contentsMargins();
 
-    for (auto dock : findChildren<QDockWidget*>()) {
+    for (auto dock : docks) {
         dock->setContentsMargins(0, 0, 0, 0);
         dock->layout()->setContentsMargins(0, 0, 0, 0);
         dock->widget()->setContentsMargins(0, 0, 0, 0);
         dock->widget()->layout()->setContentsMargins(margins);
         dock->setWindowFlags(dock->windowFlags() | Qt::WindowTitleHint);
-        dock->setHidden(false);
+        dock->setHidden(false); // New flags hide it again
         updateDock(dock);
     }
 }
