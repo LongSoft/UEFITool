@@ -134,6 +134,7 @@ SET(COMMON_SOURCES
  formats/intel/intel_pfr.cpp
  formats/intel/intel_pfr_update.cpp
  formats/intel/intel_platform_boot_policy.cpp
+ formats/intel/intel_thunderbolt_firmware.cpp
  formats/intel/intel_vbt.cpp
  formats/lenovo/lenovo_area_table.cpp
  formats/lenovo/lenovo_flash_map.cpp

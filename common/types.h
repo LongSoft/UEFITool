@@ -309,6 +309,7 @@ enum ItemTypes : UINT8 {
     HpBootCopyMark,
     // The settings from which the build of AMI firmware makes the manifests of Boot Guard
     AmiBootGuardSettings,
+    ThunderboltFirmware,
 };
 }
 

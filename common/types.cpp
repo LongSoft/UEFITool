@@ -170,6 +170,7 @@ UString itemTypeToUString(const UINT8 type)
         case Types::PpamManifest:               return UString("PPAM manifest");
         case Types::AmiSignOn:                  return UString("AMI sign-on");
         case Types::AmiBootGuardSettings:       return UString("AMI Boot Guard settings");
+        case Types::ThunderboltFirmware:        return UString("Thunderbolt controller firmware");
         case Types::DellComponent:              return UString("Dell component");
         case Types::VolumeTemplate:             return UString("Volume template");
         case Types::CorebootFlashMap:           return UString("Flash map");
@@ -486,6 +487,7 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
         case Types::KeyboardControllerFirmware:
         case Types::UsbControllerFirmware:
         case Types::UsbcControllerFirmware:
+        case Types::ThunderboltFirmware:
         case Types::ChipsetFirmware:
         case Types::PowerUnitFirmware:
             switch (subtype) {

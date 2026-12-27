@@ -370,3 +370,4 @@ The builder has no messages yet. An earlier one used the numbers 001 to 019, so 
 | CTRL-024 | error | HP controller firmware HSS signature of the code is invalid |  |
 | CTRL-025 | error | ... header checksum is invalid | Huawei/Lenovo, a package |
 | CTRL-026 | error | ... firmware checksum is invalid | Huawei/Lenovo, a package |
+| CTRL-027 | error | ... signature is invalid | Intel Thunderbolt |

@@ -89,6 +89,7 @@ bool isControllerFirmware(const UINT8 type)
         case Types::KeyboardControllerFirmware:
         case Types::UsbControllerFirmware:
         case Types::UsbcControllerFirmware:
+        case Types::ThunderboltFirmware:
         case Types::ChipsetFirmware:
         case Types::PowerUnitFirmware:          return true;
         default:                                return false;

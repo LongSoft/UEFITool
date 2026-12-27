@@ -13,7 +13,7 @@ its own. This one is about what those formats share.
 | HP | [embedded controllers and Super I/O](../hp/hp_controller_firmware.md) |
 | Huawei, Lenovo | [embedded controllers](../huawei/huawei_controller_firmware.md) |
 | Infineon | [USB-C](infineon_firmware.md) |
-| Intel | [power unit of Cedarview processors](../intel/intel_punit_firmware.md) |
+| Intel | [power unit of Cedarview processors](../intel/intel_punit_firmware.md), [Thunderbolt](../intel/intel_thunderbolt_firmware.md) |
 | Insyde | [keyboard controllers](../insyde/insyde_keyboard_firmware.md) |
 | ITE | [embedded controllers and Super I/O](ite_firmware.md) |
 | Microchip | [embedded controllers](microchip_firmware.md) |
@@ -35,6 +35,7 @@ The kind of controller is the item type, and its maker the subtype, such as `Sms
 | `KeyboardControllerFirmware` | Keyboard controller firmware |
 | `UsbControllerFirmware` | USB controller firmware |
 | `UsbcControllerFirmware` | USB-C controller firmware |
+| `ThunderboltFirmware` | Thunderbolt controller firmware |
 | `ChipsetFirmware` | Chipset firmware |
 | `PowerUnitFirmware` | Power unit firmware |
 | `ControllerFirmware` | Controller firmware, when nothing tells the kind |

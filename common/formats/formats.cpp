@@ -83,6 +83,7 @@
 #include "intel/intel_pfr.h"
 #include "intel/intel_pfr_update.h"
 #include "intel/intel_platform_boot_policy.h"
+#include "intel/intel_thunderbolt_firmware.h"
 #include "intel/intel_vbt.h"
 #include "lenovo/lenovo_area_table.h"
 #include "lenovo/lenovo_flash_map.h"
@@ -284,6 +285,8 @@ static const RawAreaFormat formatTable[] = {
       infineonFlashSize, parseInfineonFlash },
     { INFINEON_FIRMWARE_SIGNATURE, WHOLE_VALUE, sizeof(UINT32), Types::UsbcControllerFirmware, 0,
       infineonFirmwareSize, parseInfineonFirmware },
+    { THUNDERBOLT_LABEL_VALUE, WHOLE_VALUE, THUNDERBOLT_LABEL_OFFSET, Types::ThunderboltFirmware, 0,
+      intelThunderboltFirmwareSize, parseIntelThunderboltFirmware },
     { TI_FIRMWARE_SIGNATURE, WHOLE_VALUE, 0, Types::UsbcControllerFirmware, 0,
       tiFirmwareSize, parseTiFirmware },
     { TI_CHAIN_SIGNATURE, WHOLE_VALUE, 0, Types::UsbcControllerFirmware, 0,

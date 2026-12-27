@@ -61,6 +61,7 @@ TEST_CASE("Every kind of controller has an item type of its own, and its maker i
         { Types::KeyboardControllerFirmware, "Keyboard controller firmware" },
         { Types::UsbControllerFirmware, "USB controller firmware" },
         { Types::UsbcControllerFirmware, "USB-C controller firmware" },
+        { Types::ThunderboltFirmware, "Thunderbolt controller firmware" },
         { Types::ChipsetFirmware, "Chipset firmware" },
     };
     for (size_t i = 0; i < sizeof(kinds) / sizeof(kinds[0]); i++) {
