@@ -2188,6 +2188,21 @@ SCENARIOS = {
         tell clipboard
           > clipboard: Hex pattern*
         '''),
+    'extract to a full disk': (files_of_volume, '''
+        open image.bin
+        write older.bin kept
+        select 0
+        disk-room 4096
+        do actionExtract
+        file older.bin
+        answer Yes
+        tell dialog
+          > dialog: message | Can't write */older.bin | OK*
+        answer OK
+        disk-room
+        tell file older.bin
+          > file: kept
+        '''),
     'report': (files_of_names, '''
         open image.bin
         do actionGenerateReport

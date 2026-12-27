@@ -981,16 +981,10 @@ void UEFITool::extract(const UINT8 mode)
     if (path.trimmed().isEmpty())
         return;
 
-    QFile outputFile;
-    outputFile.setFileName(path);
-    if (!outputFile.open(QFile::WriteOnly)) {
-        QMessageBox::critical(this, tr("Extraction failed"), tr("Can't open output file for rewriting"),
-                              QMessageBox::Ok);
+    if (!writeFile(uToUtf8(path), extracted)) {
+        QMessageBox::critical(this, tr("Extraction failed"), tr("Can't write %1").arg(path), QMessageBox::Ok);
         return;
     }
-    outputFile.resize(0);
-    outputFile.write(extracted);
-    outputFile.close();
 
     extractDir = QFileInfo(path).absolutePath();
 }

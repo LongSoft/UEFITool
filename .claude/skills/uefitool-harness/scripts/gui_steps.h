@@ -41,6 +41,7 @@
 //                               item selected, and closes what it opens. Prints the gray ones and which keys fail
 //   compare FILE FILE           prints whether two files have the same bytes
 //   write FILE TEXT             gives a file another content
+//   disk-room [BYTES]           lets no file grow above this size, as on a full disk, or ends that. Not on Windows
 //   lock FILE                   makes a file that nobody can read
 //   link FILE NEW               gives a file another name
 //   damage FILE OFFSET          changes a byte of a file, at an offset in hex digits
@@ -76,7 +77,11 @@
 #define GUI_STEPS_H
 
 #include <QtWidgets>
+#include <csignal>
 #include <cstdlib>
+#ifndef Q_OS_WIN
+#include <sys/resource.h>
+#endif
 #include "imagechanger.h"
 #include "uefitool.h"
 
@@ -317,6 +322,8 @@ private:
             return tell(rest.section(' ', 0, 0), rest.section(' ', 1));
         else if (step == "compare")
             say("compare: " + comparison(rest.section(' ', 0, 0), rest.section(' ', 1)));
+        else if (step == "disk-room")
+            return limitFiles(rest);
         else if (step == "lock")
             lock(rest);
         else if (step == "link")
@@ -758,6 +765,20 @@ private:
 
     // Runs UEFIBuild on an image with a list, and allows risks. The files of a list are relative to its own
     // folder, wherever the program runs
+    static QString limitFiles(const QString & size)
+    {
+#ifdef Q_OS_WIN
+        Q_UNUSED(size)
+        return "Windows has no such limit";
+#else
+        signal(SIGXFSZ, SIG_IGN); // Writing fails then, as on a full disk, and doesn't end the program
+        struct rlimit limit;
+        getrlimit(RLIMIT_FSIZE, &limit);
+        limit.rlim_cur = size.isEmpty() ? limit.rlim_max : (rlim_t)size.toULongLong();
+        return setrlimit(RLIMIT_FSIZE, &limit) == 0 ? "" : "the limit can't be set";
+#endif
+    }
+
     // Nobody can read the file afterwards. Windows knows only a write protection, and Qt refuses to take more
     static void lock(const QString & file)
     {
