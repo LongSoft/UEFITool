@@ -73,7 +73,7 @@ def capsule_with_unparseable_image():
 # Base images of the crafted images made from corpus images, by SHA-256
 EVSA_BASE = '92d36980ae6619b64f2288f3fc0da8a934e1a1977b2c5d9a4e8123c3db13bbf8'
 INSYDE_BASE = '9a12db4381ce5ee989716e7dae0fce6fbc25d4f38e9530a1b364b0a07009f0df'
-FLASH_MAP_VARIABLE_BASE = '21e7d04f12fb5b01c4f7e926038ddcca6fd8b158945d9ae0f86f592f16517392'
+FLASH_MAP_VARIABLE_BASE = '0000000000000000000000000000000000000000000000000000000000000000'
 
 
 def corpus_image(corpus, sha256):
@@ -110,7 +110,7 @@ def phoenix_flash_map_variables(corpus):
     PartNumber variable holding a flash map header that claims an entry it has no room for. A flash map in a
     variable was shown as plain data."""
     b = bytearray(open(corpus_image(corpus, FLASH_MAP_VARIABLE_BASE), 'rb').read())
-    flash_map, part_number = 0x4AE43A, 0x4AE12E
+    flash_map, part_number = 0x4AE122, 0x4ADE16
     assert b[flash_map + 0xC:flash_map + 0x16] == b'_FLASH_MAP' and b[part_number] == 0xEF, \
         'unexpected base image content'
     struct.pack_into('<H', b, flash_map + 0xC + 10, 20)
