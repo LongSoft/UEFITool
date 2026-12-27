@@ -168,6 +168,13 @@ def files_with_many_warnings():
     return files
 
 
+def files_with_one_message():
+    """An image with a file whose header has a wrong checksum"""
+    wrong = bytearray(ffs('A', b'a' * 32))
+    wrong[0x10] ^= 0xFF
+    return {'image.bin': make_crafted.volume([bytes(wrong), ffs('B', b'b' * 32)])}
+
+
 def files_of_copies():
     """An image with the same file in two volumes, and one of that name with other contents in a third"""
     files = files_of_volume()
@@ -2142,6 +2149,44 @@ SCENARIOS = {
           > recent: none
         tell action actionClearRecentlyOpenedFilesList
           > action: Clear recently opened files list gray
+        '''),
+    'copy without a chosen message': (files_with_one_message, '''
+        open image.bin
+        copy precious
+        hover parserMessagesListWidget 0
+        tell action actionMessagesCopy
+          > action: Copy gray
+        key Ctrl+Shift+C
+        empty-menu parserMessagesListWidget
+          > empty-menu: Copy all, Clear
+        tell clipboard
+          > clipboard: precious
+        '''),
+    'messages by key and from the Action menu': (files_with_one_message, '''
+        open image.bin
+        copy precious
+        list-menu parserMessagesListWidget 0
+          > list-menu: Copy, Copy all, Clear
+        do actionMessagesCopy
+        tell clipboard
+          > clipboard: *FILE-009: *
+        copy precious
+        key Ctrl+Alt+C
+        tell clipboard
+          > clipboard: *FILE-009: * /*
+        key Ctrl+Backspace
+        tell list parserMessagesListWidget
+          > list: empty
+        tell action actionMessagesCopyAll
+          > action: Copy all gray
+        do actionSearch
+        page Hex pattern
+        type hexEdit AAAA
+        answer OK
+        hover finderMessagesListWidget 0
+        key Ctrl+Alt+C
+        tell clipboard
+          > clipboard: Hex pattern*
         '''),
     'report': (files_of_names, '''
         open image.bin

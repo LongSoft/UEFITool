@@ -213,14 +213,15 @@ UEFITool::UEFITool(QWidget* parent)
             SLOT(populateUi(const QItemSelection &)));
     connect(ui->parserMessagesListWidget, SIGNAL(itemDoubleClicked(QListWidgetItem*)), this,
             SLOT(scrollTreeView(QListWidgetItem*)));
-    connect(ui->parserMessagesListWidget, SIGNAL(itemEntered(QListWidgetItem*)), this,
-            SLOT(enableMessagesCopyActions(QListWidgetItem*)));
     connect(ui->finderMessagesListWidget, SIGNAL(itemDoubleClicked(QListWidgetItem*)), this,
             SLOT(scrollTreeView(QListWidgetItem*)));
-    connect(ui->finderMessagesListWidget, SIGNAL(itemEntered(QListWidgetItem*)), this,
-            SLOT(enableMessagesCopyActions(QListWidgetItem*)));
     connect(ui->verificationTableWidget, SIGNAL(itemDoubleClicked(QTableWidgetItem*)), this,
             SLOT(scrollTreeView(QTableWidgetItem*)));
+    for (QAbstractItemView* view : messageViews()) {
+        connect(view, &QAbstractItemView::entered, this, [this, view]() { useMessages(view); });
+        connect(view->selectionModel(), &QItemSelectionModel::currentChanged, this,
+                [this, view]() { useMessages(view); });
+    }
     // The brute-force table is there to find items, so a click or a move to another row selects the item
     connect(ui->bruteForceTableWidget, SIGNAL(itemClicked(QTableWidgetItem*)), this,
             SLOT(scrollTreeView(QTableWidgetItem*)));
@@ -298,7 +299,7 @@ void UEFITool::init()
     ui->verificationTableWidget->setRowCount(0);
     ui->verificationTableWidget->setColumnCount(0);
     ui->verificationTableWidget->horizontalHeader()->setSortIndicator(-1, Qt::AscendingOrder);
-    contextEventWidget = nullptr;
+    useMessages(nullptr);
     bool wayland = QGuiApplication::platformName().contains("wayland", Qt::CaseInsensitive);
     for (auto dock : findChildren<QDockWidget*>()) {
         enableDock(dock, false);
@@ -322,7 +323,6 @@ void UEFITool::init()
     ui->actionExportTree->setEnabled(false);
     ui->menuItemActions->setEnabled(false);
     fillReferencedItems(QModelIndex());
-    ui->menuMessageActions->setEnabled(false);
     ui->actionHashes->setEnabled(false);
 
     // Create new model, which the view gets once the image is parsed ...
@@ -1401,12 +1401,22 @@ void UEFITool::parseImage(const QByteArray & buffer, const QString & path)
     }
 }
 
-void UEFITool::enableMessagesCopyActions(QListWidgetItem* item)
+// The menu "Messages" is for the list or table of messages that was used last, by the mouse or the keys
+void UEFITool::useMessages(QAbstractItemView* const view)
 {
-    ui->menuMessageActions->setEnabled(item != NULL);
-    ui->actionMessagesCopy->setEnabled(item != NULL);
-    ui->actionMessagesCopyAll->setEnabled(item != NULL);
-    ui->actionMessagesClear->setEnabled(item != NULL);
+    messagesView = view;
+    const bool hasLines = view && view->model()->rowCount() > 0;
+    ui->menuMessageActions->setEnabled(hasLines);
+    ui->actionMessagesCopy->setEnabled(hasLines && view->currentIndex().isValid());
+    ui->actionMessagesCopyAll->setEnabled(hasLines);
+    ui->actionMessagesClear->setEnabled(hasLines && qobject_cast<QListWidget*>(view));
+}
+
+// The tabs with lines that can be copied
+std::vector<QAbstractItemView*> UEFITool::messageViews() const
+{
+    return { ui->parserMessagesListWidget, ui->finderMessagesListWidget, ui->bruteForceTableWidget,
+             ui->verificationTableWidget };
 }
 
 // A table row as text, with its cells separated by tabs, or the table's header for row -1
@@ -1422,45 +1432,40 @@ static QString tableRowText(const QTableWidget* table, const int row)
 
 void UEFITool::copyMessage()
 {
-    clipboard->clear();
-
-    if (QListWidget* list = qobject_cast<QListWidget*>(contextEventWidget)) // Tabs with messages
-        clipboard->setText(list->currentItem()->text());
-    else if (QTableWidget* table = qobject_cast<QTableWidget*>(contextEventWidget)) // FIT and Brute-force tabs
-        clipboard->setText(tableRowText(table, table->currentRow()));
+    if (!messagesView || !messagesView->currentIndex().isValid())
+        return;
+    const int row = messagesView->currentIndex().row();
+    if (QListWidget* list = qobject_cast<QListWidget*>(messagesView)) // Tabs with messages
+        clipboard->setText(list->item(row)->text());
+    else if (QTableWidget* table = qobject_cast<QTableWidget*>(messagesView)) // FIT and Brute-force tabs
+        clipboard->setText(tableRowText(table, row));
 }
 
 void UEFITool::copyAllMessages()
 {
+    if (!messagesView || messagesView->model()->rowCount() == 0)
+        return;
     QString text;
-    clipboard->clear();
-
-    if (QListWidget* list = qobject_cast<QListWidget*>(contextEventWidget)) { // Tabs with messages
+    if (QListWidget* list = qobject_cast<QListWidget*>(messagesView)) { // Tabs with messages
         for (int i = 0; i < list->count(); i++)
             text.append(list->item(i)->text()).append("\n");
-        clipboard->setText(text);
     }
-    else if (QTableWidget* table = qobject_cast<QTableWidget*>(contextEventWidget)) { // FIT and Brute-force tabs
-        text.append(tableRowText(table, -1)).append("\n");
-        for (int row = 0; row < table->rowCount(); row++)
+    else if (QTableWidget* table = qobject_cast<QTableWidget*>(messagesView)) { // FIT and Brute-force tabs
+        for (int row = -1; row < table->rowCount(); row++)
             text.append(tableRowText(table, row)).append("\n");
-        clipboard->setText(text);
     }
+    clipboard->setText(text);
 }
 
 void UEFITool::clearMessages()
 {
     // The parser's messages are shown once, right after parsing, so clearing their list is enough. The next
     // search or build shows the messages of the earlier ones again
-    if (QListWidget* list = qobject_cast<QListWidget*>(contextEventWidget))
+    if (QListWidget* list = qobject_cast<QListWidget*>(messagesView))
         list->clear();
-    if (contextEventWidget == ui->finderMessagesListWidget && ffsFinder) // Search tab
+    if (messagesView == ui->finderMessagesListWidget && ffsFinder) // Search tab
         ffsFinder->clearMessages();
-
-    ui->menuMessageActions->setEnabled(false);
-    ui->actionMessagesCopy->setEnabled(false);
-    ui->actionMessagesCopyAll->setEnabled(false);
-    ui->actionMessagesClear->setEnabled(false);
+    useMessages(messagesView);
 }
 
 // The search runs as part of a parse, so the image parsed last is parsed again with it, and the next image opened
@@ -1690,36 +1695,19 @@ void UEFITool::contextMenuEvent(QContextMenuEvent* event)
         return;
 
     QPoint gp = event->globalPos();
-    for (QListWidget* list : { ui->parserMessagesListWidget, ui->finderMessagesListWidget }) {
+    for (QAbstractItemView* view : messageViews()) {
         // The checks involving underMouse do not work well enough on macOS, and result in right-click sometimes
         // not showing any context menu at all. Most likely it is a bug in Qt, which does not affect other systems.
         // For this reason we reimplement this manually. The docks of a tab group lie on top of each other, so
-        // only the list in front takes the click
-        if (list->isVisible() && list->rect().contains(list->mapFromGlobal(gp))) {
-            contextEventWidget = list;
-            QListWidgetItem* item = list->itemAt(list->mapFromGlobal(gp));
-            if (item)
-                enableMessagesCopyActions(item);
-            ui->menuMessageActions->exec(gp);
-            contextEventWidget = nullptr;
-            break;
-        }
-    }
-
-    // The tables copy their rows as text with the same menu. A right click makes its row the current one
-    for (QTableWidget* table : { ui->bruteForceTableWidget, ui->verificationTableWidget }) {
-        if (!table->isVisible() || !table->rect().contains(table->mapFromGlobal(gp)))
+        // only the view in front takes the click
+        if (!view->isVisible() || !view->rect().contains(view->mapFromGlobal(gp)))
             continue;
-        contextEventWidget = table;
-        QTableWidgetItem* item = table->itemAt(table->viewport()->mapFromGlobal(gp));
-        if (item)
-            table->setCurrentItem(item);
-        ui->menuMessageActions->setEnabled(true);
-        ui->actionMessagesCopy->setEnabled(item != NULL);
-        ui->actionMessagesCopyAll->setEnabled(table->rowCount() > 0);
-        ui->actionMessagesClear->setEnabled(false);
+        // A right click makes its line the current one
+        const QModelIndex line = view->indexAt(view->viewport()->mapFromGlobal(gp));
+        if (line.isValid())
+            view->setCurrentIndex(line);
+        useMessages(view);
         ui->menuMessageActions->exec(gp);
-        contextEventWidget = nullptr;
         return;
     }
 

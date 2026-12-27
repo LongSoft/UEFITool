@@ -115,7 +115,6 @@ private slots:
 
     void copyMessage();
     void copyAllMessages();
-    void enableMessagesCopyActions(QListWidgetItem* item);
     void clearMessages();
 
     void copyItemName();
@@ -170,7 +169,7 @@ private:
     QList<QPersistentModelIndex> itemsBack; // That a jump to another item left, the last one at the end
     QList<QPersistentModelIndex> itemsForward;
     QClipboard* clipboard;
-    QWidget* contextEventWidget;
+    QAbstractItemView* messagesView; // The list or table of messages that was used last
     QStringList recentFiles;
     QList<QAction*> recentFileActions;
     QTimer dockTimer;
@@ -250,6 +249,8 @@ private:
     void saveChanges();
     void forgetLists(const std::vector<NumberedChange> & changes);
     std::string problemWithOutput(const QString & path, const bool isList) const;
+    std::vector<QAbstractItemView*> messageViews() const;
+    void useMessages(QAbstractItemView* view);
     void showNewChange();
     void showRefusal();
     bool waitForCheck();

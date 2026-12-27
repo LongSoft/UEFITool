@@ -27,6 +27,8 @@
 //   tell recent                 prints the recently opened files of the File menu
 //   tell file FILE              prints the lines of a text file
 //   list-menu NAME LINE [ENTRY] opens the right-click menu of such a list on a line, counted from 0
+//   empty-menu NAME [ENTRY]     the same below its last line
+//   hover NAME LINE             moves the mouse over a line of such a list
 //   double-click-list NAME LINE clicks twice on a line of such a list
 //   page TEXT                   shows a page of the dialog in front
 //   type FIELD TEXT             writes into a field of the dialog in front, by its object name
@@ -281,6 +283,10 @@ private:
             return openMenu(tabView(), "line-menu", rest);
         else if (step == "list-menu")
             return openListMenu(rest.section(' ', 0, 0), rest.section(' ', 1, 1).toInt(), rest.section(' ', 2));
+        else if (step == "empty-menu")
+            return openEmptyMenu(rest.section(' ', 0, 0), rest.section(' ', 1));
+        else if (step == "hover")
+            return hover(rest.section(' ', 0, 0), rest.section(' ', 1).toInt());
         else if (step == "double-click-list")
             return doubleClickList(rest.section(' ', 0, 0), rest.section(' ', 1).toInt());
         else if (step == "page")
@@ -443,6 +449,12 @@ private:
     {
         if (!view || !view->currentIndex().isValid())
             return "no line is selected";
+        return openMenuAt(view, placeOf(view, view->currentIndex()), name, entry);
+    }
+
+    QString openMenuAt(QAbstractItemView* view, const QPoint & place, const QString & name,
+                       const QString & entry)
+    {
         QString problem = "no menu opens";
         QTimer::singleShot(STEP_MS, &window, [&]() {
             QMenu* menu = openedMenu();
@@ -461,11 +473,18 @@ private:
             if (chosen)
                 chosen->trigger();
         });
-        const QPoint place = placeOf(view, view->currentIndex());
         QContextMenuEvent event(QContextMenuEvent::Mouse, place, view->viewport()->mapToGlobal(place));
         QApplication::sendEvent(view->viewport(), &event);
         pause();
         return problem;
+    }
+
+    static void raiseDockOf(QWidget* widget)
+    {
+        for (QWidget* above = widget; above; above = above->parentWidget()) {
+            if (QDockWidget* dock = qobject_cast<QDockWidget*>(above))
+                dock->raise();
+        }
     }
 
     // A line of a list or table of messages
@@ -473,10 +492,7 @@ private:
     {
         if (!view || !view->model())
             return QModelIndex();
-        for (QWidget* above = view; above; above = above->parentWidget()) {
-            if (QDockWidget* dock = qobject_cast<QDockWidget*>(above))
-                dock->raise();
-        }
+        raiseDockOf(view);
         const QModelIndex index = view->model()->index(line, 0);
         if (index.isValid())
             bringToView(view, index);
@@ -489,6 +505,30 @@ private:
         if (!lineOf(view, line).isValid())
             return "there is no such line";
         return openMenu(view, "list-menu", entry);
+    }
+
+    QString openEmptyMenu(const QString & name, const QString & entry)
+    {
+        QAbstractItemView* view = window.findChild<QAbstractItemView*>(name);
+        raiseDockOf(view);
+        const QPoint place = view ? view->viewport()->rect().bottomLeft() + QPoint(2, -2) : QPoint();
+        if (!view || view->indexAt(place).isValid())
+            return "there is no empty place";
+        return openMenuAt(view, place, "empty-menu", entry);
+    }
+
+    QString hover(const QString & name, const int line)
+    {
+        QAbstractItemView* view = window.findChild<QAbstractItemView*>(name);
+        raiseDockOf(view);
+        const QModelIndex index = view ? view->model()->index(line, 0) : QModelIndex();
+        if (!index.isValid())
+            return "there is no such line";
+        const QPoint place = placeOf(view, index);
+        QMouseEvent move(QEvent::MouseMove, place, view->viewport()->mapToGlobal(place), Qt::NoButton,
+                         Qt::NoButton, Qt::NoModifier);
+        QApplication::sendEvent(view->viewport(), &move);
+        return QString();
     }
 
     QString doubleClickList(const QString & name, const int line)
