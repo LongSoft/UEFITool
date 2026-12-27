@@ -91,6 +91,8 @@ void pspAddFileParts(ParserContext & context, const UByteArray & data, const PSP
                      const UModelIndex & fileIndex);
 bool pspNextUnlistedFile(const UByteArray & data, const UINT32 dataOffset, const UINT32 start,
                          PSP_FILE_ITEM & file);
+// Whether one of the files that wait for the volumes to be parsed has just the place and size of the item
+bool pspListsItem(ParserContext & context, const UModelIndex & index);
 void pspAddDeferredFiles(ParserContext & context, const UByteArray & amdImage, const UModelIndex & index);
 // Marks an item where decompressed data begins when it holds a BIOS image the PSP decompresses, before
 // anything in the data is parsed

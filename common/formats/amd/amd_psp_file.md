@@ -24,6 +24,8 @@ the BIOS binary, which the PSP may decompress before the x86 side starts.
   side starts, so the items in it have fixed addresses, and the last VTF of the image can be among them. The
   entry can also lead to the data of a zlib GUIDed section in a volume.
 - **Files inside volumes wait:** they are added into the item that holds their range once the volume is parsed.
+  Data in a section that has just the place and size of such a file is no unknown data, so SEC-001 isn't given for
+  it.
 - **The start of a volume** is a file of the directory too, often the BIOS NV storage: its entry covers the header
   of the volume and the variable store, but not the rest. The volume shows both, so it gets a line about the entry,
   and the entry one about the volume.

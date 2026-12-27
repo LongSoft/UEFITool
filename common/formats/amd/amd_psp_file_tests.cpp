@@ -38,6 +38,7 @@
 #include "../../databases.h"
 #include "../../parserinvariants.h"
 #include "../uefi/uefi_pe.h"
+#include "../uefi/uefi_section.h"
 #include "../../resolver.h"
 #include "../../third-party/zlib/zlib.h"
 #include "../../treemodel.h"
@@ -233,6 +234,54 @@ TEST_CASE("What a directory of an AMD image finds in a volume is pinned to its a
         const std::vector<PIN_RECORD> pins = pinsOf(model, found);
         REQUIRE(pins.size() == 1);
         CHECK(pins[0].reason == PinReasons::LocatedByAddress);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
+TEST_CASE("Unknown data of a section is reported unless a directory of an AMD image lists just this data")
+{
+    const std::string data(0x200, '\0');
+    std::string guided(sizeof(EFI_GUID_DEFINED_SECTION), '\0');
+    guided.replace(0, sizeof(EFI_GUID), std::string(sizeof(EFI_GUID), '\x33'));
+    const size_t dataOffset = sizeof(EFI_COMMON_SECTION_HEADER) + guided.size();
+    put(guided, offsetof(EFI_GUID_DEFINED_SECTION, DataOffset), dataOffset, 2);
+    std::vector<std::string> files;
+    files.push_back(ffsFile(0x52, EFI_FV_FILETYPE_RAW, std::string(0x800, 'x')));
+    files.push_back(ffsFile(0x53, EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_GUID_DEFINED, guided + data)));
+    const std::string volume = ffsVolume(files);
+    const UINT32 volumeOffset = 0x30000;
+    const UINT32 dataStart = volumeOffset + (UINT32)(volume.find(guided) + guided.size());
+    // The place of the listed file is counted from the data. The last one is in the file in front
+    const struct {
+        int offset;
+        UINT32 size;
+        bool isListed;
+    } cases[] = {
+        { 0, 0x200, true },
+        { 0, 0x1F0, false },
+        { 0x10, 0x1F0, false },
+        { -0x400, 0x200, false },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string bytes(0x40000, '\xFF');
+        bytes.replace(volumeOffset, volume.size(), volume);
+        std::string entry(sizeof(AMD_BIOS_DIRECTORY_ENTRY), '\0');
+        entry[offsetof(AMD_BIOS_DIRECTORY_ENTRY, Type)] = (char)AMD_BIOS_BIN;
+        put(entry, offsetof(AMD_BIOS_DIRECTORY_ENTRY, Size), cases[i].size, 4);
+        const UINT32 place = (UINT32)((int)dataStart + cases[i].offset);
+        put(entry, offsetof(AMD_BIOS_DIRECTORY_ENTRY, AddressMode), 0xFFFC0000 + place, 8);
+        placeAmdDirectories(bytes, std::vector<std::string>(1, entry));
+        const UByteArray image = toBytes(bytes);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        const UModelIndex listed = firstItem(model, Types::PspFile);
+        REQUIRE(listed.isValid());
+        CHECK(model.base(listed) == place);
+        CHECK(model.fullSize(listed) == cases[i].size);
+        CHECK((model.type(model.parent(listed)) == Types::Section) == cases[i].isListed);
+        CHECK(hasMessage(parser, "Non-UEFI data found in sections area") == !cases[i].isListed);
         CHECK(ParserInvariants(&model).verify(image).empty());
     }
 }

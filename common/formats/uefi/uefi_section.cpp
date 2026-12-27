@@ -229,8 +229,10 @@ USTATUS parseSections(ParserContext & context, const UByteArray & sections, cons
             const UModelIndex dataIndex = model->addItem(
                 fileHeaderSize + sectionOffset, Types::Padding, Subtypes::DataPadding, UString("Non-UEFI data"),
                 UString(), UString(), UByteArray(), sections.mid(sectionOffset), UByteArray(), index);
-            context.msgWarning(SectionMessages::NonUefiData, UString("Non-UEFI data found in sections area"),
-                               dataIndex);
+            // What a directory of an AMD image lists in just this place becomes its file after the volumes
+            if (!pspListsItem(context, dataIndex))
+                context.msgWarning(SectionMessages::NonUefiData, UString("Non-UEFI data found in sections area"),
+                                   dataIndex);
             break;
         }
 

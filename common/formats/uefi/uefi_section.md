@@ -89,7 +89,7 @@ first, and taken for other data when they don't fit it.
 
 | Number | Level | Message | Where |
 |---|---|---|---|
-| SEC-001 | warning | Non-UEFI data found in sections area |  |
+| SEC-001 | warning | Non-UEFI data found in sections area | not for data that an AMD directory lists |
 | SEC-002 | error | Section header parsing failed with error ... |  |
 | SEC-003 | warning | Unexpected bytes found in section alignment area, should all be 00h |  |
 | SEC-004 | warning | Section with unknown type ... |  |

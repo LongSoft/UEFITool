@@ -611,6 +611,21 @@ static void addFileNote(TreeModel* model, const PSP_FILE_ITEM & file, const bool
     model->addInfoLine(index, fileInfo.lines());
 }
 
+bool pspListsItem(ParserContext & context, const UModelIndex & index)
+{
+    const TreeModel* model = context.model;
+    const std::vector<PSP_FILE_ITEM> & files = context.imageState.amd.deferredFiles;
+    if (files.empty() || !model->inImage(index))
+        return false;
+    const UINT32 base = model->base(index);
+    const UINT32 size = model->fullSize(index);
+    for (size_t i = 0; i < files.size(); i++) {
+        if (files[i].size == size && offsetToBase(context, index, files[i].offset) == base)
+            return true;
+    }
+    return false;
+}
+
 // Adds the PSP files in volumes once the volumes are parsed: into the deepest item that holds each, padded
 // around. Padding of exactly its range becomes the file. An item that already shows what the file holds gets a
 // note about it: another one of its range, one with decompressed contents, or a volume that starts with it or
