@@ -71,6 +71,22 @@ don't turn into entries, and an unfinished entry behind the last one with a sign
 - The GUIDs stand at the end of the store, the first one last. Nothing tells how many there are: the entries tell
   the last one in use, and the GUIDs of deleted entries stay between it and the free space.
 
+## Two copies of a store
+
+Many images have the store twice, each in a volume of its own. The states of the two files tell which one the
+firmware uses, and the info of each file has it as `Current copy: Yes` or `Current copy: No`. A store can be used
+when its file has valid data, a valid header, and none of the state bits that firmware never writes. With two that
+can be used, the first of these rules that fits decides:
+
+1. The second file is deleted: the first one is in use.
+2. The first file is deleted: the second one is in use.
+3. Only the first file is marked for an update: the second one is in use.
+4. Otherwise the first one is in use.
+
+This is only said about two stores outside of compressed data, in volumes of the same size that are next to each
+other or in the same item. An image that holds two whole firmware images has a store in each of them, and those are
+no copies of each other.
+
 ## Messages
 
 | Number | Level | Message | Meaning |

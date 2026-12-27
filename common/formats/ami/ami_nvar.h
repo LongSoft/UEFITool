@@ -95,4 +95,7 @@ typedef struct NVAR_EXTENDED_HEADER_ {
 USTATUS parseAmiNvar(ParserContext & context, const UModelIndex & index, const bool probe = false,
                      const UINT32 partOffset = 0, const UINT32 partSize = NVAR_WHOLE_BODY);
 
+// Says in the info of two stores that are copies of each other which one the firmware uses
+void tellCurrentNvarStore(ParserContext & context);
+
 #endif // AMI_NVAR_H

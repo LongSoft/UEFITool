@@ -25,6 +25,7 @@
 #include "../../types.h"
 #include "../../utility.h"
 #include "../uefi/uefi_file.h"
+#include "../uefi/uefi_section.h"
 #include "ami_nvar.h"
 
 namespace {
@@ -617,6 +618,111 @@ TEST_CASE("With the NVRAM parsers off, NVAR stores stay whole")
     parser.setNonPiParsing(false);
     REQUIRE(parser.parse(image) == U_SUCCESS);
     CHECK(model.rowCount(firstItem(model, Types::File)) == 0);
+}
+
+// A volume with a store, whose file has the state given with the bits set that were written
+static std::string storeVolume(const UINT8 state, const size_t volumeSize = 0x1000)
+{
+    const std::string guid(NVRAM_NVAR_STORE_FILE_GUID.constData(), 16);
+    const std::string store = variable(0, "Setup", "abcd") + std::string(0x20, '\xFF');
+    std::string file = ffsFileWithGuid(guid, EFI_FV_FILETYPE_RAW, store);
+    file[offsetof(EFI_FFS_FILE_HEADER, State)] = (char)~state;
+    return ffsVolume(std::vector<std::string>(1, file), volumeSize);
+}
+
+// The numbers of the stores that are said to be in use, and of those that aren't
+static std::string currentStores(const std::string & bytes)
+{
+    const UByteArray image = toBytes(bytes);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+    std::vector<UModelIndex> items(1, model.index(0, 0));
+    std::string current;
+    std::string others;
+    char number = '1';
+    for (size_t i = 0; i < items.size(); i++) {
+        for (int row = 0; row < model.rowCount(items[i]); row++)
+            items.push_back(model.index(row, 0, items[i]));
+        if (model.type(items[i]) != Types::File || model.text(items[i]) != UString("NVAR store"))
+            continue;
+        if (contains(model.info(items[i]), "\nCurrent copy: Yes"))
+            current += number;
+        if (contains(model.info(items[i]), "\nCurrent copy: No"))
+            others += number;
+        number++;
+    }
+    return current + "/" + others;
+}
+
+TEST_CASE("The states of two stores tell which one the firmware uses")
+{
+    const struct {
+        UINT8 first;
+        UINT8 second;
+        const char* expected;
+    } cases[] = {
+        { 0x07, 0x07, "1/2" },                                               // Both as they were built
+        { 0x07, 0x0F, "1/2" },                                               // Marked for an update
+        { 0x0F, 0x07, "2/1" }, { 0x0F, 0x0F, "1/2" }, { 0x0F, 0x1F, "1/2" }, // Deleted
+        { 0x1F, 0x0F, "2/1" }, { 0x1F, 0x07, "2/1" }, { 0x1F, 0x1F, "1/2" },
+        { 0x07, 0x03, "1/2" },                        // The data were never finished
+        { 0x03, 0x1F, "2/1" }, { 0x27, 0x07, "2/1" }, // The header is invalid
+        { 0x07, 0x27, "1/2" }, { 0x47, 0x1F, "2/1" }, // Bits that are never written
+        { 0x03, 0x03, "/" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        CHECK(currentStores(storeVolume(cases[i].first) + storeVolume(cases[i].second)) == cases[i].expected);
+    }
+
+    // In flash that erases to 00h, the bits of the state aren't inverted
+    std::string first = storeVolume((UINT8)~0x0F);
+    std::string second = storeVolume((UINT8)~0x07);
+    stateErasePolarity0(first);
+    stateErasePolarity0(second);
+    CHECK(currentStores(first + second) == "2/1");
+}
+
+// An Intel image with a volume in the BIOS region, and another one in a second region, which begins at the block
+// given
+static std::string intelImageWithVolumes(const std::string & first, const std::string & second,
+                                         const UINT16 secondBlock)
+{
+    std::vector<std::vector<UINT16>> regions;
+    regions.push_back(region(Subtypes::BiosRegion, 1, 1));
+    regions.push_back(region(Subtypes::Bios2Region, secondBlock, secondBlock));
+    return padTo(intelDescriptor(regions) + first, 0x1000 * (size_t)secondBlock, '\xFF') + second;
+}
+
+TEST_CASE("Only two stores in volumes that belong together are copies of each other")
+{
+    const std::string first = storeVolume(0x0F);
+    const std::string second = storeVolume(0x07);
+    CHECK(currentStores(first) == "/");
+    CHECK(currentStores(first + second + second) == "/");
+    CHECK(currentStores(first + storeVolume(0x07, 0x2000)) == "/");
+    // The gap between the volumes doesn't matter
+    CHECK(currentStores(first + ffsVolume(std::vector<std::string>(), 0x800) + second) == "2/1");
+
+    // In two regions without a gap between them, and with one
+    CHECK(currentStores(intelImageWithVolumes(first, second, 2)) == "2/1");
+    CHECK(currentStores(intelImageWithVolumes(first, second, 3)) == "/");
+
+    // Each in a volume of its own, as in an image that holds two whole ones
+    const std::string inner[] = { first, second };
+    std::vector<std::string> outer;
+    for (size_t i = 0; i < 2; i++)
+        outer.push_back(ffsFile((UINT8)(0x50 + i), EFI_FV_FILETYPE_FIRMWARE_VOLUME_IMAGE,
+                                ffsSection(EFI_SECTION_FIRMWARE_VOLUME_IMAGE, inner[i])));
+    CHECK(currentStores(ffsVolume(outer)) == "/");
+
+    // A store in compressed data isn't one that the firmware writes to
+    const std::string packed = ffsFile(0x52, EFI_FV_FILETYPE_FIRMWARE_VOLUME_IMAGE,
+                                       zlibSection(ffsSection(EFI_SECTION_FIRMWARE_VOLUME_IMAGE, second)));
+    CHECK(currentStores(first + second + ffsVolume(std::vector<std::string>(1, packed))) == "2/1");
+    CHECK(currentStores(first + ffsVolume(std::vector<std::string>(1, packed))) == "/");
 }
 
 TEST_SUITE_END();

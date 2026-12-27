@@ -23,6 +23,7 @@
 
 #include "formats/uefi/uefi_capsule.h"
 #include "formats/amd/amd_psp_signature.h"
+#include "formats/ami/ami_nvar.h"
 #include "formats/controllers/ene_firmware.h"
 #include "formats/coreboot/coreboot_cbfs.h"
 #include "formats/coreboot/coreboot_flash_map.h"
@@ -115,6 +116,7 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
         verifyCseDefaultFiles(context);
         verifyPspSignatures(context);
         verifyFasrManifests(context);
+        tellCurrentNvarStore(context);
         const bool hasAddresses = context.imageState.lastVtf.isValid()
             || context.imageState.bootBlock.isValid()
             || context.imageState.cutFlashEnd != 0;

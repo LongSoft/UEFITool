@@ -24,6 +24,7 @@
 #include "../../records.h"
 #include "../../types.h"
 #include "../../utility.h"
+#include "../uefi/uefi_file.h"
 #include "../uefi/uefi_secure_boot_keys.h"
 
 extern const UByteArray NVRAM_NVAR_STORE_FILE_GUID // CEF5B9A3-476D-497F-9FDC-E98143E0422C
@@ -495,4 +496,75 @@ USTATUS parseAmiNvar(ParserContext & context, const UModelIndex & index, const b
     const bool isDamaged = !reason.isEmpty();
     addStoreEnd(store, end, isDamaged);
     return isDamaged ? U_INVALID_STORE : U_SUCCESS;
+}
+
+// The bits of a file state that no store in use has set
+#define UNUSABLE_STORE_STATE_BITS (EFI_FILE_HEADER_INVALID | EFI_FILE_UNUSED_STATE_BITS)
+
+// The state of the file around a store, in which the bits that were written are set
+static UINT8 stateOfStore(const TreeModel* model, const UModelIndex & file)
+{
+    const UByteArray headerBytes = model->header(file);
+    EFI_FFS_FILE_HEADER header;
+    FILE_RECORD fileRecord;
+    if (!ByteReader(headerBytes).read(0, header) || !model->record(file, fileRecord))
+        return 0;
+    return (UINT8)(header.State ^ fileRecord.emptyByte);
+}
+
+static bool isUsableStore(const UINT8 state)
+{
+    return (state & EFI_FILE_DATA_VALID) != 0 && (state & UNUSABLE_STORE_STATE_BITS) == 0;
+}
+
+// Whether the firmware uses the first of two stores, one of which is usable at least. It looks for a deleted one
+// first, then for one that is marked for an update. The order of the two only counts when both are alike
+static bool isFirstStoreInUse(const UINT8 first, const UINT8 second)
+{
+    if (!isUsableStore(first) || !isUsableStore(second))
+        return isUsableStore(first);
+    if (second & EFI_FILE_DELETED)
+        return true;
+    if (first & EFI_FILE_DELETED)
+        return false;
+    return !(first & EFI_FILE_MARKED_FOR_UPDATE) || (second & EFI_FILE_MARKED_FOR_UPDATE);
+}
+
+// The two copies of a store lie in volumes of the same size, which are next to each other or in the same item. An
+// image with two whole firmware images has a store in each of them, and those have nothing to do with each other
+static bool areStoreCopies(const TreeModel* model, const UModelIndex & first, const UModelIndex & second)
+{
+    const UModelIndex firstVolume = model->parent(first);
+    const UModelIndex secondVolume = model->parent(second);
+    const UINT32 size = model->fullSize(firstVolume);
+    if (model->type(firstVolume) != Types::Volume || model->type(secondVolume) != Types::Volume)
+        return false;
+    if (firstVolume == secondVolume || model->fullSize(secondVolume) != size)
+        return false;
+    return model->parent(firstVolume) == model->parent(secondVolume)
+        || (UINT64)model->base(firstVolume) + size == model->base(secondVolume);
+}
+
+void tellCurrentNvarStore(ParserContext & context)
+{
+    TreeModel* model = context.model;
+    const std::vector<UModelIndex> & files = context.itemsToVerify[ItemLists::NvarStores];
+    std::vector<UModelIndex> stores;
+    for (size_t i = 0; i < files.size(); i++) {
+        if (!model->compressed(files[i]))
+            stores.push_back(files[i]);
+    }
+    if (stores.size() != 2 || !areStoreCopies(model, stores[0], stores[1]))
+        return;
+    const UINT8 firstState = stateOfStore(model, stores[0]);
+    const UINT8 secondState = stateOfStore(model, stores[1]);
+    if (!isUsableStore(firstState) && !isUsableStore(secondState))
+        return;
+    const bool isFirst = isFirstStoreInUse(firstState, secondState);
+    for (size_t i = 0; i < stores.size(); i++) {
+        const bool isCurrent = isFirst == (i == 0);
+        ItemInfo info;
+        info.yesNo("Current copy", isCurrent);
+        model->addInfoLine(stores[i], info.lines());
+    }
 }

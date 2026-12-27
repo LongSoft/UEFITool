@@ -140,6 +140,7 @@ enum {
     FasrManifests,         // Hold the hashes of volumes
     EfiExecutables,        // PE32 and TE images for the firmware, not for an operating system
     HpVolumeSignatures,    // Verified with a key in the boot volume
+    NvarStores,            // Files that can be copies of each other
 };
 }
 
