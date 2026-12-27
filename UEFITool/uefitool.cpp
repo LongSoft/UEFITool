@@ -1365,7 +1365,7 @@ void UEFITool::parseImage(const QByteArray & buffer, const QString & path)
     ui->actionExportDiscoveredKeys->setEnabled(!ffsParser->getPublicKeys().empty());
 
     // Enable saving GUIDs
-    ui->actionExportDiscoveredGuids->setEnabled(true);
+    ui->actionExportDiscoveredGuids->setEnabled(!guidDatabaseFromTreeRecursive(model, model->index(0, 0)).empty());
 
     // Set current directory
     currentDir = fileInfo.absolutePath();
@@ -1934,8 +1934,8 @@ void UEFITool::exportDiscoveredGuids()
         QString path =
             QFileDialog::getSaveFileName(this, tr("Save parsed GUIDs to database"), currentPath + ".guids.csv",
                                          tr("Comma-separated values files (*.csv);;All files (*)"));
-        if (!path.isEmpty())
-            guidDatabaseExportToFile(path, db);
+        if (!path.isEmpty() && guidDatabaseExportToFile(path, db) != U_SUCCESS)
+            tellExportFailed(path);
     }
 }
 
@@ -1980,26 +1980,26 @@ void UEFITool::exportDiscoveredKeys()
     QString path = QFileDialog::getSaveFileName(this, tr("Save discovered public keys"), currentPath + ".keys.pem",
                                                 tr("PEM files (*.pem);;All files (*)"));
     if (!path.isEmpty() && keyDatabaseExportToFile(path, keys) != U_SUCCESS)
-        QMessageBox::critical(this, tr("Export failed"), tr("Can't write %1").arg(path), QMessageBox::Ok);
+        tellExportFailed(path);
+}
+
+void UEFITool::tellExportFailed(const QString & path)
+{
+    QMessageBox::critical(this, tr("Export failed"), tr("Can't write %1").arg(path), QMessageBox::Ok);
 }
 
 void UEFITool::generateReport()
 {
     QString path = QFileDialog::getSaveFileName(this, tr("Save report to text file"), currentPath + ".report.txt",
                                                 tr("Text files (*.txt);;All files (*)"));
-    if (!path.isEmpty()) {
-        std::vector<QString> report = ffsReport->generate(ffsParser->getBruteForceFinds());
-        if (report.size()) {
-            QFile file;
-            file.setFileName(path);
-            if (file.open(QFile::Text | QFile::WriteOnly)) {
-                for (size_t i = 0; i < report.size(); i++) {
-                    file.write(report[i].toLatin1().append('\n'));
-                }
-                file.close();
-            }
-        }
-    }
+    if (path.isEmpty())
+        return;
+    QByteArray text;
+    for (const QString & line : ffsReport->generate(ffsParser->getBruteForceFinds()))
+        text += line.toUtf8() + '\n';
+    QFile file(path);
+    if (!file.open(QFile::Text | QFile::WriteOnly) || file.write(text) != text.size() || !file.flush())
+        tellExportFailed(path);
 }
 
 void UEFITool::clearRecentlyOpenedFilesList()
