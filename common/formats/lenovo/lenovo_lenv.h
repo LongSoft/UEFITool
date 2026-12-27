@@ -49,9 +49,12 @@ typedef struct LENV_STORE_HEADER_ {
     LE_UINT16 Checksum;
 } LENV_STORE_HEADER;
 
+#define LENV_RECORD_LOCKED 0x00000001 // The firmware refuses to change the record
+
 typedef struct LENV_RECORD_HEADER_ {
     EFI_GUID Guid;
-    LE_UINT64 DataSize;
+    LE_UINT32 DataSize;
+    LE_UINT32 Attributes;
     // UINT8 Data[DataSize];
 } LENV_RECORD_HEADER;
 

@@ -27,11 +27,13 @@ namespace {
 
 TEST_SUITE_BEGIN("lenovo_lenv");
 
-// A record of a Lenovo LENV store before it is XORed: a GUID of the given byte, the data size and the data
-static std::string lenvRecord(const UINT8 guidByte, const std::string & data)
+// A record of a Lenovo LENV store before it is XORed: a GUID of the given byte, the data size, the attributes and
+// the data
+static std::string lenvRecord(const UINT8 guidByte, const std::string & data, const UINT32 attributes = 0)
 {
     std::string record = std::string(16, (char)guidByte) + std::string(8, '\0') + data;
-    put(record, 16, data.size(), 8);
+    put(record, 16, data.size(), 4);
+    put(record, 20, attributes, 4);
     return record;
 }
 
@@ -89,7 +91,8 @@ TEST_CASE("A LENV store copy shows its records, decoded with the key in its head
     CHECK(model.offset(first) == 0x10);
     CHECK(model.header(first).size() == 0x18);
     CHECK(model.body(first) == toBytes("Model name"));
-    CHECK(str(model.info(first)).find("Data size: Ah (10)\nText: Model name") != std::string::npos);
+    CHECK(str(model.info(first)).find("Data size: Ah (10)\nAttributes: 00000000h (none)\nText: Model name")
+          != std::string::npos);
     const UModelIndex second = model.index(1, 0, store);
     CHECK(model.offset(second) == 0x10 + 0x18 + 10);
     CHECK(str(model.info(second)).find("Text:") == std::string::npos);
@@ -138,7 +141,7 @@ TEST_CASE("A LENV store with a wrong checksum is still a store, and says so")
 TEST_CASE("A LENV record that runs past the store ends the records, and the rest of the store is padding")
 {
     std::string records = lenvRecord(0x11, "abc") + lenvRecord(0x22, "");
-    put(records, 0x18 + 3 + 16, 0x1000, 8);
+    put(records, 0x18 + 3 + 16, 0x1000, 4);
     const UByteArray image = lenvImage(lenvCopy(1, 2, 0x21, records));
     TreeModel model;
     FfsParser parser(&model);
@@ -150,6 +153,28 @@ TEST_CASE("A LENV record that runs past the store ends the records, and the rest
     CHECK(model.offset(model.index(1, 0, store)) == 0x10 + 0x18 + 3);
     CHECK(hasMessage(parser, "LENV record at 2Bh doesn't fit in the store"));
     CHECK_FALSE(hasMessage(parser, "header counts"));
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+TEST_CASE("A locked LENV record doesn't end the records")
+{
+    const std::string records = lenvRecord(0x11, "abc") + lenvRecord(0x22, "de", 1) + lenvRecord(0x33, "f", 6);
+    const UByteArray image = lenvImage(lenvCopy(1, 3, 0x21, records));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex store = firstItem(model, Types::LenvStore);
+    REQUIRE(store.isValid());
+    REQUIRE(model.rowCount(store) == 4);
+    const char* const attributes[] = { "00000000h (none)", "00000001h (locked)", "00000006h (unknown 6h)" };
+    for (int i = 0; i < 3; i++) {
+        CAPTURE(i);
+        const UModelIndex record = model.index(i, 0, store);
+        CHECK(model.type(record) == Types::LenvEntry);
+        CHECK(str(model.info(record)).find("\nAttributes: " + std::string(attributes[i]) + "\nText: ")
+              != std::string::npos);
+    }
+    CHECK_FALSE(hasMessage(parser, "LENV"));
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
@@ -201,11 +226,11 @@ TEST_CASE("A LENV record of software licensing data shows its fields and the pro
     const UModelIndex store = firstItem(model, Types::LenvStore);
     REQUIRE(store.isValid());
     REQUIRE(model.rowCount(store) == 2);
-    CHECK(
-        str(model.info(model.index(0, 0, store)))
-            .find("Data size: 31h (49)\nLicensing data version: 1\nLicensing data type: 1\nLicensing data length: "
-                  "1Dh (29)\nProduct key: AAAAA-BBBBB-CCCCC-DDDDD-EEEEE")
-        != std::string::npos);
+    const std::string wanted =
+        "Data size: 31h (49)\nAttributes: 00000000h (none)\n"
+        "Licensing data version: 1\nLicensing data type: 1\nLicensing data length: 1Dh (29)\n"
+        "Product key: AAAAA-BBBBB-CCCCC-DDDDD-EEEEE";
+    CHECK(str(model.info(model.index(0, 0, store))).find(wanted) != std::string::npos);
 }
 
 TEST_SUITE_END();

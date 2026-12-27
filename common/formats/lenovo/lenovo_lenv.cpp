@@ -69,6 +69,7 @@ static void addRecords(ParserContext & context, const UByteArray & decoded, cons
     UINT32 count = 0;
     bool fits = true;
     LENV_RECORD_HEADER record;
+    const std::vector<ItemInfo::BitName> attributeNames = { { LENV_RECORD_LOCKED, "locked" } };
     while (reader.read(offset, record) && !isFilledWith(reader, offset, sizeof(record.Guid), 0)) {
         const UINT64 dataOffset = (UINT64)offset + sizeof(record);
         if (record.DataSize > reader.size() - dataOffset) {
@@ -77,15 +78,18 @@ static void addRecords(ParserContext & context, const UByteArray & decoded, cons
             fits = false;
             break;
         }
-        const UINT32 dataSize = (UINT32)record.DataSize;
-        const UByteArray data = decoded.mid((UINT32)dataOffset, dataSize);
+        const UByteArray data = decoded.mid((UINT32)dataOffset, record.DataSize);
         ItemInfo info;
         info.text("GUID", guidToUString(record.Guid, false));
-        info.size("Data size", dataSize);
+        info.size("Data size", record.DataSize);
+        if (record.Attributes == 0)
+            info.named("Attributes", record.Attributes, UString("none"), 8);
+        else
+            info.bitsByMask("Attributes", record.Attributes, attributeNames, 8);
         info.add(recordData(data));
         context.model->addItem(headerSize + offset, Types::LenvEntry, 0, guidToUString(record.Guid), UString(),
                                info.toString(), decoded.mid(offset, sizeof(record)), data, UByteArray(), index);
-        offset = (UINT32)dataOffset + dataSize;
+        offset = (UINT32)dataOffset + record.DataSize;
         count++;
     }
     if (fits && count != recordCount) {

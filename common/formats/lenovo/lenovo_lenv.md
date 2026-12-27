@@ -44,13 +44,14 @@ In a flash dump, each record is an item with its GUID as its name.
 | Offset | Structure | What |
 |--------|-----------|------|
 | 0 | `LENV_STORE_HEADER` | tag, sequence number, number of records, key, checksum |
-| 10h | `LENV_RECORD_HEADER` | GUID and size of the first record |
+| 10h | `LENV_RECORD_HEADER` | GUID, size and attributes of the first record |
 | 28h | | its data |
 
 The number of records is in the lower half of its field, and the upper half is 0. In a newer form it is in the upper
 half, and the lower half holds a 2.
 
-The other records follow without gaps, up to a GUID of zeros. Zeros fill the rest of the block.
+The other records follow without gaps, up to a GUID of zeros. Zeros fill the rest of the block. Bit 0 of the attributes
+marks a locked record, which the firmware doesn't change anymore.
 
 All bytes behind the header are XORed with `Key`. So the tree shows the records as decoded data of the store, in the same
 way as it shows what was decompressed.
