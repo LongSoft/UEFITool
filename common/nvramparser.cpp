@@ -14,6 +14,8 @@
 
 #include "nvramparser.h"
 
+#include <algorithm>
+
 #include "bytereader.h"
 #include "formats/formats.h"
 #include "formats/insyde/insyde_fdc.h"
@@ -107,6 +109,9 @@ USTATUS parseNvramStores(ParserContext & context, const UModelIndex & index)
 
     // A store can start at any byte
     UINT32 itemsEnd = 0;
+    // Each header that makes no volume has the data up to its end copied, and crafted data can hold one every few
+    // bytes
+    UINT64 volumeBudget = (UINT64)bodySize * MAX_HASHED_IMAGE_SIZES;
     UINT32 offset = 0;
     while (offset < bodySize) {
         UINT32 itemSize = 0;
@@ -124,7 +129,9 @@ USTATUS parseNvramStores(ParserContext & context, const UModelIndex & index)
         UINT64 volumeLength = 0;
         if (itemSize == 0 && !isInFdcStore)
             volumeLength = volumeLengthAt(reader, offset);
-        if (volumeLength != 0) {
+        const UINT64 readSize = std::min(volumeLength, (UINT64)bodySize - offset);
+        if (volumeLength != 0 && readSize <= volumeBudget) {
+            volumeBudget -= readSize;
             addOtherData(context, index, body, itemsEnd, offset);
             itemsEnd = offset;
             itemSize = parseVolume(context, index, body, offset, volumeLength);

@@ -19,6 +19,7 @@
 #include "../../common/formats/insyde/insyde_fdc.h"
 #include "../../common/formats/uefi/uefi_file.h"
 #include "../../common/formats/uefi/uefi_volume.h"
+#include "../../common/nvramparser.h"
 #include "../../common/parserinvariants.h"
 #include "../../common/treemodel.h"
 #include "../../common/types.h"
@@ -123,6 +124,38 @@ TEST_CASE("The stores behind a volume whose header is damaged are found")
     CHECK(ParserInvariants(&model).verify(image).empty());
     CHECK(countItems(model, Types::Volume) == 1);
     CHECK(countItems(model, Types::VssStore) == 2);
+}
+
+TEST_CASE("A volume behind many damaged volume headers in an NVRAM volume is found")
+{
+    // The headers use up what the search for volumes can read. The search of the data between the stores goes on
+    std::string header = volumeOfLength(0x8000).substr(0, sizeof(EFI_FIRMWARE_VOLUME_HEADER));
+    put(header, offsetof(EFI_FIRMWARE_VOLUME_HEADER, HeaderLength), 0xFFF8, 2);
+    std::string smallHeader = header;
+    put(smallHeader, offsetof(EFI_FIRMWARE_VOLUME_HEADER, FvLength), 0x1000, 8);
+    const int counts[] = { 2, 64 };
+    for (size_t i = 0; i < 2; i++) {
+        CAPTURE(i);
+        std::string headers;
+        for (int k = 0; k < counts[i]; k++)
+            headers += header;
+        for (int k = 0; k < 8; k++)
+            headers += smallHeader;
+        std::string volume = ffsVolume(std::vector<std::string>(), 0x10000);
+        volume.replace(offsetof(EFI_FIRMWARE_VOLUME_HEADER, FileSystemGuid), sizeof(EFI_GUID),
+                       NVRAM_MAIN_STORE_VOLUME_GUID.constData(), sizeof(EFI_GUID));
+        sumVolumeHeader(volume, sizeof(EFI_FIRMWARE_VOLUME_HEADER) + 2 * sizeof(EFI_FV_BLOCK_MAP_ENTRY));
+        volume.replace(0x100, headers.size(), headers);
+        const std::string last = volumeOfLength(0x1000);
+        volume.replace(0xC000, last.size(), last);
+        const UByteArray image = toBytes(volume);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        CHECK(countItems(model, Types::Volume) == 2);
+        CHECK(model.type(model.findByBase(0xC000)) == Types::Volume);
+    }
 }
 
 TEST_SUITE_END();
