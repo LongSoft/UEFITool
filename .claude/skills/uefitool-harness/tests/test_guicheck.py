@@ -57,16 +57,39 @@ class Scenarios(unittest.TestCase):
                    TOLD[:8] + ['tree: 0.0.2 | C.ffs | Keep'] + TOLD[8:])
 
     def test_what_was_triggered_is_no_output_of_a_step(self):
-        self.check([], TOLD[:2] + ['used actionAbout'] + TOLD[2:])
+        for line in ('used actionAbout', 'offers 1 | File', 'made 1 | File'):
+            self.check([], TOLD[:2] + [line] + TOLD[2:])
 
     def test_actions_that_no_scenario_uses(self):
-        outputs = [output(TOLD[:2] + ['used actionAbout'] + TOLD[2:]), output(['step 1', 'used actionQuit'])]
-        actions = ['actionAbout', 'actionHashes', 'actionQuit', 'actionAboutQt']
-        self.assertEqual(guicheck.unused(outputs, actions), ['actionHashes', 'actionAboutQt'])
+        outputs = [output(['has actionAbout | F1', 'has actionHashes | ', 'has actionQuit | ', 'step 1',
+                           'used actionAbout']), output(['step 1', 'used actionQuit'])]
+        self.assertEqual(guicheck.unused(outputs, {}), ['no scenario uses actionHashes'])
 
-    def test_the_actions_a_window_has(self):
-        lines = ['has actionAbout | F1', 'has actionQuit | ', 'step 1', 'done']
-        self.assertEqual(guicheck.actions_in(output(lines)), {'actionAbout': 'F1', 'actionQuit': ''})
+    def test_changes_that_are_offered_and_made_in_no_scenario(self):
+        outputs = [output(['step 1', 'offers 1 | File', 'offers 2 | File', 'step 2', 'made 1 | File']),
+                   output(['step 1', 'offers 1 | Region', 'offers 1 | File', 'made 1 | Volume'])]
+        self.assertEqual(guicheck.unused(outputs, {1: 'Replace', 2: 'ReplaceBody'}),
+                         ['no scenario saves an image after Replace of Region',
+                          'no scenario saves an image after ReplaceBody of File'])
+
+    def test_the_kinds_of_an_enumeration(self):
+        header = '''
+            namespace OtherKinds {
+            enum : UINT8 { First = 1 };
+            }
+            namespace RiskKinds {
+            enum : UINT8 {
+                BrokenHash = 1,     // A hash = 5 that is right breaks
+                Recovery = 3,
+                Last = Recovery
+            };
+            }'''
+        self.assertEqual(guicheck.kinds_in(header, 'RiskKinds'), {1: 'BrokenHash', 3: 'Recovery'})
+        with self.assertRaises(ValueError):
+            guicheck.kinds_in(header, 'RefusalKinds')
+        # A kind that can't be told would never be missed
+        with self.assertRaises(ValueError):
+            guicheck.kinds_in(header.replace('Recovery = 3', 'Recovery = 3, NewOne'), 'RiskKinds')
 
     def test_a_step_that_cant_be_done_is_found(self):
         self.check(['step 2, do actionAbout: it is gray'],

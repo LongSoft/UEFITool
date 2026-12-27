@@ -2436,8 +2436,9 @@ def cmd_gui_check(a):
         print(''.join('  %s\n' % line for line in found), end='')
         bad += bool(found)
     if not a.names:
-        unused = guicheck.unused(outputs, guicheck.actions_in(outputs[0]))
-        print(''.join('no scenario uses %s\n' % name for name in unused), end='')
+        with open(os.path.join(REPO, 'common', 'buildsession.h')) as f:
+            unused = guicheck.unused(outputs, guicheck.kinds_in(f.read(), 'ChangeKinds'))
+        print(''.join(line + '\n' for line in unused), end='')
         bad += bool(unused)
     print('%d scenarios, %d with findings; their files, output and pictures are in %s' % (len(names), bad, a.out))
     if bad:

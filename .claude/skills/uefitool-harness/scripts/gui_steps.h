@@ -49,12 +49,17 @@
 //   dark                        gives the window the colors of a dark desktop
 //
 // A step that can't be done prints "failed: " and why. Before the first step it prints "has " with the name and
-// keys of each action of the window, and "used " with its name whenever one is triggered.
+// keys of each action of the window, and "used " with its name whenever one is triggered. The kinds in the
+// following lines are the engine's numbers:
+//   offers CHANGE | TYPE        the engine takes this change for an item of this type, which the opened image has
+//                               or which fills an image alone
+//   made CHANGE | TYPE          the change is in an image that UEFIBuild made the same of
 #ifndef GUI_STEPS_H
 #define GUI_STEPS_H
 
 #include <QtWidgets>
 #include <cstdlib>
+#include "imagechanger.h"
 #include "uefitool.h"
 
 // Hands a key to a window as the platform does. Qt exports it for its own tests, and has it in no header
@@ -86,6 +91,7 @@ public:
                 say("used " + name);
             });
         }
+        tellOffersOfTypes();
         goOn();
     }
 
@@ -98,6 +104,7 @@ private:
     int next;
     int depth; // How many steps are not back yet. One that opened a dialog comes back when it is closed
     QStringList used; // The actions triggered so far
+    QByteArray offeredFor; // The image that all changes were told for
     bool isWaiting;
 
     void goOn() { QTimer::singleShot(STEP_MS, &window, [this]() { tick(); }); }
@@ -114,6 +121,7 @@ private:
             finish();
             return;
         }
+        tellOffersOfNewImage();
         const QString line = lines[next];
         next++;
         say("step " + QString::number(next));
@@ -150,6 +158,47 @@ private:
     QTreeView* tree() const { return window.findChild<QTreeView*>("structureTreeView"); }
     QDockWidget* tab() const { return window.findChild<QDockWidget*>("builderMessagesDock"); }
     QAbstractItemView* tabView() const { return tab() ? tab()->findChild<QAbstractItemView*>() : nullptr; }
+
+    const ImageChanger & changer() const { return *window.findChild<ImageChanger*>(); }
+
+    // Every change that the engine takes for any item of a tree, once for each type
+    static void tellOffers(const TreeModel & model)
+    {
+        const BuildSession session(&model);
+        QStringList offers;
+        for (const QModelIndex & index : below(&model, QModelIndex())) {
+            for (int kind = 0; kind <= 0xFF; kind++) {
+                const QString offer = QString("offers %1 | ").arg(kind) + itemTypeToUString(model.type(index));
+                if (!offers.contains(offer) && session.allows(index, (UINT8)kind))
+                    offers << offer;
+            }
+        }
+        for (const QString & offer : offers)
+            say(offer);
+    }
+
+    void tellOffersOfNewImage()
+    {
+        if (!changer().takesChanges() || changer().image().bytes == offeredFor)
+            return;
+        offeredFor = changer().image().bytes;
+        tellOffers(changer().image().model);
+    }
+
+    // What the engine takes for an item of each type that fills an image. So a type that no scenario has an image
+    // with is told as well
+    static void tellOffersOfTypes()
+    {
+        const QByteArray header(8, 'h');
+        const QByteArray body(0x38, 'b');
+        for (int type = 0; type <= 0xFF; type++) {
+            TreeModel model;
+            const QModelIndex root = model.addItem(0, Types::Image, Subtypes::UefiImage, QString(), QString(),
+                                                   QString(), QByteArray(), header + body, QByteArray());
+            model.addItem(0, (UINT8)type, 0, QString(), QString(), QString(), header, body, QByteArray(), root);
+            tellOffers(model);
+        }
+    }
 
     static QString withoutKey(QString text) { return text.remove('&'); }
 
@@ -647,7 +696,7 @@ private:
         return std::mismatch(first.constData(), end, second.constData()).first - first.constData();
     }
 
-    static QString sameAsList(const QStringList & words)
+    QString sameAsList(const QStringList & words)
     {
         if (words.size() < 3)
             return "it needs an image, a list and a saved image";
@@ -656,12 +705,23 @@ private:
         const BuilderRun run = buildFromList(words[0], words[1], words.mid(3));
         if (run.code != 0)
             return QString("UEFIBuild ended with %1: ").arg(run.code) + run.errors;
-        const qint64 offset = firstDifference(bytesOf(BUILT), bytesOf(words[2]));
+        const QByteArray built = bytesOf(BUILT);
+        const qint64 offset = firstDifference(built, bytesOf(words[2]));
         QString result("same");
         if (offset >= 0)
             result = QString("differs at %1h").arg(QString::number(offset, 16).toUpper());
         say("same-as-list: " + result);
+        if (offset < 0 && built == changer().outcome().image)
+            tellMade();
         return QString();
+    }
+
+    void tellMade() const
+    {
+        const TreeModel & model = changer().image().model;
+        for (const NumberedChange & numbered : changer().list())
+            say(QString("made %1 | ").arg(numbered.change.kind)
+                + itemTypeToUString(model.type(numbered.change.index)));
     }
 
     QString topLine() const

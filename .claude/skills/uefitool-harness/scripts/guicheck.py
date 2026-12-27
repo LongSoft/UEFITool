@@ -19,7 +19,8 @@ import make_crafted
 
 RAW_FILE, FREEFORM_FILE, PAD_FILE = 0x01, 0x02, 0xF0
 NAME = '%s%s%s%s%s%s%s%s-0000-0000-0000-000000000000'
-USED, ACTION = 'used ', 'has '
+# How lines begin that aren't what a step has to print, but tell what the scenarios reach
+ACTION, USED, OFFERED, MADE = 'has ', 'used ', 'offers ', 'made '
 LENOVO_DIGEST_FILE = 'F57757FC-2603-404F-AAE2-34C6232388E8'
 
 
@@ -67,16 +68,36 @@ def told_lines(output):
     return [line[len('PROBE '):] for line in output.splitlines() if line.startswith('PROBE ')]
 
 
-def unused(outputs, actions):
-    """The actions that were triggered in none of the runs, whether from a menu, by a key or by a step"""
-    used = {line[len(USED):] for output in outputs for line in told_lines(output) if line.startswith(USED)}
-    return [name for name in actions if name not in used]
+def kinds_in(header, name):
+    """{number: name} of an enumeration in a header of the engine, without the one for its last number"""
+    found = re.search(r'namespace %s \{\s*enum[^{]*\{(.*?)\}' % name, header, re.DOTALL)
+    if not found:
+        raise ValueError('there is no enumeration ' + name)
+    kinds = {}
+    for entry in re.sub(r'//.*', '', found.group(1)).split(','):
+        kind, _, number = (word.strip() for word in entry.partition('='))
+        if number.isdigit():
+            kinds[int(number)] = kind
+        elif kind not in ('', 'Last'):
+            raise ValueError('the number of %s in %s isn\'t clear' % (kind, name))
+    return kinds
 
 
-def actions_in(output):
-    """{name: keys} of all actions that a window told"""
-    lines = [line[len(ACTION):].split(' | ') for line in told_lines(output) if line.startswith(ACTION)]
-    return {fields[0]: fields[1].strip() for fields in lines}
+def unused(outputs, changes):
+    """What none of the runs did: the actions of the window, and the changes that an item was offered, whose kinds
+    are told by their numbers"""
+    told = [line for output in outputs for line in told_lines(output)]
+
+    def all_with(begin):
+        return list(dict.fromkeys(line[len(begin):] for line in told if line.startswith(begin)))
+
+    used, made = (set(all_with(begin)) for begin in (USED, MADE))
+    missing = ['no scenario uses ' + name for name in (line.split(' | ')[0] for line in all_with(ACTION))
+               if name not in used]
+    for change in sorted(set(all_with(OFFERED)) - made):
+        kind, item_type = change.split(' | ')
+        missing.append('no scenario saves an image after %s of %s' % (changes[int(kind)], item_type))
+    return missing
 
 
 def findings(steps, output, code):
@@ -88,7 +109,7 @@ def findings(steps, output, code):
             last = int(line.split()[1])
         elif line == 'done':
             ended = True
-        elif line.startswith(USED):
+        elif line.startswith((USED, OFFERED, MADE)):
             continue
         elif line.startswith('left open: '):
             found.append('a dialog was left open: ' + line[len('left open: '):])
@@ -196,13 +217,46 @@ def files_of_microcode():
             'huge.bin': make_crafted.plain_update(second, 0x4000)}
 
 
+def amd_update(filler):
+    """A microcode update of AMD for one processor, with data of one byte"""
+    header = struct.pack('<HBBIHBBIHHHHHBBBBBB', 0x2020, 0x01, 0x01, 0x08701021, 0x8004, 0x20, *[0] * 6, 0x7110,
+                         *[0] * 6)
+    return header + filler * (0x3C0 - len(header))
+
+
 def files_of_types():
-    """An image with items of most types that a user can change"""
+    """An image with items of most types that a user can change, and new data for some"""
     block = 0x1000
     image = bytearray(make_crafted.descriptor({1: (2, 5), 3: (1, 1)}))
     image += b'network ' * (block // 8)
-    image += make_crafted.volume([ffs('A', b'a' * 32)], 2 * block) + b'padding ' * (2 * block // 8)
-    return {'image.bin': bytes(image)}
+    image += make_crafted.volume([ffs('A', b'a' * 32)], 2 * block) + b'padding ' * (block // 8)
+    image += amd_update(b'1') + b'the end ' * ((block - len(amd_update(b'1'))) // 8)
+    return {'image.bin': bytes(image), 'region.bin': b'new region data '.ljust(block, b'.'),
+            'padding.bin': b'new data'.ljust(block, b'.'), 'amd.bin': amd_update(b'2')}
+
+
+def files_of_nested():
+    """An image whose second file has a volume in it, and new items and bodies for both of them"""
+    files = files_of_volume()
+    inner = make_crafted.volume([files['d.ffs']], 0x1000)
+    holder = make_crafted.ffs_file(B, 0x0B, make_crafted.section(0x17, inner))
+    other = make_crafted.volume([files['e.ffs']], 0x1000)
+    files.update({'image.bin': make_crafted.volume([files['a.ffs'], holder, files['c.ffs']], 0x3000),
+                  'inner.bin': inner, 'volume.bin': other, 'volume.vbd': other[0x48:],
+                  'larger.ffs': ffs('A', b'a' * 0x100), 'file.fbd': make_crafted.sections(
+                      make_crafted.raw_section(b'one'), make_crafted.raw_section(b'two'))})
+    return files
+
+
+def files_of_packed_sections():
+    """An image whose second file has two sections in one that is packed"""
+    files = files_of_volume()
+    first, second = (make_crafted.raw_section(word * 60) for word in (b'first ', b'second '))
+    packed = make_crafted.guided(make_crafted.LZMA_GUID, 0x01, b'',
+                                 make_crafted.lzma_alone(make_crafted.sections(first, second)))
+    files['image.bin'] = make_crafted.volume([files['a.ffs'], make_crafted.ffs_file(B, FREEFORM_FILE, packed)])
+    files.update({'first.sct': first, 'second.sct': second, 'larger.ffs': ffs('A', b'a' * 0x100)})
+    return files
 
 
 # A gray picture of 19 x 13 pixels, whose first one is black
@@ -273,6 +327,38 @@ def files_of_pictures():
                 plain[:0x1D] + b'IMA' + plain[0x20:], WEBP, ANIMATED_WEBP]
     files = [ffs(letter, picture) for letter, picture in zip('ABCDEF98', pictures)]
     return {'image.bin': make_crafted.volume(files), 'image.jpg': JPEG}
+
+
+def proven(name, risks=()):
+    """The steps that save the changes to image.bin as a list and, with a yes to the question for each of these
+    risks, as an image. UEFIBuild has to make the same of the list"""
+    return '''
+        settle
+        do actionSaveChanges
+        file %s-list.txt
+        do actionSaveImageFile
+        %s
+        file %s-image.bin
+        answer No
+        same-as-list image.bin %s-list.txt %s-image.bin %s
+          > same-as-list: same
+        ''' % (name, 'answer Yes\n' * len(risks), name, name, name, ' '.join(risks))
+
+
+def saved(name, change, risks=()):
+    """The steps that make a change to image.bin, prove what is saved, and open the new image"""
+    return 'open image.bin\n' + change + proven(name, risks) + 'open %s-image.bin\n' % name
+
+
+def holds(path, name, data, action='actionExtract'):
+    """The steps that extract the item at a path into a file, and compare it with another one"""
+    return '''
+        select %s
+        do %s
+        file %s-item.bin
+        compare %s-item.bin %s
+          > compare: same
+        ''' % (path, action, name, name, data)
 
 
 # Name -> (the files it needs, its steps)
@@ -483,6 +569,129 @@ SCENARIOS = {
         select 0.2.1
         menu
           > menu: *, Extract body..., Replace as is...
+        select 0.2.2
+        menu
+          > menu: *, Extract body..., Replace as is...
+        '''),
+    'each change of a region, padding and AMD microcode, saved': (files_of_types, saved('region', '''
+        select 0.1
+        do actionReplace
+        tell dialog
+          > dialog: Select region file to replace selected object | Region files (*.rgn *.bin);;All files (*)
+        file region.bin
+        ''') + holds('0.1', 'region', 'region.bin') + saved('padding', '''
+        select 0.2.1
+        do actionReplace
+        tell dialog
+          > dialog: Select padding file to replace selected object | Padding files (*.pad *.bin);;All files (*)
+        file padding.bin
+        ''') + holds('0.2.1', 'padding', 'padding.bin') + saved('amd', '''
+        select 0.2.2
+        do actionReplace
+        tell dialog
+          > dialog: Select file to replace selected object | Binary files (*.bin);;All files (*)
+        file amd.bin
+        ''') + holds('0.2.2', 'amd', 'amd.bin')),
+    'each change of a volume, saved': (files_of_nested, saved('replace', '''
+        select 0.0.1.0.0
+        do actionReplace
+        tell dialog
+          > dialog: Select volume file to replace selected object | Volume files (*.vol *.bin);;All files (*)
+        file volume.bin
+        ''') + holds('0.0.1.0.0', 'replace', 'volume.bin') + saved('body', '''
+        select 0.0.1.0.0
+        do actionReplaceBody
+        tell dialog
+          > dialog: Select volume body file to replace body | Volume body files (*.vbd *.bin);;All files (*)
+        file volume.vbd
+        ''') + holds('0.0.1.0.0', 'body', 'volume.bin') + saved('into', '''
+        select 0.0.1.0.0
+        do actionInsertInto
+        file e.ffs
+        ''') + holds('0.0.1.0.0.1', 'into', 'e.ffs') + saved('keep', '''
+        select 0.0.1.0.0
+        do actionKeepInPlace
+        select 0.0.0
+        do actionReplace
+        file larger.ffs
+        ''') + holds('0.0.1.0.0', 'keep', 'inner.bin') + '''
+        tell info
+          > info: Base: A4h
+        ''' + holds('0.0.2', 'larger', 'larger.ffs')),
+    'each change of a file, saved': (files_of_nested, saved('replace', '''
+        select 0.0.0
+        do actionReplace
+        file larger.ffs
+        ''') + holds('0.0.0', 'replace', 'larger.ffs') + saved('body', '''
+        select 0.0.0
+        do actionReplaceBody
+        tell dialog
+          > dialog: Select FFS file body to replace body | FFS file body files (*.fbd *.bin);;All files (*)
+        file file.fbd
+        ''') + holds('0.0.0', 'body', 'file.fbd', 'actionExtractBody') + saved('before', '''
+        select 0.0.1
+        do actionInsertBefore
+        file e.ffs
+        ''') + holds('0.0.1', 'before', 'e.ffs') + saved('after', '''
+        select 0.0.1
+        do actionInsertAfter
+        file e.ffs
+        ''') + holds('0.0.2', 'after', 'e.ffs') + saved('into', '''
+        select 0.0.1
+        do actionInsertInto
+        file section.sct
+        ''') + holds('0.0.1.1', 'into', 'section.sct') + saved('remove', '''
+        select 0.0.1
+        do actionRemove
+        ''') + holds('0.0.2', 'remove', 'c.ffs') + saved('keep', '''
+        select 0.0.1
+        do actionKeepInPlace
+        select 0.0.0
+        do actionReplace
+        file larger.ffs
+        select 0.0.1
+        ''') + holds('0.0.2', 'keep', 'larger.ffs') + '''
+        select 0.0.1
+        tell tree
+          > tree: current 0.0.1 | BBBBBBBB-0000-0000-0000-000000000000 | File
+        tell info
+          > info: Base: 88h
+        '''),
+    'each change of a section in packed data, saved': (files_of_packed_sections, saved('replace', '''
+        select 0.0.1.0.0
+        do actionReplace
+        tell dialog
+          > dialog: Select section file to replace selected object | Section files (*.sct *.bin);;All files (*)
+        file section.sct
+        ''') + holds('0.0.1.0.0', 'replace', 'section.sct') + saved('body', '''
+        select 0.0.1.0.0
+        do actionReplaceBody
+        file body.bin
+        ''') + holds('0.0.1.0.0', 'body', 'body.bin', 'actionExtractBody') + saved('before', '''
+        select 0.0.1.0.1
+        do actionInsertBefore
+        file section.sct
+        ''') + holds('0.0.1.0.1', 'before', 'section.sct') + saved('after', '''
+        select 0.0.1.0.0
+        do actionInsertAfter
+        file section.sct
+        ''') + holds('0.0.1.0.1', 'after', 'section.sct') + saved('into', '''
+        select 0.0.1.0
+        do actionInsertInto
+        file section.sct
+        ''') + holds('0.0.1.0.2', 'into', 'section.sct') + saved('remove', '''
+        select 0.0.1.0.0
+        do actionRemove
+        ''') + holds('0.0.1.0.0', 'remove', 'second.sct') + saved('keep', '''
+        select 0.0.1.0
+        do actionKeepInPlace
+        select 0.0.0
+        do actionReplace
+        file larger.ffs
+        ''') + holds('0.0.1.0.0', 'keep', 'first.sct') + '''
+        select 0.0.1.0
+        tell info
+          > info: Base: A0h
         '''),
     'replace a file': (files_of_volume, '''
         open image.bin
@@ -1180,7 +1389,13 @@ SCENARIOS = {
         select 0.0.1.1
         tell info
           > info: Base: 1400h
-        '''),
+        ''' + saved('before', '''
+        select 0.0.1.1
+        do actionRemove
+        select 0.0.1.2
+        do actionInsertBefore
+        file other.bin
+        ''', ['recovery']) + holds('0.0.1.1', 'before', 'other.bin')),
     'save before the check has ended': (files_of_packed, '''
         open image.bin
         select 0.0.0.0.0.0.0
