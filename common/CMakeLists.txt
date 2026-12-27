@@ -32,9 +32,14 @@ TARGET_LINK_LIBRARIES(uefitool_common PUBLIC uefitool_c)
 ADD_LIBRARY(uefitool_builder STATIC EXCLUDE_FROM_ALL ${COMMON_BUILDER_SOURCES})
 TARGET_LINK_LIBRARIES(uefitool_builder PUBLIC uefitool_common)
 
+# The decoder of WebP pictures, for the GUI. Its files include each other from the top of its folder
+ADD_LIBRARY(uefitool_webp STATIC EXCLUDE_FROM_ALL ${COMMON_WEBP_SOURCES})
+TARGET_INCLUDE_DIRECTORIES(uefitool_webp PRIVATE "${CMAKE_CURRENT_LIST_DIR}/third-party/libwebp")
+
 # The warnings qmake turns on by default, so every build shows a new warning, not only the qmake one
 IF(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
  TARGET_COMPILE_OPTIONS(uefitool_c PRIVATE -Wall -Wextra)
  TARGET_COMPILE_OPTIONS(uefitool_common PRIVATE -Wall -Wextra)
  TARGET_COMPILE_OPTIONS(uefitool_builder PRIVATE -Wall -Wextra)
+ TARGET_COMPILE_OPTIONS(uefitool_webp PRIVATE -Wall -Wextra)
 ENDIF()

@@ -319,6 +319,38 @@ SET(COMMON_BUILDER_SOURCES
  third-party/zstd/compress/zstd_preSplit.c
 )
 
-FOREACH(LIST_NAME COMMON_SOURCES COMMON_NONQT_SOURCES COMMON_BUILDER_SOURCES)
+# The decoder of WebP pictures. Only the picture window of the GUI, its tests and its fuzz target build it
+SET(COMMON_WEBP_SOURCES
+ third-party/libwebp/src/dec/alpha_dec.c
+ third-party/libwebp/src/dec/buffer_dec.c
+ third-party/libwebp/src/dec/frame_dec.c
+ third-party/libwebp/src/dec/io_dec.c
+ third-party/libwebp/src/dec/quant_dec.c
+ third-party/libwebp/src/dec/tree_dec.c
+ third-party/libwebp/src/dec/vp8_dec.c
+ third-party/libwebp/src/dec/vp8l_dec.c
+ third-party/libwebp/src/dec/webp_dec.c
+ third-party/libwebp/src/dsp/alpha_processing.c
+ third-party/libwebp/src/dsp/cpu.c
+ third-party/libwebp/src/dsp/dec.c
+ third-party/libwebp/src/dsp/dec_clip_tables.c
+ third-party/libwebp/src/dsp/filters.c
+ third-party/libwebp/src/dsp/lossless.c
+ third-party/libwebp/src/dsp/rescaler.c
+ third-party/libwebp/src/dsp/upsampling.c
+ third-party/libwebp/src/dsp/yuv.c
+ third-party/libwebp/src/utils/bit_reader_utils.c
+ third-party/libwebp/src/utils/color_cache_utils.c
+ third-party/libwebp/src/utils/filters_utils.c
+ third-party/libwebp/src/utils/huffman_utils.c
+ third-party/libwebp/src/utils/palette.c
+ third-party/libwebp/src/utils/quant_levels_dec_utils.c
+ third-party/libwebp/src/utils/random_utils.c
+ third-party/libwebp/src/utils/rescaler_utils.c
+ third-party/libwebp/src/utils/thread_utils.c
+ third-party/libwebp/src/utils/utils.c
+)
+
+FOREACH(LIST_NAME COMMON_SOURCES COMMON_NONQT_SOURCES COMMON_BUILDER_SOURCES COMMON_WEBP_SOURCES)
  LIST(TRANSFORM ${LIST_NAME} PREPEND "${CMAKE_CURRENT_LIST_DIR}/")
 ENDFOREACH()
