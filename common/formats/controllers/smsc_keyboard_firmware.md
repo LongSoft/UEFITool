@@ -4,7 +4,7 @@ The firmware of SMSC's keyboard controllers in older laptops of HP and Samsung. 
 [a signed format](smsc_firmware.md).
 
 - **Code:** `smsc_keyboard_firmware.h` has the structure, `smsc_keyboard_firmware.cpp` the parser,
-  `smsc_keyboard_firmware_tests.cpp` the tests. [Firmware of controllers](controller_firmware.md) is about what all makers
+  `smsc_keyboard_firmware_tests.cpp` the tests. [Firmware of controllers](controller_firmware.md) is about what all vendors
   share.
 - **Items:** one item for each block, without children.
 

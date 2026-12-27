@@ -1,6 +1,6 @@
 # Formats of controllers
 
-The firmware of the controllers on the board, by the makers of the chips. The PC makers that have formats of their own for it
+The firmware of the controllers on the board, by the vendors of the chips. The PC vendors that have formats of their own for it
 have them in their own folders.
 
 [Firmware of controllers](controller_firmware.md) lists all of these formats and describes what they share. One format here

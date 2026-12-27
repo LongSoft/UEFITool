@@ -28,16 +28,16 @@ struct RawAreaSearch;
 #define LENOVO_TPM_FIRMWARE_SIGNATURE   0x444D5054UL // TPMD
 #define LENOVO_TPM_FIRMWARE_REVISION    1
 #define LENOVO_TPM_FIRMWARE_HEADER_SIZE 0x1000 // The rest of the page behind the fields is blank
-#define LENOVO_TPM_MAKER_LETTERS        3
+#define LENOVO_TPM_VENDOR_LETTERS       3
 
 typedef struct LENOVO_TPM_FIRMWARE_HEADER_ {
     LE_UINT32 Signature;
     LE_UINT32 Revision;                       // 1, seems to be the revision of this header
     LE_UINT32 DataSize;                       // Without the header
-    char Maker[LENOVO_TPM_MAKER_LETTERS + 1]; // With a zero behind the letters
+    char Vendor[LENOVO_TPM_VENDOR_LETTERS + 1]; // With a zero behind the letters
     LE_UINT16 VersionMinor;
     LE_UINT16 VersionMajor;
-    LE_UINT32 VersionBuild; // Two more numbers, and how many bits the last one has depends on the maker
+    LE_UINT32 VersionBuild; // Two more numbers, and how many bits the last one has depends on the vendor
 } LENOVO_TPM_FIRMWARE_HEADER;
 
 // Restore previous packing rules

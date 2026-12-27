@@ -4,7 +4,7 @@ The firmware of the embedded controller in laptops of Huawei and some of Lenovo,
 
 - **Code:** `huawei_controller_firmware.h` has the structures, `huawei_controller_firmware.cpp` the parsers,
   `huawei_controller_firmware_tests.cpp` the tests. [Firmware of controllers](../controllers/controller_firmware.md) is about
-  what all makers share.
+  what all vendors share.
 - **Items:** one item for the table and one for each copy of the firmware, without children. Newer firmware has an item for
   the package around them, and the table, the firmware and the blank bytes behind it are its children.
 

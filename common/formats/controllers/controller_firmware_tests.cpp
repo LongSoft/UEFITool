@@ -49,7 +49,7 @@ TEST_CASE("The texts in SMSC controller firmware tell its kind, chip and compile
 
 TEST_SUITE_END();
 
-TEST_CASE("Every kind of controller has an item type of its own, and its maker is the subtype")
+TEST_CASE("Every kind of controller has an item type of its own, and its vendor is the subtype")
 {
     const struct {
         UINT8 type;

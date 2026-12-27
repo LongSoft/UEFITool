@@ -3,7 +3,7 @@
 The firmware of Parade's retimers, the chips that refresh the signals of a USB4 port.
 
 - **Code:** `parade_firmware.h` has the structure, `parade_firmware.cpp` the parser, `parade_firmware_tests.cpp` the tests.
-  [Firmware of controllers](controller_firmware.md) is about what all makers share.
+  [Firmware of controllers](controller_firmware.md) is about what all vendors share.
 - **Items:** one item, without children.
 
 | Item type | Subtype | Shown as |

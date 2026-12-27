@@ -111,7 +111,7 @@ The messages of the descriptor are listed with those of the image, under IFD in 
   place.
 - A top swap block size that leads to an erased reset vector, when the startup code's copy is at another distance
   from the end of the BIOS region, is reported.
-- The flash chips of the VSCC table are named by a table of JEDEC IDs, or by the maker the first byte names.
+- The flash chips of the VSCC table are named by a table of JEDEC IDs, or by the vendor the first byte names.
 - What a copy that differs has wrong gives no messages of its own, as the platform doesn't use it.
 
 ## For the image builder

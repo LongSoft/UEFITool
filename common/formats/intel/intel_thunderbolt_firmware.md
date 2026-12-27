@@ -1,11 +1,11 @@
 # Firmware of Thunderbolt controllers
 
 Intel's Thunderbolt controllers, and the retimers that go with them, run firmware from a flash chip of their own. An
-update package of a PC maker holds the same firmware without the rest of the chip.
+update package of a PC vendor holds the same firmware without the rest of the chip.
 
 - **Code:** `intel_thunderbolt_firmware.h` has the structures, `intel_thunderbolt_firmware.cpp` the parser,
   `intel_thunderbolt_firmware_tests.cpp` the tests. [Firmware of controllers](../controllers/controller_firmware.md)
-  is about what all makers share.
+  is about what all vendors share.
 - **Items:** one for the firmware, from its header to the end of the signed part. Firmware of a
   [USB-C controller](../controllers/ti_firmware.md) that lies in this part is a child of it, with padding around it.
 

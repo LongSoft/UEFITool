@@ -5,7 +5,7 @@ first and verifies the BIOS, so its key also signs [HP's range tables](hp_range_
 
 - **Code:** `hp_controller_firmware.h` has the structures, `hp_controller_firmware.cpp` the parsers,
   `hp_controller_firmware_tests.cpp` the tests. [Firmware of controllers](../controllers/controller_firmware.md) is about what
-  all makers share.
+  all vendors share.
 - **Items:** the loader, the signed block, and the parts with an item for each. Firmware of other controllers in a part is
   an item in it.
 

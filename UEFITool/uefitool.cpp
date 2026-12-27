@@ -987,7 +987,7 @@ void UEFITool::extract(const UINT8 mode)
 }
 
 // A message box is so narrow that this text would need a window higher than some screens. Here the lines with the
-// names of the makers fit, and what a small screen doesn't hold can be scrolled to
+// names of the vendors fit, and what a small screen doesn't hold can be scrolled to
 static void showAboutText(QWidget* parent, const QString & title, const QString & html)
 {
     static const int WIDTH_IN_CHARACTERS = 110;

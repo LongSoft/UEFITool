@@ -95,7 +95,7 @@ typedef struct FPT_HEADER_ENTRY_ {
 // An entry leads to no partition with this offset or EntryValid
 #define FPT_ENTRY_OFFSET_ERASED 0xFFFFFFFF
 #define FPT_ENTRY_NOT_VALID     0xFF
-// The size of a partition whose maker didn't set one. It takes the rest of the region
+// The size of a partition for which none was set. It takes the rest of the region
 #define FPT_ENTRY_SIZE_NOT_SET 0xFFFFFFFF
 // Each number of the tool version of a table written without one
 #define FPT_FITC_VERSION_NOT_SET 0xFFFF

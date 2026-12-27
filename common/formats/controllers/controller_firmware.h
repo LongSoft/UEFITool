@@ -57,7 +57,7 @@ struct ControllerFirmwareInfo {
 
     UString name;
     UINT8 type;    // The kind of controller
-    UINT8 subtype; // Its maker, or which piece it is
+    UINT8 subtype; // Its vendor, or which piece it is
     UString text;
     ItemInfo info;
     ItemInfo results; // Of the hashes and signatures, shown behind the info
@@ -113,7 +113,7 @@ bool controllerSignatureValid(const std::string & key, const std::string & signa
 bool controllerPssSignatureValid(const std::string & key, const UINT32 exponent, const std::string & signature,
                                  const UByteArray & data);
 
-// The sum of the bytes, which some makers use as a checksum
+// The sum of the bytes, which some vendors use as a checksum
 UINT32 sumOfBytes(const UByteArray & data);
 
 #endif // CONTROLLER_FIRMWARE_H

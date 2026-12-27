@@ -489,7 +489,7 @@ TEST_CASE("A WebP picture is found behind one that turned out to be none")
 static std::string pcxHeader(const UINT8 planes)
 {
     PCX_HEADER header = { };
-    header.Maker = 0x0A;
+    header.Manufacturer = 0x0A;
     header.Version = 5;
     header.Encoding = 1;
     header.BitsPerPixel = 8;

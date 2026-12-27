@@ -72,13 +72,13 @@ typedef struct ITE_CODE_HEADER_ {
 
 // The record that names the chip. It stands somewhere in the code, or at the start of a bank behind blank ones
 #define ITE_CHIP_RECORD_SIGNATURE "$JIG$"
-#define ITE_CHIP_RECORD_MAKER     'I'
+#define ITE_CHIP_RECORD_VENDOR    'I'
 #define ITE_CHIP_RECORD_NAME      "IT" // What the name of every chip starts with
 
 typedef struct ITE_CHIP_RECORD_ {
     char Signature[5];
     UINT8 Unknown;
-    char Maker;
+    char Vendor;
     char Chip[8];
     UINT8 Unknown2;
 } ITE_CHIP_RECORD;

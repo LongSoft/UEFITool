@@ -77,8 +77,8 @@ TEST_CASE("Keyboard controller firmware is an item with the size its header stat
         REQUIRE(parser.parse(image) == U_SUCCESS);
         REQUIRE(countItems(model, Types::KeyboardControllerFirmware) == 1);
         const UModelIndex item = firstItem(model, Types::KeyboardControllerFirmware);
-        const UINT8 maker = insyde ? Subtypes::InsydeControllerFirmware : Subtypes::UnknownControllerFirmware;
-        CHECK(model.subtype(item) == maker);
+        const UINT8 vendor = insyde ? Subtypes::InsydeControllerFirmware : Subtypes::UnknownControllerFirmware;
+        CHECK(model.subtype(item) == vendor);
         CHECK(model.name(item) == UString("Keyboard controller firmware"));
         const char* versionText = insyde ? "0W.02ML.01.05" : "";
         CHECK(model.text(item) == UString(versionText));

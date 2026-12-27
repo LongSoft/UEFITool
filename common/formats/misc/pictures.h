@@ -159,7 +159,7 @@ typedef struct GIF_GRAPHIC_CONTROL_ {
 } GIF_GRAPHIC_CONTROL;
 
 // A PCX picture is a header, the pixels in runs, and a palette at the end if there is one plane of 8 bits
-#define PCX_SIGNATURE      0x01050A // The maker, version 5, and that the pixels are in runs
+#define PCX_SIGNATURE      0x01050A // The manufacturer, version 5, and that the pixels are in runs
 #define PCX_SIGNATURE_MASK 0xFFFFFF
 #define PCX_PALETTE_MARKER 0x0C
 #define PCX_BITS_PER_PLANE 8
@@ -168,7 +168,7 @@ typedef struct GIF_GRAPHIC_CONTROL_ {
 #define PCX_RUN_LENGTH     0x3F
 
 typedef struct PCX_HEADER_ {
-    UINT8 Maker;
+    UINT8 Manufacturer;
     UINT8 Version;
     UINT8 Encoding;
     UINT8 BitsPerPixel; // Of one plane

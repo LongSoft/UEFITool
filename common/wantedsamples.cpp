@@ -65,7 +65,7 @@ static bool isVariable(const UINT8 type)
         || type == Types::DellDvarEntry;
 }
 
-// Firmware that has started once keeps its boot options in variables, and the maker's file of it has none
+// Firmware that has started once keeps its boot options in variables, and the vendor's file of it has none
 static bool holdsBootOption(const TreeModel* model, const UModelIndex & index)
 {
     if (isVariable(model->type(index)) && isBootOptionName(model->text(index)))
@@ -103,6 +103,6 @@ void askForSample(ParserContext & context)
                                   "machine holds private data, such as serial numbers, network addresses and a "
                                   "Windows product key, and issues are public. If that is fine with you, and no "
                                   "issue has such an image yet, please attach it as a zip file, or a link to the "
-                                  "maker's file: https://github.com/LongSoft/UEFITool/issues"),
+                                  "vendor's file: https://github.com/LongSoft/UEFITool/issues"),
                     item);
 }

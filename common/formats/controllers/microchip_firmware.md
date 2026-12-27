@@ -4,7 +4,7 @@ The firmware of Microchip's embedded controllers, such as the MEC1521. Microchip
 same fields as [SMSC's](smsc_firmware.md).
 
 - **Code:** `microchip_firmware.h` has the structure and the offsets, `microchip_firmware.cpp` the parser,
-  `microchip_firmware_tests.cpp` the tests. [Firmware of controllers](controller_firmware.md) is about what all makers share,
+  `microchip_firmware_tests.cpp` the tests. [Firmware of controllers](controller_firmware.md) is about what all vendors share,
   [Microchip manifests](microchip_manifest.md) about what stands next to the firmware in some images.
 - **Items:** one item, without children.
 

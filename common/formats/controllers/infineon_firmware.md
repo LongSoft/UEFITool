@@ -4,7 +4,7 @@ The firmware of Infineon's USB-C controllers. Infineon bought Cypress, whose old
 [a form of its own](cypress_firmware.md).
 
 - **Code:** `infineon_firmware.h` has the structures, `infineon_firmware.cpp` the parser, `infineon_firmware_tests.cpp` the
-  tests. [Firmware of controllers](controller_firmware.md) is about what all makers share.
+  tests. [Firmware of controllers](controller_firmware.md) is about what all vendors share.
 - **Items:** one item for firmware that stands alone. A flash image of the controller has an item for the boot code and
   for each of its two firmwares.
 

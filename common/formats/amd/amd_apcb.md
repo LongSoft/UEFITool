@@ -67,7 +67,7 @@ The groups fill the block behind its header, and the entries fill their group.
 | `GNBG` | 1705h | the PCI Express ports and the graphics |
 | `FCHG` | 1706h | the chipset part of the processor |
 | `CBSG` | 1707h | the settings of the setup menu, in version 20h |
-| `UNKN` | 1708h | the maker of the board |
+| `UNKN` | 1708h | the vendor of the board |
 | `TOKN` | 3000h | single values, in version 30h |
 
 An entry of `TOKN` is a list of tokens, each a number of four bytes and its value of four bytes, sorted by the numbers.
@@ -110,7 +110,7 @@ Listed with the messages of AMD images (PSP-...) in `common/messages.md`.
 ## Not known
 
 - The extension of the header, which begins with `ECB2`. All known blocks have the same bytes there, but for the last four.
-  They are the signature backwards, `BCPA`, and `BCBA` in the blocks of many makers.
+  They are the signature backwards, `BCPA`, and `BCBA` in the blocks of many vendors.
 - What the types and tokens without a name mean. A few blocks have 20h bytes of unknown data behind them.
 
 ## For the image builder

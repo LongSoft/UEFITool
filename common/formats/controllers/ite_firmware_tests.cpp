@@ -141,7 +141,7 @@ TEST_CASE("ITE controller firmware goes on behind blank banks if the next one st
               != std::string::npos);
         CHECK(ParserInvariants(&model).verify(image).empty());
     }
-    SUBCASE("Not for a record of another maker, a cut one, or one that isn't at the start of a bank")
+    SUBCASE("Not for a record of another vendor, a cut one, or one that isn't at the start of a bank")
     {
         const std::string others[] = { chipRecord("EKB930"), chipRecord("EIT8987"), chipRecord("I"),
                                        std::string(0x1000, '\xFF') + chipRecord("IIT8987") };

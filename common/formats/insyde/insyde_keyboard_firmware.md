@@ -5,7 +5,7 @@ the same format.
 
 - **Code:** `insyde_keyboard_firmware.h` has the structures, `insyde_keyboard_firmware.cpp` the parsers,
   `insyde_keyboard_firmware_tests.cpp` the tests. [Firmware of controllers](../controllers/controller_firmware.md)
-  is about what all makers share.
+  is about what all vendors share.
 - **Items:** one item for each block, without children.
 
 | Item type | Subtype | Shown as |

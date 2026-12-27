@@ -42,28 +42,28 @@ UINT32 calculateRegionSize(const UINT16 base, const UINT16 limit)
     return 0;
 }
 
-// The maker of a flash chip by the first byte of its JEDEC ID, or NULL. 7Fh isn't listed: it only says that the
-// byte of the maker follows
-static const char* jedecMaker(const UINT8 vendorId)
+// The vendor of a flash chip by the first byte of its JEDEC ID, or NULL. 7Fh isn't listed: it only says that the
+// byte of the vendor follows
+static const char* jedecVendor(const UINT8 vendorId)
 {
     static const struct {
         UINT8 id;
         const char* name;
-    } makers[] = {
+    } vendors[] = {
         { 0x01, "Spansion" },      { 0x0B, "XTX" },        { 0x1C, "EON" },     { 0x1F, "Atmel" },
         { 0x20, "Micron or XMC" }, { 0x37, "AMIC" },       { 0x85, "Puya" },    { 0x89, "Intel" },
         { 0x8C, "ESMT" },          { 0x9D, "ISSI" },       { 0xA1, "Fudan" },   { 0xBF, "Microchip" },
         { 0xC2, "Macronix" },      { 0xC8, "GigaDevice" }, { 0xEF, "Winbond" }, { 0xF8, "Fidelix" },
     };
-    for (size_t i = 0; i < sizeof(makers) / sizeof(makers[0]); i++) {
-        if (makers[i].id == vendorId)
-            return makers[i].name;
+    for (size_t i = 0; i < sizeof(vendors) / sizeof(vendors[0]); i++) {
+        if (vendors[i].id == vendorId)
+            return vendors[i].name;
     }
     return NULL;
 }
 
 // Return human-readable chip name for given JEDEC ID
-// The names of flash chips by their JEDEC ID: the maker's byte, then the two of the device
+// The names of flash chips by their JEDEC ID: the vendor's byte, then the two of the device
 struct JedecChip {
     UINT32 id;
     const char* name;
@@ -311,8 +311,8 @@ UString jedecIdToUString(UINT8 vendorId, UINT8 deviceId0, UINT8 deviceId1)
             return UString(jedecChips[i].name);
     }
 
-    const char* maker = jedecMaker(vendorId);
-    return maker ? usprintf("Unknown %s chip", maker) : UString("Unknown");
+    const char* vendor = jedecVendor(vendorId);
+    return vendor ? usprintf("Unknown %s chip", vendor) : UString("Unknown");
 }
 
 // A flash master's read and write access bits, or "erased" for a master left erased, whose bits would read as

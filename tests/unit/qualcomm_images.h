@@ -39,7 +39,7 @@ struct TestSegment {
     { }
 };
 
-// An ELF file whose first segment is its own headers, or one of another maker without that
+// An ELF file whose first segment is its own headers, or one of another vendor without that
 struct TestElfFile {
     bool is64;
     bool hasHeadersSegment;

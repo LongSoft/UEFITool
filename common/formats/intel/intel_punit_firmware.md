@@ -6,7 +6,7 @@ others are loaded one at a time into a window behind it.
 
 - **Code:** `intel_punit_firmware.h` has the layout, `intel_punit_firmware.cpp` the parser,
   `intel_punit_firmware_tests.cpp` the tests. [Firmware of controllers](../controllers/controller_firmware.md) is
-  about what all makers share.
+  about what all vendors share.
 - **Items:** one for the firmware, with the trailer as its tail, and one for each page.
 
 | Item type | Subtype | Shown as |

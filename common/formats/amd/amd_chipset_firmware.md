@@ -9,7 +9,7 @@ They share nothing but the place they come from.
 
 - **Code:** `amd_chipset_firmware.h` has the structures, `amd_chipset_firmware.cpp` the parsers,
   `amd_chipset_firmware_tests.cpp` the tests. [Firmware of controllers](../controllers/controller_firmware.md) is about what
-  all makers share.
+  all vendors share.
 - **Items:** one item each, without children.
 
 | Item type | Subtype | Shown as |

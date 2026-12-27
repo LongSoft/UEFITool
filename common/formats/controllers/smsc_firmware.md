@@ -4,7 +4,7 @@ The signed firmware of SMSC's embedded controllers, such as the MEC1322. Microch
 controllers is [Microchip's](microchip_firmware.md). Older controllers have [a format without a signature](smsc_keyboard_firmware.md).
 
 - **Code:** `smsc_firmware.h` has the structure, `smsc_firmware.cpp` the parser, `smsc_firmware_tests.cpp` the tests.
-  [Firmware of controllers](controller_firmware.md) is about what all makers share.
+  [Firmware of controllers](controller_firmware.md) is about what all vendors share.
 - **Items:** one item, without children.
 
 | Item type | Subtype | Shown as |

@@ -3,7 +3,7 @@
 The firmware of ITE's embedded controllers and Super I/O chips, the most common one in laptops.
 
 - **Code:** `ite_firmware.h` has the structures, `ite_firmware.cpp` the parser, `ite_firmware_tests.cpp` the tests.
-  [Firmware of controllers](controller_firmware.md) is about what all makers share.
+  [Firmware of controllers](controller_firmware.md) is about what all vendors share.
 - **Items:** one item, without children.
 
 | Item type | Subtype | Shown as |
@@ -46,7 +46,7 @@ offset of the code it loads, which is where the loader ends.
 
 **Older firmware** has no header, and nothing in it tells its size.
 
-**The chip's record** (`ITE_CHIP_RECORD`, 10h bytes) starts with `$JIG$` and has a letter for the maker, `I`, and the name
+**The chip's record** (`ITE_CHIP_RECORD`, 10h bytes) starts with `$JIG$` and has a letter for the vendor, `I`, and the name
 of the chip. Some firmware has it somewhere in its code. In other firmware it is at the start of a bank, with only blank
 banks between the code and it. The page 2000h bytes behind it then starts with 00 11 22 33 44 55, which looks like a MAC
 address to be replaced, and has only zeros after that.

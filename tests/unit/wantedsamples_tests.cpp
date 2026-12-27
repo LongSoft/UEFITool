@@ -37,7 +37,7 @@ static const char request[] =
     "Nothing is wrong with it, but it would help as a sample. A dump of your own machine "
     "holds private data, such as serial numbers, network addresses and a Windows product "
     "key, and issues are public. If that is fine with you, and no issue has such an "
-    "image yet, please attach it as a zip file, or a link to the maker's file: "
+    "image yet, please attach it as a zip file, or a link to the vendor's file: "
     "https://github.com/LongSoft/UEFITool/issues";
 static const UINT32 KNOWN = 0x000906A3;
 static const UINT32 UNKNOWN = 0x00400F10; // Made up, family 13h, model 1

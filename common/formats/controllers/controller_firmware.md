@@ -1,10 +1,10 @@
 # Firmware of controllers
 
 The chips on the board that run firmware of their own: the embedded controller of a laptop, the Super I/O of a desktop,
-and controllers of keyboards, USB and USB-C ports. Their makers have formats of their own, each described in a document of
+and controllers of keyboards, USB and USB-C ports. Their vendors have formats of their own, each described in a document of
 its own. This one is about what those formats share.
 
-| Maker | Formats |
+| Vendor | Formats |
 |-------|---------|
 | AMD | [firmware of the chipset](../amd/amd_chipset_firmware.md) and the controllers in it |
 | ASUS | [controllers of handhelds](../asus/asus_controller_firmware.md) |
@@ -24,9 +24,9 @@ its own. This one is about what those formats share.
 
 - **Code:** `controller_firmware.h` and `controller_firmware.cpp` add the items, read the texts in the code, and verify
   signatures. `controller_firmware_tests.cpp` has the tests.
-- **Items:** the parsers of the makers add them with `addControllerFirmware`.
+- **Items:** the parsers of the vendors add them with `addControllerFirmware`.
 
-The kind of controller is the item type, and its maker the subtype, such as `SmscControllerFirmware`:
+The kind of controller is the item type, and its vendor the subtype, such as `SmscControllerFirmware`:
 
 | Item type | Shown as |
 |-----------|----------|
@@ -40,11 +40,11 @@ The kind of controller is the item type, and its maker the subtype, such as `Sms
 | `PowerUnitFirmware` | Power unit firmware |
 | `ControllerFirmware` | Controller firmware, when nothing tells the kind |
 
-Some subtypes aren't makers:
+Some subtypes aren't vendors:
 
 | Subtype | Shown as | What it is |
 |---------|----------|------------|
-| `UnknownControllerFirmware` | Unknown | nothing tells the maker |
+| `UnknownControllerFirmware` | Unknown | nothing tells the vendor |
 | `ControllerFirmwareLoader` | Loader | code that starts the firmware |
 | `ControllerFirmwareParts` | Parts | a list of parts next to the firmware |
 | `ControllerFirmwarePart` | Part | one of them |
@@ -65,7 +65,7 @@ SMSC controller firmware   Embedded controller firmware   SMSC      MEC1322
 
 ## Layout
 
-Every maker has one of its own.
+Every vendor has a layout of its own.
 
 **Texts in the code** tell what no field does:
 
@@ -73,7 +73,7 @@ Every maker has one of its own.
 |------|---------------|
 | `FW version:`, and nothing about batteries | the firmware of a Super I/O |
 | `EC ` | the firmware of an embedded controller |
-| the name of a chip, such as `MEC1322` | the chip and its maker |
+| the name of a chip, such as `MEC1322` | the chip and its vendor |
 | a date in front of `Compile ` | when the code was compiled |
 
 They are only there when the code isn't encrypted.

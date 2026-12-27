@@ -96,12 +96,12 @@ static UINT32 findNextItem(RawAreaSearch & search, const UINT32 offset, const UI
     return dataSize;
 }
 
-// Whether the record that names a chip of this maker stands at the offset
+// Whether the record that names a chip of this vendor stands at the offset
 static bool readChipRecord(const ByteReader & reader, const UINT64 offset, ITE_CHIP_RECORD & record)
 {
     return reader.read(offset, record)
         && memcmp(record.Signature, ITE_CHIP_RECORD_SIGNATURE, sizeof(record.Signature)) == 0
-        && record.Maker == ITE_CHIP_RECORD_MAKER
+        && record.Vendor == ITE_CHIP_RECORD_VENDOR
         && memcmp(record.Chip, ITE_CHIP_RECORD_NAME, strlen(ITE_CHIP_RECORD_NAME)) == 0;
 }
 

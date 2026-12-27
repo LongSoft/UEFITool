@@ -526,7 +526,7 @@ USTATUS pspParseComboEntries(ParserContext & context, const UByteArray & amdImag
         if (probe)
             continue;
 
-        // The maker can leave out the directory of a processor that the board doesn't take
+        // The vendor can leave out the directory of a processor that the board doesn't take
         if (dirOffset < UINT32_MAX && result != U_SUCCESS && !isBlankCookie(amdImage, dirOffset)) {
             context.msgError(
                 PspMessages::ComboDirectoryFailed,

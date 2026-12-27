@@ -4,7 +4,7 @@ The firmware of Nuvoton's embedded controllers, such as the NPCX series. Some la
 sources for them.
 
 - **Code:** `nuvoton_firmware.h` has the structures, `nuvoton_firmware.cpp` the parser, `nuvoton_firmware_tests.cpp` the
-  tests. [Firmware of controllers](controller_firmware.md) is about what all makers share.
+  tests. [Firmware of controllers](controller_firmware.md) is about what all vendors share.
 - **Items:** one item, without children.
 
 | Item type | Subtype | Shown as |

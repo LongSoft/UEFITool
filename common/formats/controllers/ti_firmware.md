@@ -3,7 +3,7 @@
 The firmware of Texas Instruments' USB-C controllers, and the configurations that vendors of PCs make for them.
 
 - **Code:** `ti_firmware.h` has the structures, `ti_firmware.cpp` the parser, `ti_firmware_tests.cpp` the tests.
-  [Firmware of controllers](controller_firmware.md) is about what all makers share.
+  [Firmware of controllers](controller_firmware.md) is about what all vendors share.
 - **Items:** one item for each firmware or configuration, without children.
 
 | Item type | Subtype | Shown as |

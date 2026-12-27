@@ -4,7 +4,7 @@ The firmware of the controllers in ASUS's handhelds. It comes in parts, each of 
 
 - **Code:** `asus_controller_firmware.h` has the structures, `asus_controller_firmware.cpp` the parser,
   `asus_controller_firmware_tests.cpp` the tests. [Firmware of controllers](../controllers/controller_firmware.md) is about
-  what all makers share.
+  what all vendors share.
 - **Items:** one item for each part, without children.
 
 | Item type | Subtype | Shown as |

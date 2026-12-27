@@ -292,7 +292,7 @@ struct IntelDescriptor {
 UINT32 calculateRegionOffset(const UINT16 base);
 UINT32 calculateRegionSize(const UINT16 base, const UINT16 limit);
 
-// The name of a flash chip by its JEDEC ID, or "Unknown" with its maker where the first byte names one
+// The name of a flash chip by its JEDEC ID, or "Unknown" with its vendor where the first byte names one
 UString jedecIdToUString(UINT8 vendorId, UINT8 deviceId0, UINT8 deviceId1);
 
 // Reads the descriptor at the start of an image and checks its map. U_ITEM_NOT_FOUND when there is none

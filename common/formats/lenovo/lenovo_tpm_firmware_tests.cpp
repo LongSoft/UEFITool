@@ -29,9 +29,9 @@ namespace {
 
 TEST_SUITE_BEGIN("lenovo_tpm_firmware");
 
-static std::string block(const std::string & maker, const UINT64 version, const std::string & data)
+static std::string block(const std::string & vendor, const UINT64 version, const std::string & data)
 {
-    std::string header = "TPMD" + std::string(8, '\0') + maker + '\0' + std::string(8, '\0');
+    std::string header = "TPMD" + std::string(8, '\0') + vendor + '\0' + std::string(8, '\0');
     put(header, offsetof(LENOVO_TPM_FIRMWARE_HEADER, Revision), LENOVO_TPM_FIRMWARE_REVISION, 4);
     put(header, offsetof(LENOVO_TPM_FIRMWARE_HEADER, DataSize), data.size(), 4);
     put(header, offsetof(LENOVO_TPM_FIRMWARE_HEADER, VersionMinor), version, 8);
@@ -39,24 +39,24 @@ static std::string block(const std::string & maker, const UINT64 version, const 
     return header + data;
 }
 
-TEST_CASE("TPM firmware in the flash of ThinkPads has the name of its maker and its version")
+TEST_CASE("TPM firmware in the flash of ThinkPads has the name of its vendor and its version")
 {
     const struct {
-        std::string maker;
+        std::string vendor;
         UINT64 version; // As in the header
         std::string text;
         std::string lines;
     } cases[] = {
-        { "NTC", 0x0003000100070002ULL, "Nuvoton 7.2.3.1", "TPM maker: Nuvoton\nFirmware version: 7.2.3.1" },
+        { "NTC", 0x0003000100070002ULL, "Nuvoton 7.2.3.1", "TPM vendor: Nuvoton\nFirmware version: 7.2.3.1" },
         { "IFX", 0x0041C005000F0016ULL, "Infineon 15.22.16832.5",
-          "TPM maker: Infineon\nFirmware version: 15.22.16832.5" },
-        { "ABC", 0x0003000100070002ULL, "ABC 7.2", "TPM maker: ABC\nFirmware version: 7.2\nBuild: 30001h" },
+          "TPM vendor: Infineon\nFirmware version: 15.22.16832.5" },
+        { "ABC", 0x0003000100070002ULL, "ABC 7.2", "TPM vendor: ABC\nFirmware version: 7.2\nBuild: 30001h" },
     };
     const std::string volume = ffsVolume({ ffsFile(0x51, EFI_FV_FILETYPE_RAW, "content") }, 0x1000);
     const std::string last = ffsVolume({ ffsFile(0x52, EFI_FV_FILETYPE_RAW, "other") }, 0x1000);
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         CAPTURE(i);
-        const std::string firmware = block(cases[i].maker, cases[i].version, "firmware for the chip");
+        const std::string firmware = block(cases[i].vendor, cases[i].version, "firmware for the chip");
         std::string rest = firmware;
         rest.resize(0x2000, '\xFF');
         const UByteArray image = toBytes(volume + rest + last);
@@ -96,8 +96,8 @@ TEST_CASE("The size of TPM firmware in ThinkPads needs a sound header and all of
         { changed(offsetof(LENOVO_TPM_FIRMWARE_HEADER, Signature), 't'), 0 },
         { changed(offsetof(LENOVO_TPM_FIRMWARE_HEADER, Revision), 2), 0 },
         { changed(offsetof(LENOVO_TPM_FIRMWARE_HEADER, DataSize) + 3, '\xFF'), 0 },
-        { changed(offsetof(LENOVO_TPM_FIRMWARE_HEADER, Maker), 'n'), 0 },
-        { changed(offsetof(LENOVO_TPM_FIRMWARE_HEADER, Maker) + 3, 'C'), 0 },
+        { changed(offsetof(LENOVO_TPM_FIRMWARE_HEADER, Vendor), 'n'), 0 },
+        { changed(offsetof(LENOVO_TPM_FIRMWARE_HEADER, Vendor) + 3, 'C'), 0 },
         { changed(sizeof(LENOVO_TPM_FIRMWARE_HEADER), '\0'), 0 },
         { changed(LENOVO_TPM_FIRMWARE_HEADER_SIZE - 1, '\0'), 0 },
     };

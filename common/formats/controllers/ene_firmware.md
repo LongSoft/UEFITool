@@ -3,7 +3,7 @@
 The firmware of ENE's embedded controllers, with a signature of MSI's in some laptops.
 
 - **Code:** `ene_firmware.h` has the structures, `ene_firmware.cpp` the parser, `ene_firmware_tests.cpp` the tests.
-  [Firmware of controllers](controller_firmware.md) is about what all makers share.
+  [Firmware of controllers](controller_firmware.md) is about what all vendors share.
 - **Items:** one item, without children.
 
 | Item type | Subtype | Shown as |
