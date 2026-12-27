@@ -33,7 +33,7 @@ The info of a record:
 ```
 SMBIOS structure type: 1
 Field offset: 7h
-Flags: 80h
+Flags: 80h (longer header)
 Handle: 0001h
 Value: To be filled by O.E.M.
 ```
@@ -55,9 +55,12 @@ Older firmware has records with shorter headers, behind the same store header:
 |-----------|--------|
 | `AMI_DMI_RECORD_4` (4 bytes) | the type, the field offset and the size of the data |
 | `AMI_DMI_RECORD_6` (6 bytes) | the type, a UINT16 not known, the field offset and the size of the data |
-| `AMI_DMI_RECORD_7` (7 bytes) | the same as the 6-byte one, and a byte not known |
+| `AMI_DMI_RECORD_7` (7 bytes) | the same as the 6-byte one, and the flags |
 
 The UINT16 isn't the handle of the structure: one value stands for structures of several types in one store.
+
+The flags tell what the firmware does with a record: `AMI_DMI_WRITE_ONCE` keeps it from being changed again, two others stand for
+a whole structure that is deleted or added, and `AMI_DMI_LONGER_HEADER` marks the 9-byte layout.
 
 ## How it is found
 
@@ -90,12 +93,7 @@ Nothing.
 
 ## Not known
 
-- What the flags mean. Records have 80h, and one has 81h.
-- What the byte behind the field offset is. It is 0 in every record known.
-- What the UINT16 of the 6- and 7-byte layouts is, and the last byte of the 7-byte one, which is 0 in every record
-  known.
-- Why a few stores have data behind the end of their records. They aren't parsed, and their raw section stays as it
-  is.
+- What the UINT16 of the 6- and 7-byte layouts is.
 
 ## For the image builder
 

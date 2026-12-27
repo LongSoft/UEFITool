@@ -33,8 +33,19 @@ struct AmiDmiRecord {
     UINT8 flags;
     UINT16 handle;
     UINT16 unknown;
-    UINT8 unknown2;
 };
+
+static void addFlags(const UINT8 flags, ItemInfo & info)
+{
+    const std::vector<ItemInfo::BitName> names = { { AMI_DMI_WRITE_ONCE, "write once" },
+                                                   { AMI_DMI_DELETE_STRUCTURE, "delete structure" },
+                                                   { AMI_DMI_ADD_STRUCTURE, "add structure" },
+                                                   { AMI_DMI_LONGER_HEADER, "longer header" } };
+    if (flags == 0)
+        info.named("Flags", flags, UString("none"), 2);
+    else
+        info.bitsByMask("Flags", flags, names, 2);
+}
 
 // Reads the header of the record at the offset in the layout whose headers have the size given. Returns false if
 // it doesn't fit, or if a record of the newest layout names another size
@@ -79,7 +90,7 @@ static bool readRecord(const ByteReader & reader, const UINT64 offset, const UIN
             record.fieldOffset = seven.FieldOffset;
             record.dataSize = seven.DataSize;
             record.unknown = seven.Unknown;
-            record.unknown2 = seven.Unknown2;
+            record.flags = seven.Flags;
             return true;
     }
     return false;
@@ -184,13 +195,13 @@ USTATUS parseAmiDmiStore(ParserContext & context, const UByteArray & data, const
         recordInfo.number("SMBIOS structure type", record.structureType);
         recordInfo.hex("Field offset", record.fieldOffset);
         if (layout == sizeof(AMI_DMI_RECORD)) {
-            recordInfo.hex("Flags", record.flags, 2);
+            addFlags(record.flags, recordInfo);
             recordInfo.hex("Handle", record.handle, 4);
         }
         if (layout == sizeof(AMI_DMI_RECORD_6) || layout == sizeof(AMI_DMI_RECORD_7))
             recordInfo.hex("Unknown", record.unknown, 4);
         if (layout == sizeof(AMI_DMI_RECORD_7))
-            recordInfo.hex("Unknown 2", record.unknown2, 2);
+            addFlags(record.flags, recordInfo);
         const UByteArray value = data.mid(offset + layout, record.dataSize);
         recordInfo.text("Value", smbiosValueText(record.structureType, record.fieldOffset, value));
         const UString name(smbiosFieldName(record.structureType, record.fieldOffset));

@@ -53,6 +53,8 @@ static std::string olderRecord(const size_t headerSize, const UINT8 type, const 
     put(bytes, offsetof(AMI_DMI_RECORD_7, Unknown), 0xF3A7, 2);
     put(bytes, offsetof(AMI_DMI_RECORD_7, FieldOffset), offset, 1);
     put(bytes, offsetof(AMI_DMI_RECORD_7, DataSize), value.size(), 2);
+    if (headerSize == sizeof(AMI_DMI_RECORD_7))
+        put(bytes, offsetof(AMI_DMI_RECORD_7, Flags), AMI_DMI_WRITE_ONCE, 1);
     return bytes + value;
 }
 
@@ -70,9 +72,10 @@ static std::string store(const std::string & records, const UINT32 size)
 
 TEST_CASE("AMI's DMI store has an item for each record, named by its SMBIOS field")
 {
-    const std::string records = record(1, 8, 1, std::string(16, '\x11'))
-        + record(1, 7, 1, std::string("SERIAL", 7))
-        + record(11, 2, 9, std::string("OEM", 4));
+    std::string serial = record(1, 7, 1, std::string("SERIAL", 7));
+    serial[offsetof(AMI_DMI_RECORD, Flags)] = '\x87';
+    const std::string records =
+        record(1, 8, 1, std::string(16, '\x11')) + serial + record(11, 2, 9, std::string("OEM", 4));
     const std::string data = store(records, 0x200);
     const UByteArray image = imageWithControllerFirmware("data" + data + "data");
     TreeModel model;
@@ -91,12 +94,15 @@ TEST_CASE("AMI's DMI store has an item for each record, named by its SMBIOS fiel
         UINT32 dataSize;
     } expected[] = {
         { "System UUID",
-          "\nSMBIOS structure type: 1\nField offset: 8h\nFlags: 80h\nHandle: 0001h\n"
+          "\nSMBIOS structure type: 1\nField offset: 8h\nFlags: 80h (longer header)\nHandle: 0001h\n"
           "Value: 11111111-1111-1111-1111-111111111111",
           16 },
         { "System serial number",
-          "\nSMBIOS structure type: 1\nField offset: 7h\nFlags: 80h\nHandle: 0001h\nValue: SERIAL", 7 },
-        { "OEM string", "\nSMBIOS structure type: 11\nField offset: 2h\nFlags: 80h\nHandle: 0009h\nValue: OEM",
+          "\nSMBIOS structure type: 1\nField offset: 7h\nFlags: 87h\n  write once\n  delete structure"
+          "\n  add structure\n  longer header\nHandle: 0001h\nValue: SERIAL",
+          7 },
+        { "OEM string",
+          "\nSMBIOS structure type: 11\nField offset: 2h\nFlags: 80h (longer header)\nHandle: 0009h\nValue: OEM",
           4 },
     };
     for (int i = 0; i < 3; i++) {
@@ -122,8 +128,8 @@ TEST_CASE("Older AMI DMI stores have records of 4, 6 or 7 bytes, told apart by w
     } cases[] = {
         { 4, "4-byte records", "" },
         { 6, "6-byte records", "\nUnknown: F3A7h" },
-        { 7, "7-byte records", "\nUnknown: F3A7h\nUnknown 2: 00h" },
-        { 9, "9-byte records", "\nFlags: 80h\nHandle: 0001h" },
+        { 7, "7-byte records", "\nUnknown: F3A7h\nFlags: 01h (write once)" },
+        { 9, "9-byte records", "\nFlags: 80h (longer header)\nHandle: 0001h" },
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         CAPTURE(i);
