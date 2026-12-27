@@ -15,9 +15,13 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "../common/utility.h"
 #include "ffsdumper.h"
 
+#include <cstring>
 #include <fstream>
 #include <iostream>
 #include <string>
+
+// Of UTF-8
+static const char* const BYTE_ORDER_MARK = "\xEF\xBB\xBF";
 
 bool FindCommand::readScope(const UString & word, PatternFinder::Scope & scope)
 {
@@ -173,7 +177,12 @@ USTATUS FindCommand::runPatternsFile(PatternFinder & finder, UString & problem) 
     std::ifstream file(patternsPath.toLocal8Bit());
     std::string line;
     bool isAnyFound = false;
+    bool isFirstLine = true;
     while (std::getline(file, line)) {
+        // Some editors put this mark in front of a text in UTF-8
+        if (isFirstLine && line.compare(0, strlen(BYTE_ORDER_MARK), BYTE_ORDER_MARK) == 0)
+            line.erase(0, strlen(BYTE_ORDER_MARK));
+        isFirstLine = false;
         // A file from Windows keeps this part of its line ends on other systems
         if (!line.empty() && line[line.size() - 1] == '\r')
             line.erase(line.size() - 1);

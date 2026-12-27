@@ -2813,9 +2813,11 @@ def pattern_file_cases(make, typed):
     found += ''.join('%s\n%s\n' % other for other in others)
     patterns = make.write('patterns.txt', '\n'.join(lines).encode())
     windows_patterns = make.write('windows-patterns.txt', '\r\n'.join(lines).encode())
+    marked_patterns = make.write('marked-patterns.txt', b'\xEF\xBB\xBF' + '\n'.join(lines).encode())
     unknown = make.write('unknown-patterns.txt', b'all list text:braces[\n')
     return [make.finds('patterns of a file', typed, ['file', patterns], found),
             make.finds('patterns of a file from Windows', typed, ['file', windows_patterns], found),
+            make.finds('patterns of a file with a mark of UTF-8', typed, ['file', marked_patterns], found),
             make.refuses('no pattern of a file', typed, ['file', unknown], 'Item not found',
                          'all list text:braces[\nnothing found\n\n'),
             make.refuses('missing pattern file', typed, ['file', os.path.join(make.work, 'none.txt')],
