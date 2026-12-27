@@ -286,6 +286,21 @@ static void checkFileChecksums(const EFI_FFS_FILE_HEADER & fileHeader, const UBy
     facts.invalidDataChecksum = !facts.olderFixedChecksum && storedData != facts.calculatedData;
 }
 
+bool hasRightHeaderChecksum(const UByteArray & volume, const UINT32 fileOffset, const UINT8 ffsVersion,
+                            const UINT8 revision)
+{
+    EFI_FFS_FILE_HEADER fileHeader;
+    if (!ByteReader(volume).read(fileOffset, fileHeader))
+        return false;
+    size_t size = sizeof(fileHeader);
+    if (hasExtendedSize(fileHeader.Attributes, ffsVersion, revision))
+        size = ffsVersion == FFS_VERSION_2 ? sizeof(EFI_FFS_FILE_HEADER2_LENOVO) : sizeof(EFI_FFS_FILE_HEADER2);
+    const UByteArray header = volume.mid((int)fileOffset, (int)size);
+    const UINT8 sum = calculateSum8(reinterpret_cast<const UINT8*>(header.constData()), (UINT32)header.size());
+    return (size_t)header.size() == size
+        && sum == (UINT8)(fileHeader.IntegrityCheck.Checksum.File + fileHeader.State);
+}
+
 // Files that the processor reads by their address, such as an ACM, are aligned by their place in the image,
 // whatever the volume around them is aligned to. Where unpacked data goes isn't known
 static bool isAlignedInImage(const ParserContext & context, const UModelIndex & parent, const UINT32 dataOffset,
@@ -731,6 +746,12 @@ USTATUS parsePadFileBody(ParserContext & context, const UModelIndex & index)
         context.msgWarning(FileMessages::NonUefiDataInPadFile, UString("Non-UEFI data found in padding file"),
                            unknownData);
     return U_SUCCESS;
+}
+
+bool isKnownFileType(const UINT8 type)
+{
+    const bool isStandard = type >= EFI_FV_FILETYPE_RAW && type <= EFI_FV_FILETYPE_MM_CORE_STANDALONE;
+    return isStandard || type == EFI_FV_FILETYPE_PAD || type == PHOENIX_FILETYPE_FLASH_CODE;
 }
 
 UString fileTypeToUString(const UINT8 type)

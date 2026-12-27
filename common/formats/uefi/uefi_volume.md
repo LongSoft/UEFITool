@@ -139,6 +139,10 @@ as all files of the volume are there.
   VOL-009 is the only message for that.
 - **A volume with only a header** names an area that holds no files yet, and is kept as a volume.
 - **A file that fails to parse** stays in the tree as non-UEFI data, and the volume goes on behind it.
+- **A size that fits isn't enough for a file.** Data in free space can look like a header too: a record with a date and
+  a number in letters has the unknown type 33h and the attribute of a large file, and its size is read from the
+  letters. If the type is unknown, the header checksum is wrong and no file with a right one follows, it is non-UEFI
+  data. A known type or a file behind it says that the file is only damaged, and it stays one.
 
 ## Not done yet
 

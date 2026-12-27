@@ -217,6 +217,10 @@ struct VolumeEntries;
 
 // The name of a file type
 UString fileTypeToUString(const UINT8 type);
+bool isKnownFileType(const UINT8 type);
+// Whether the header of a file sums to 0 without its state and the checksum of its body
+bool hasRightHeaderChecksum(const UByteArray & volume, const UINT32 fileOffset, const UINT8 ffsVersion,
+                            const UINT8 revision);
 
 namespace FileMessages {
 enum FileMessage {

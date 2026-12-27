@@ -507,6 +507,24 @@ static bool nextFileIsUnaligned(const UByteArray & volumeBody, const UINT32 file
         && !readValidFileHeader(reader, aligned, header);
 }
 
+// Whether there is a file of this size, which fits. A size can be read from any data, but then neither the type
+// nor the checksum of the header is right, and no other file follows. If one does, the file is only damaged
+static bool isFileOfSize(const UByteArray & volumeBody, const UINT32 offset, const UINT32 size,
+                         const UINT8 ffsVersion, const UINT8 revision)
+{
+    const ByteReader reader(volumeBody);
+    EFI_FFS_FILE_HEADER header;
+    if (!reader.read(offset, header))
+        return false;
+    if (isKnownFileType(header.Type) || hasRightHeaderChecksum(volumeBody, offset, ffsVersion, revision))
+        return true;
+    const UINT32 next = ALIGN8(offset + size);
+    const UINT32 nextSize = getFileSize(volumeBody, next, ffsVersion, revision);
+    return nextSize >= sizeof(EFI_FFS_FILE_HEADER)
+        && reader.fits(next, nextSize)
+        && hasRightHeaderChecksum(volumeBody, next, ffsVersion, revision);
+}
+
 USTATUS parseVolumeNonUefiData(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
                                const UModelIndex & index)
 {
@@ -803,6 +821,12 @@ USTATUS parseVolumeBody(ParserContext & context, const UModelIndex & index, cons
         const bool sizeInvalid = fileSize < sizeof(EFI_FFS_FILE_HEADER);
         if (sizeInvalid || remaining < sizeof(EFI_FFS_FILE_HEADER) || remaining < fileSize) {
             const USTATUS result = parseVolumeRest(context, volume, fileOffset, sizeInvalid);
+            if (result != U_SUCCESS)
+                return result;
+            break;
+        }
+        if (!isFileOfSize(volume.data, fileOffset, fileSize, ffsVersion, revision)) {
+            const USTATUS result = parseVolumeRest(context, volume, fileOffset, false);
             if (result != U_SUCCESS)
                 return result;
             break;

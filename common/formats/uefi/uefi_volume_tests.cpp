@@ -52,6 +52,19 @@ static std::string vss2Store(const UByteArray & signature)
     return store;
 }
 
+// How many items of a type the volume with these files has
+static int itemsOfType(const std::vector<std::string> & files, const UINT8 type)
+{
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(toBytes(ffsVolume(files))) == U_SUCCESS);
+    const UModelIndex volume = firstItem(model, Types::Volume);
+    int count = 0;
+    for (int i = 0; i < model.rowCount(volume); i++)
+        count += model.type(model.index(i, 0, volume)) == type;
+    return count;
+}
+
 TEST_CASE("A volume that holds nothing but its header is an empty volume")
 {
     // The extended header at 60h names the volume, and both headers fill its 78h bytes
@@ -351,6 +364,57 @@ TEST_CASE("A file whose extended size can't hold its header is non-UEFI data, an
     CHECK(model.type(file) == Types::File);
     CHECK(model.header(file).left(16) == toBytes(guid));
     CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+// The offset of the first file in the volumes that ffsVolume makes
+static const size_t FIRST_FILE = 0x48;
+
+TEST_CASE("A record in free space isn't a file, even if a size could be read from it")
+{
+    // A date and a number in letters. As a file header they have the unknown type 33h, the attribute of a large
+    // file, and a size that fits
+    const std::string record =
+        bytesOfHex("E707040E010000333041333134313538323000000000000001") + std::string(7, '\0');
+    std::string volume = ffsVolume(std::vector<std::string>(), 0x10000);
+    volume.replace(FIRST_FILE + 8, record.size(), record);
+    const UByteArray image = toBytes(volume);
+    REQUIRE(getFileSize(image, FIRST_FILE, FFS_VERSION_2, 2) == 0x3032);
+
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(hasMessage(parser, "Non-UEFI data found in volume free space"));
+    CHECK_FALSE(firstItem(model, Types::File).isValid());
+    const UModelIndex index = firstItem(model, Types::Volume);
+    REQUIRE(model.rowCount(index) == 1);
+    const UModelIndex data = model.index(0, 0, index);
+    CHECK(model.type(data) == Types::Padding);
+    CHECK(str(model.name(data)) == "Non-UEFI data");
+    CHECK(model.body(data).size() == (int)(volume.size() - FIRST_FILE));
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+TEST_CASE("A file with a wrong header checksum stays a file if its type is known or a file follows it")
+{
+    static const UINT8 UNKNOWN_TYPE = 0x33;
+    const size_t checksum = offsetof(EFI_FFS_FILE_HEADER, IntegrityCheck);
+    const std::string body(8, 'D');
+    std::vector<std::string> files(1, ffsFile(0x11, UNKNOWN_TYPE, body));
+    files[0][checksum]++;
+    CHECK(itemsOfType(files, Types::File) == 0);
+
+    files.push_back(ffsFile(0x12, EFI_FV_FILETYPE_RAW, body));
+    CHECK(itemsOfType(files, Types::File) == 2);
+
+    // One that follows with a size of its own behind the header counts too
+    files[1] = ffsFile(0x12, EFI_FV_FILETYPE_RAW, std::string("\x20\0\0\0", 4) + std::string(4, 'D'),
+                       FFS_ATTRIB_LARGE_FILE);
+    files[1][checksum] = (char)(files[1][checksum] - 0x20);
+    CHECK(itemsOfType(files, Types::File) == 2);
+
+    files.assign(1, ffsFile(0x11, EFI_FV_FILETYPE_RAW, body));
+    files[0][checksum]++;
+    CHECK(itemsOfType(files, Types::File) == 1);
 }
 
 TEST_CASE("Free space of FFh is reported in a volume whose erase polarity asks for zeros")
