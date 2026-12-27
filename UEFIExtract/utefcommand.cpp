@@ -17,6 +17,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include <string>
 
 #include "../common/console.h"
+#include "../common/files.h"
 #include "../common/filesystem.h"
 #include "../common/utef/lines.h"
 #include "../common/utef/treewriter.h"
@@ -50,8 +51,12 @@ USTATUS UtefCommand::readArguments(const std::vector<UString> & arguments, UStri
     return U_SUCCESS;
 }
 
-USTATUS UtefCommand::run(const ParsedImage & image, UString & problem) const
+USTATUS UtefCommand::run(const ParsedImage & image, const UString & imagePath, UString & problem) const
 {
+    if (!dataPath.isEmpty() && isSameFile(uToUtf8(dataPath), uToUtf8(imagePath))) {
+        problem = usprintf("\"%s\" is the image itself, which stays as it is", dataPath.toLocal8Bit());
+        return U_INVALID_PARAMETER;
+    }
     const UtefTreeWriter writer(image, programName, utefVersion(PROGRAM_VERSION));
     UByteArray data;
     const UByteArray* writtenData = NULL;

@@ -29,7 +29,7 @@ public:
     // Reads the arguments behind the word utef. With any result but success the problem says what is wrong
     USTATUS readArguments(const std::vector<UString> & arguments, UString & problem);
     // Prints the tree, and writes the data file first if one was asked for
-    USTATUS run(const ParsedImage & image, UString & problem) const;
+    USTATUS run(const ParsedImage & image, const UString & imagePath, UString & problem) const;
     // Prints a stream that says why there is no tree. The image is NULL if it can't be read
     static void printProblem(const USTATUS status, const UString & problem, const UByteArray* image);
 

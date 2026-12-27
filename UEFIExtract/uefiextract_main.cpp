@@ -243,7 +243,7 @@ static int run(int argc, const char* const* argv)
         const std::vector<Message> messages = ffsParser.getMessages();
         const ParsedImage image = { buffer, model, messages };
         UString problem;
-        result = utef.run(image, problem);
+        result = utef.run(image, path, problem);
         return result ? failUtef(result, problem, &buffer) : 0;
     }
 

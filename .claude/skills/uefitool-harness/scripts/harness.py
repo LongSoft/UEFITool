@@ -2725,6 +2725,8 @@ def utef_cases(extract, work, path, image):
             refuses('no name of a data file', ['--data'], 'needs the name of one file'),
             refuses('two data files', ['--data', out, '--data', out], 'needs the name of one file'),
             refuses('data file in no folder', ['--data', os.path.join(missing, 'tree.data')], 'cannot write'),
+            ('utef: data file over the image', [extract, path, 'utef', '--data', './' + os.path.basename(path)],
+             'stays as it is', {path: image}, utef_faults),
             refuses('missing image', [], 'cannot read', missing + '.bin')]
 
 
