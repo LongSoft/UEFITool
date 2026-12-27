@@ -13,13 +13,14 @@ firmware hands it scripts, and it runs only those signed with the key of the pla
 
 ## Where it is
 
-In the raw section of two freeform files in the volume with the DXE drivers. Their scripts are the same, apart from
-two numbers that are exchanged:
+In the raw section of two freeform files in the volume with the DXE drivers:
 
-| File | Name |
-|------|------|
-| DD1481F4-12F9-4D69-AC11-855FFAC32816 | BiosGuard_PBB |
-| 9370D781-EC98-4D3C-B88B-F8676A54BDEA | BiosGuard_PBBr |
+| File | Name | What its script does |
+|------|------|----------------------|
+| DD1481F4-12F9-4D69-AC11-855FFAC32816 | BiosGuard_PBB | copies the boot block over its backup |
+| 9370D781-EC98-4D3C-B88B-F8676A54BDEA | BiosGuard_PBBr | copies the backup over the boot block |
+
+The scripts are the same but for two numbers that are exchanged.
 
 ## Example
 
@@ -41,14 +42,24 @@ EC SVN: FFFFFFFFh
 Vendor info: 00000000h
 Signature scheme: RSA-3072 with SHA256
 Signature: valid
+Copy size: 400000h (4194304)
+Copy source: E00000h of the BIOS region
+Copy target: A00000h of the BIOS region
+Instructions:
+  0  begin
+  1  set R8, E00000h
+  2  set R9, 400000h
 ```
+
+The list goes on up to the last instruction. `R` is a register, `B` a buffer and `F` a pointer to the flash. A jump
+leads to an instruction by its number.
 
 ## Layout
 
 | Offset | What |
 |--------|------|
 | 0 | `BIOS_GUARD_HEADER` (30h bytes): versions, platform, attributes, sizes, security version numbers |
-| 30h | the script, instructions of 8 bytes each. The last one is FFh |
+| 30h | the script, instructions of 8 bytes each (`BIOS_GUARD_INSTRUCTION`). The last one is FFh |
 | behind the script | data for the flash, which the scripts in files don't have |
 | behind the data | the certificate of a signed script: `BIOS_GUARD_CERTIFICATE_HEADER`, modulus, exponent, signature |
 
@@ -81,6 +92,9 @@ the platform accepts can't be told from the image.
 - **A script with data isn't parsed.** It is a part of an update package, which holds the flash image in pieces.
 - **A signed script without a certificate is no error.** Some firmware holds its scripts like that, with the attribute
   set and nothing behind them.
+- **What a script copies is only told for a known one,** which a hash of all but its three numbers proves. Nothing runs or
+  interprets a script.
+- **An instruction with an operand that has no meaning is an unknown one.**
 
 ## Not done yet
 
@@ -88,7 +102,7 @@ Nothing.
 
 ## Not known
 
-What most instructions do, and which exchanged numbers stand for which part of the flash.
+Nothing.
 
 ## For the image builder
 

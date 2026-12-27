@@ -210,6 +210,88 @@ TEST_CASE("Data that only starts like a BIOS Guard script is none")
     }
 }
 
+static std::string instruction(const UINT16 number, const UINT8 first = 0, const UINT8 second = 0,
+                               const UINT32 third = 0)
+{
+    std::string bytes(sizeof(BIOS_GUARD_INSTRUCTION), '\0');
+    put(bytes, offsetof(BIOS_GUARD_INSTRUCTION, Number), number, 2);
+    bytes[offsetof(BIOS_GUARD_INSTRUCTION, First)] = (char)first;
+    bytes[offsetof(BIOS_GUARD_INSTRUCTION, Second)] = (char)second;
+    put(bytes, offsetof(BIOS_GUARD_INSTRUCTION, Third), third, 4);
+    return bytes;
+}
+
+// A script without a signature
+static std::string scriptOf(const std::string & instructions)
+{
+    std::string header = scriptWithHeader().substr(0, sizeof(BIOS_GUARD_HEADER));
+    header[offsetof(BIOS_GUARD_HEADER, Attributes)] = 0;
+    put(header, offsetof(BIOS_GUARD_HEADER, ScriptSize), instructions.size(), 4);
+    return header + instructions;
+}
+
+TEST_CASE("The info of a BIOS Guard script lists its instructions")
+{
+    const std::string code = instruction(0x01)
+        + instruction(0x51, 7, 0, 0x1000)
+        + instruction(0x10, 0, 1, 2)
+        + instruction(0x61, 10, 1)
+        + instruction(0x77, 1, 2, 0x20)
+        + instruction(0x92, 0, 0, 3)
+        + instruction(0xA1, 5, 0, 6)
+        + instruction(0x18, 1, 2, 3)
+        + instruction(0x14, 0, 9)
+        + instruction(0xFF);
+    const UByteArray image = imageWithControllerFirmware(scriptOf(code));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex index = firstItem(model, Types::BiosGuardScript);
+    REQUIRE(index.isValid());
+    const std::string wanted = "Vendor info: 00000000h\n"
+                               "Instructions:\n"
+                               "  0  begin\n"
+                               "  1  set R7, 1000h\n"
+                               "  2  write F0, B1, R2\n"
+                               "  3  load word R10, B1\n"
+                               "  4  compare B1, B2, 20h\n"
+                               "  5  jump if not equal to 3\n"
+                               "  6  log 5h, 6h\n"
+                               "  7  unknown 18h: 1h, 2h, 3h\n"
+                               "  8  unknown 14h: 0h, 9h, 0h\n" // It has no second operand
+                               "  9  end";
+    CHECK(str(model.info(index)).find(wanted) != std::string::npos);
+}
+
+TEST_CASE("The three numbers of a known BIOS Guard script tell what it copies")
+{
+    const std::string start = instruction(0x01) + instruction(0x51, 8, 0, 0xE00000);
+    const std::string end = instruction(0x51, 7, 0, 0xA00000) + instruction(0x00) + instruction(0xFF);
+    const UByteArray script = toBytes(start + instruction(0x51, 9, 0, 0x400000) + end);
+    UByteArray known;
+    REQUIRE(biosGuardScriptHash(script, known));
+    UByteArray sameKind;
+    REQUIRE(biosGuardScriptHash(toBytes(start + instruction(0x51, 9, 0, 0x1000) + end), sameKind));
+    CHECK(sameKind == known);
+
+    BiosGuardCopy copy = { };
+    REQUIRE(findBiosGuardCopy(script, known, copy));
+    CHECK(copy.source == 0xE00000);
+    CHECK(copy.target == 0xA00000);
+    CHECK(copy.size == 0x400000);
+
+    const std::string others[] = {
+        start + instruction(0x51, 9, 0, 0x400000) + instruction(0x51, 7, 0, 0xA00000) + instruction(0xFF),
+        start + instruction(0x51, 9, 1, 0x400000) + end,  // Another operand
+        start + instruction(0x51, 10, 0, 0x400000) + end, // Another register
+        instruction(0x01) + instruction(0xFF),
+    };
+    for (size_t i = 0; i < sizeof(others) / sizeof(others[0]); i++) {
+        CAPTURE(i);
+        CHECK_FALSE(findBiosGuardCopy(toBytes(others[i]), known, copy));
+    }
+}
+
 TEST_CASE("A BIOS Guard script stays with its file outside a volume, which the brute-force search finds")
 {
     const std::string section = ffsSection(EFI_SECTION_RAW, scriptWithHeader() + testCertificate());

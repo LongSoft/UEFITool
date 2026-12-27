@@ -49,9 +49,17 @@ typedef struct BIOS_GUARD_HEADER_ {
 } BIOS_GUARD_HEADER;
 #define BIOS_GUARD_VERSION          0x00000002U // 2.0, as the number the header starts with
 #define BIOS_GUARD_ATTRIBUTE_SIGNED 0x00000001U
-#define BIOS_GUARD_INSTRUCTION_SIZE 8
+#define BIOS_GUARD_INSTRUCTION_SIZE sizeof(BIOS_GUARD_INSTRUCTION)
 #define BIOS_GUARD_END_INSTRUCTION  0xFF
 #define BIOS_GUARD_MAX_SCRIPT_SIZE  0x10000
+
+// What the operands are depends on the number. A jump leads to an instruction by its index in the script
+typedef struct BIOS_GUARD_INSTRUCTION_ {
+    LE_UINT16 Number;
+    UINT8 First;
+    UINT8 Second;
+    LE_UINT32 Third;
+} BIOS_GUARD_INSTRUCTION;
 
 // A modulus follows, little-endian, then an exponent of 4 bytes and the signature, big-endian
 typedef struct BIOS_GUARD_CERTIFICATE_HEADER_ {
@@ -61,6 +69,23 @@ typedef struct BIOS_GUARD_CERTIFICATE_HEADER_ {
 
 // Restore previous packing rules
 #pragma pack(pop)
+
+// What a script copies in the BIOS region. Both places are offsets in that region
+struct BiosGuardCopy {
+    UINT32 source;
+    UINT32 target;
+    UINT32 size;
+};
+
+// The SHA-256 of a script without the three numbers that tell what it copies. Returns false if it is too short for
+// the instructions that set them
+bool biosGuardScriptHash(const UByteArray & script, UByteArray & hash);
+
+// Reads these numbers from a script that has the hash of a known one
+bool findBiosGuardCopy(const UByteArray & script, const UByteArray & knownHash, BiosGuardCopy & copy);
+
+// The one of the script that copies the boot block and its backup over each other
+extern const UByteArray BIOS_GUARD_COPY_SCRIPT_HASH;
 
 // The size of the script at the offset, or 0 if there is none. One with data is a part of an update package, and
 // these aren't parsed

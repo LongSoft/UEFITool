@@ -74,6 +74,207 @@ static UINT32 certificateSize(const CertificateType & type)
     return (UINT32)(sizeof(BIOS_GUARD_CERTIFICATE_HEADER) + type.keySize + sizeof(UINT32) + type.keySize);
 }
 
+namespace {
+
+// The kinds of the three operands: a register, a buffer, a pointer to the flash, a number, or none
+struct InstructionType {
+    UINT16 number;
+    const char* name;
+    const char* operands;
+};
+
+const InstructionType instructionTypes[] = {
+    { 0x00, "nop", "---" },
+    { 0x01, "begin", "---" },
+    { 0x10, "write", "FBR" },
+    { 0x11, "write", "FBI" },
+    { 0x12, "read", "BFR" },
+    { 0x13, "read", "BFI" },
+    { 0x14, "erase block", "F--" },
+    { 0x15, "erase 64K block", "F--" },
+    { 0x20, "EC command", "R--" },
+    { 0x21, "EC command", "--I" },
+    { 0x22, "EC status", "R--" },
+    { 0x23, "EC data write", "R--" },
+    { 0x24, "EC data write", "--I" },
+    { 0x25, "EC data read", "R--" },
+    { 0x30, "add", "RR-" },
+    { 0x31, "add", "R-I" },
+    { 0x32, "add", "BR-" },
+    { 0x33, "add", "B-I" },
+    { 0x34, "add", "FR-" },
+    { 0x35, "add", "F-I" },
+    { 0x36, "subtract", "RR-" },
+    { 0x37, "subtract", "R-I" },
+    { 0x38, "subtract", "BR-" },
+    { 0x39, "subtract", "B-I" },
+    { 0x3A, "subtract", "FR-" },
+    { 0x3B, "subtract", "F-I" },
+    { 0x40, "and", "RR-" },
+    { 0x41, "and", "R-I" },
+    { 0x42, "or", "RR-" },
+    { 0x43, "or", "R-I" },
+    { 0x44, "shift right", "R-I" },
+    { 0x45, "shift left", "R-I" },
+    { 0x46, "rotate right", "R-I" },
+    { 0x47, "rotate left", "R-I" },
+    { 0x50, "set", "RR-" },
+    { 0x51, "set", "R-I" },
+    { 0x52, "set", "BR-" },
+    { 0x53, "set", "B-I" },
+    { 0x54, "set", "FR-" },
+    { 0x55, "set", "F-I" },
+    { 0x60, "load byte", "RB-" },
+    { 0x61, "load word", "RB-" },
+    { 0x62, "load dword", "RB-" },
+    { 0x63, "store byte", "BR-" },
+    { 0x64, "store word", "BR-" },
+    { 0x65, "store dword", "BR-" },
+    { 0x70, "compare", "RR-" },
+    { 0x71, "compare", "R-I" },
+    { 0x72, "compare", "BR-" },
+    { 0x73, "compare", "B-I" },
+    { 0x74, "compare", "FR-" },
+    { 0x75, "compare", "F-I" },
+    { 0x76, "compare", "BBR" },
+    { 0x77, "compare", "BBI" },
+    { 0x80, "copy", "BBR" },
+    { 0x81, "copy", "BBI" },
+    { 0x90, "jump", "--I" },
+    { 0x91, "jump if equal", "--I" },
+    { 0x92, "jump if not equal", "--I" },
+    { 0x93, "jump if greater", "--I" },
+    { 0x94, "jump if greater or equal", "--I" },
+    { 0x95, "jump if less", "--I" },
+    { 0x96, "jump if less or equal", "--I" },
+    { 0x97, "jump", "R--" },
+    { 0xA0, "log", "IR-" },
+    { 0xA1, "log", "I-I" },
+    { 0xB0, "read status", "R--" },
+    { 0xB1, "read key slot", "R--" },
+    { 0xB2, "read random", "R--" },
+    { 0xC0, "stall", "--I" },
+    { 0xC1, "read timer", "R--" },
+    { 0xC2, "set timer", "---" },
+    { 0xC3, "clear timer", "---" },
+    { 0xFF, "end", "---" },
+};
+
+const UINT16 BIOS_GUARD_FIRST_JUMP = 0x90;
+const UINT16 BIOS_GUARD_LAST_JUMP = 0x96;
+const size_t BIOS_GUARD_OPERANDS = 3;
+
+}
+
+static bool isJump(const UINT16 number)
+{
+    return number >= BIOS_GUARD_FIRST_JUMP && number <= BIOS_GUARD_LAST_JUMP;
+}
+
+static void readOperands(const BIOS_GUARD_INSTRUCTION & instruction, UINT32 (&operands)[BIOS_GUARD_OPERANDS])
+{
+    operands[0] = instruction.First;
+    operands[1] = instruction.Second;
+    operands[2] = instruction.Third;
+}
+
+// The type of an instruction, or NULL for an unknown one, which has another number or an operand too many
+static const InstructionType* instructionTypeOf(const BIOS_GUARD_INSTRUCTION & instruction)
+{
+    UINT32 operands[BIOS_GUARD_OPERANDS];
+    readOperands(instruction, operands);
+    for (const InstructionType & type : instructionTypes) {
+        if (type.number != instruction.Number)
+            continue;
+        for (size_t i = 0; i < BIOS_GUARD_OPERANDS; i++) {
+            if (type.operands[i] == '-' && operands[i] != 0)
+                return NULL;
+        }
+        return &type;
+    }
+    return NULL;
+}
+
+static UString instructionText(const BIOS_GUARD_INSTRUCTION & instruction)
+{
+    UINT32 operands[BIOS_GUARD_OPERANDS];
+    readOperands(instruction, operands);
+    const InstructionType* const type = instructionTypeOf(instruction);
+    if (type == NULL)
+        return usprintf("unknown %Xh: %Xh, %Xh, %Xh", (UINT32)instruction.Number, operands[0], operands[1],
+                        operands[2]);
+    if (isJump(instruction.Number))
+        return usprintf("%s to %u", type->name, operands[2]);
+
+    UString text(type->name);
+    const char* separator = " ";
+    for (size_t i = 0; i < BIOS_GUARD_OPERANDS; i++) {
+        const char kind = type->operands[i];
+        if (kind == '-')
+            continue;
+        text += UString(separator);
+        text += kind == 'I' ? usprintf("%Xh", operands[i]) : usprintf("%c%u", kind, operands[i]);
+        separator = ", ";
+    }
+    return text;
+}
+
+static std::vector<BIOS_GUARD_INSTRUCTION> instructionsOf(const ByteReader & reader, const UINT64 offset,
+                                                          const UINT32 size)
+{
+    std::vector<BIOS_GUARD_INSTRUCTION> instructions;
+    BIOS_GUARD_INSTRUCTION instruction;
+    for (UINT64 i = 0; i < size && reader.read(offset + i, instruction); i += sizeof(instruction))
+        instructions.push_back(instruction);
+    return instructions;
+}
+
+static UString instructionLines(const UByteArray & script)
+{
+    const std::vector<BIOS_GUARD_INSTRUCTION> instructions =
+        instructionsOf(ByteReader(script), 0, (UINT32)script.size());
+    std::vector<UString> rows;
+    for (size_t i = 0; i < instructions.size(); i++)
+        rows.push_back(usprintf("%3u  ", (UINT32)i) + instructionText(instructions[i]));
+    ItemInfo info;
+    info.rows("Instructions", rows);
+    return info.toString();
+}
+
+// The first three instructions behind the one that begins a script set registers to source, size and target
+static const UINT32 BIOS_GUARD_COPY_NUMBERS = 3;
+
+const UByteArray BIOS_GUARD_COPY_SCRIPT_HASH("\x5C\xAC\x48\xEE\xCE\x7E\x34\xFB\x31\x4F\xD9\x96\x0F\x77\x91\xAC"
+                                             "\x9C\x6E\x28\x9A\x6F\x6B\x83\xB2\xDB\xD4\x9C\x11\xBD\xFB\xF3\xFD",
+                                             32);
+
+bool biosGuardScriptHash(const UByteArray & script, UByteArray & hash)
+{
+    UByteArray blanked = script;
+    for (UINT32 i = 1; i <= BIOS_GUARD_COPY_NUMBERS; i++) {
+        const UINT32 offset = i * (UINT32)sizeof(BIOS_GUARD_INSTRUCTION);
+        if (!ByteReader(script).fits(offset, sizeof(BIOS_GUARD_INSTRUCTION)))
+            return false;
+        for (UINT32 b = offsetof(BIOS_GUARD_INSTRUCTION, Third); b < sizeof(BIOS_GUARD_INSTRUCTION); b++)
+            blanked[(int)(offset + b)] = 0;
+    }
+    hash = hashOf(TCG_HASH_ALGORITHM_ID_SHA256, blanked);
+    return true;
+}
+
+bool findBiosGuardCopy(const UByteArray & script, const UByteArray & knownHash, BiosGuardCopy & copy)
+{
+    UByteArray hash;
+    if (!biosGuardScriptHash(script, hash) || hash != knownHash)
+        return false;
+    const std::vector<BIOS_GUARD_INSTRUCTION> instructions =
+        instructionsOf(ByteReader(script), 0, (UINT32)script.size());
+    copy.source = instructions[1].Third;
+    copy.size = instructions[2].Third;
+    copy.target = instructions[BIOS_GUARD_COPY_NUMBERS].Third;
+    return true;
+}
+
 static bool readHeader(const ByteReader & reader, const UINT32 offset, BIOS_GUARD_HEADER & header)
 {
     if (!reader.read(offset, header) || platformName(header).empty() || header.DataSize != 0)
@@ -131,8 +332,7 @@ USTATUS parseIntelBiosGuardScript(ParserContext & context, const UByteArray & da
                        UString(platformName(header).c_str()), scriptInfo(header).toString(),
                        data.left((int)headerSize), data.mid((int)headerSize, (int)(UINT32)header.ScriptSize),
                        data.mid((int)(headerSize + header.ScriptSize)), parent);
-    if (header.Attributes & BIOS_GUARD_ATTRIBUTE_SIGNED)
-        context.verifyLater(ItemLists::BiosGuardScripts, index);
+    context.verifyLater(ItemLists::BiosGuardScripts, index);
     return U_SUCCESS;
 }
 
@@ -179,7 +379,7 @@ static void verifyScript(ParserContext & context, const UModelIndex & script)
                                         { 0, (UINT32)data.size() },
                                         { (UINT32)data.size(), (UINT32)certificate.size() } };
     context.addOwnProtection(script, protection);
-    if (check == RSA_SIGNATURE_INVALID)
+    if (result == IntegrityResults::Invalid)
         context.msgError(BiosGuardMessages::SignatureInvalid, UString("BIOS Guard script signature is invalid"),
                          script);
     model->addInfoLine(script, info.toString());
@@ -194,9 +394,30 @@ static void verifyScript(ParserContext & context, const UModelIndex & script)
     context.securityInfo += UString("\n");
 }
 
+static UString copyLines(const UByteArray & script)
+{
+    BiosGuardCopy copy = { };
+    ItemInfo info;
+    if (findBiosGuardCopy(script, BIOS_GUARD_COPY_SCRIPT_HASH, copy)) {
+        info.size("Copy size", copy.size);
+        info.text("Copy source", usprintf("%Xh of the BIOS region", copy.source));
+        info.text("Copy target", usprintf("%Xh of the BIOS region", copy.target));
+    }
+    return info.toString();
+}
+
+// The list of the instructions is long, so it goes behind the result of the signature
 void verifyIntelBiosGuardScripts(ParserContext & context)
 {
+    TreeModel* model = context.model;
     const std::vector<UModelIndex> & scripts = context.itemsToVerify[ItemLists::BiosGuardScripts];
-    for (size_t i = 0; i < scripts.size() && i < MAX_VERIFIED_ITEMS; i++)
-        verifyScript(context, scripts[i]);
+    for (size_t i = 0; i < scripts.size(); i++) {
+        const UByteArray headerBytes = model->header(scripts[i]);
+        BIOS_GUARD_HEADER header = { };
+        (void)ByteReader(headerBytes).read(0, header);
+        if ((header.Attributes & BIOS_GUARD_ATTRIBUTE_SIGNED) != 0 && i < MAX_VERIFIED_ITEMS)
+            verifyScript(context, scripts[i]);
+        const UByteArray script = model->body(scripts[i]);
+        model->addInfoLine(scripts[i], copyLines(script) + instructionLines(script));
+    }
 }
