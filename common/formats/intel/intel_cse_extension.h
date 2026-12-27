@@ -69,8 +69,8 @@ typedef struct CPD_EXTENTION_HEADER_ {
 #define CPD_EXT_TYPE_TARGET_PLATFORM_LIST    39
 #define CPD_EXT_TYPE_PARTITION_ENCRYPTION    40
 #define CPD_EXT_TYPE_ENCRYPTION_KEYS_LIST    42
-// What type 43 means is unknown, so it keeps no name. OSSE key manifests end with it
-#define CPD_EXT_TYPE_DWORD_LIST      43
+// Named by the form of its numbers, which is that of port IDs. OSSE key manifests end with it
+#define CPD_EXT_TYPE_PORT_ID_LIST    43
 #define CPD_EXT_TYPE_SPS_PLATFORM_ID 50
 #define CPD_EXT_TYPE_SE_SVN          51
 
@@ -426,12 +426,22 @@ typedef struct CPD_EXT_IV_METADATA_ {
     UINT8 ImageHash[48];
 } CPD_EXT_IV_METADATA;
 
-// Extension 43: a count, then that many dwords
-typedef struct CPD_EXT_DWORD_LIST_ {
+// The entries, EntryCount of them, follow
+typedef struct CPD_EXT_PORT_ID_LIST_ {
     LE_UINT32 ExtensionType;
     LE_UINT32 ExtensionLength;
     LE_UINT32 EntryCount;
-} CPD_EXT_DWORD_LIST;
+} CPD_EXT_PORT_ID_LIST;
+
+// A port ID is the number of a unit on the internal bus of the chip. What the flag means is unknown
+typedef union CPD_EXT_PORT_ID_LIST_ENTRY_ {
+    LE_UINT32 Value;
+    LittleEndianBits<UINT32, 0, 16> PortId;
+    LittleEndianBits<UINT32, 16, 15> Reserved;
+    LittleEndianBits<UINT32, 31, 1> Flag;
+} CPD_EXT_PORT_ID_LIST_ENTRY;
+
+static const UINT32 CpdExtPortIdCsme = 0xF240; // The only one whose unit is known
 
 typedef struct CPD_EXT_SUB_BINARY_INFO_ {
     LE_UINT32 ExtensionType;

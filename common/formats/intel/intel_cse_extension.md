@@ -23,8 +23,19 @@ key manifest holds, the processes and threads of a module, and more.
 Types 1Bh and 1Ch mean one thing in a metadata entry (IV Metadata, IPL Metadata) and another in a manifest (Key
 Revocation, Sub-binary Info).
 
-Type 2Bh is the last extension of key manifests in an OSSE region. It has a count at 8h and as many numbers of 32
-bits behind it, which are items. What they mean isn't known, so it goes by its number.
+Type 2Bh, the Port ID List, is the last extension of the OSSE's key manifest, in the OSSE region and in updates that hold
+only the firmware of this engine. The list belongs to the generation of the chip, whoever made the image. It has a count
+at 8h and as many entries of 32 bits behind it, which are items:
+
+| Bits | Meaning |
+|------|---------|
+| 0-15 | Port ID, the number of a unit on the internal bus of the chip |
+| 16-30 | 0 |
+| 31 | A flag of unknown meaning |
+
+This was worked out from the form of the numbers and the place of the list, and the name is ours. The numbers look
+like the port IDs of the platforms that have the list, and F240h is that of the CSME. The other units aren't known.
+The list is likely the ports that the OSSE may use, which isn't proven.
 
 ## Example
 

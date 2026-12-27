@@ -62,15 +62,24 @@ TEST_CASE("The instance ID of a LOCL or WCOD partition is its Text, from either 
     }
 }
 
-TEST_CASE("Extension 2Bh has a count and as many numbers, which are items")
+TEST_CASE("A port ID list has a count and as many port IDs, which are items, and no warning")
 {
     const size_t extension = 0x40 + sizeof(CPD_MANIFEST_HEADER) + 0x10;
-    const UINT32 numbers[] = { 0x12345678, 9, 0 };
-    const size_t count = sizeof(numbers) / sizeof(numbers[0]);
-    std::string partition = codePartition("FTPR", 2, CPD_EXT_TYPE_DWORD_LIST, 0x1000, 0x1000);
-    put(partition, extension + offsetof(CPD_EXT_DWORD_LIST, EntryCount), count, 4);
+    const struct {
+        UINT32 value;
+        const char* name;
+        const char* info;
+    } ports[] = {
+        { 0x8000F240, "Port F240h", "Value: 8000F240h\nPort ID: F240h (CSME)\nUnknown flag: Yes" },
+        { 0x0000F270, "Port F270h", "Value: 0000F270h\nPort ID: F270h\nUnknown flag: No" },
+        // The bits between the port ID and the flag are in neither, only in the value
+        { 0x7FFF0009, "Port 0009h", "Value: 7FFF0009h\nPort ID: 0009h\nUnknown flag: No" },
+    };
+    const size_t count = sizeof(ports) / sizeof(ports[0]);
+    std::string partition = codePartition("OSKM", 2, CPD_EXT_TYPE_PORT_ID_LIST, 0x1000, 0x1000);
+    put(partition, extension + offsetof(CPD_EXT_PORT_ID_LIST, EntryCount), count, 4);
     for (size_t i = 0; i < count; i++)
-        put(partition, extension + sizeof(CPD_EXT_DWORD_LIST) + i * 4, numbers[i], 4);
+        put(partition, extension + sizeof(CPD_EXT_PORT_ID_LIST) + i * 4, ports[i].value, 4);
     TreeModel model;
     FfsParser parser(&model);
     REQUIRE(parser.parse(toBytes(partition)) == U_SUCCESS);
@@ -78,12 +87,18 @@ TEST_CASE("Extension 2Bh has a count and as many numbers, which are items")
     const UModelIndex manifest = firstOfSubtype(model, Types::CpdPartition, Subtypes::ManifestCpdPartition);
     REQUIRE(model.rowCount(manifest) == 2);
     const UModelIndex list = model.index(1, 0, manifest);
+    CHECK(str(model.name(list)) == "Port ID List");
     CHECK(str(model.info(list)).find("\nEntries: 3") != std::string::npos);
     REQUIRE(model.rowCount(list) >= (int)count);
-    const UModelIndex first = model.index(0, 0, list);
-    CHECK(str(model.name(first)) == "Entry 0");
-    CHECK(str(model.info(first)).find("Value: 12345678h") != std::string::npos);
-    CHECK(str(model.info(model.index(1, 0, list))).find("Value: 00000009h") != std::string::npos);
+    for (int i = 0; i < (int)count; i++) {
+        CAPTURE(i);
+        const UModelIndex port = model.index(i, 0, list);
+        CHECK(str(model.name(port)) == ports[i].name);
+        CHECK(str(model.info(port)).find(ports[i].info) != std::string::npos);
+    }
+    const std::vector<Message> messages = parser.getMessages();
+    for (size_t i = 0; i < messages.size(); i++)
+        CHECK(messages[i].number != CpdMessages::ExtensionTypeUnknown);
 }
 
 TEST_CASE("An extension of an unknown type is an item named by its type, with a warning")

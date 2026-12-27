@@ -70,6 +70,7 @@ UString cpdExtensionTypeToUstring(const UINT32 type, const bool inMetadata)
         case CPD_EXT_TYPE_TARGET_PLATFORM_LIST:    return UString("Target Platform List");
         case CPD_EXT_TYPE_PARTITION_ENCRYPTION:    return UString("Partition Encryption Info");
         case CPD_EXT_TYPE_ENCRYPTION_KEYS_LIST:    return UString("Encryption Keys List");
+        case CPD_EXT_TYPE_PORT_ID_LIST:            return UString("Port ID List");
         case CPD_EXT_TYPE_SPS_PLATFORM_ID:         return UString("SPS Platform ID");
         case CPD_EXT_TYPE_SE_SVN:                  return UString("SE SVN");
     }
@@ -558,8 +559,8 @@ static void cpdExtensionInfo(const UINT32 type, const bool inMetadata, const UBy
             info.size("Certificate size", header.CertificateSize);
             break;
         }
-        case CPD_EXT_TYPE_DWORD_LIST: {
-            CPD_EXT_DWORD_LIST header;
+        case CPD_EXT_TYPE_PORT_ID_LIST: {
+            CPD_EXT_PORT_ID_LIST header;
             if (!reader.read(0, header))
                 break;
             info.number("Entries", header.EntryCount);
@@ -873,14 +874,20 @@ static UINT32 cpdExtensionEntry(const UINT32 type, const bool inMetadata, const 
                                        sizeof(entry.Hash), false));
             return sizeof(entry);
         }
-        case CPD_EXT_TYPE_DWORD_LIST: {
-            UINT32 value = 0;
-            if (!reader.read(offset, value)) {
+        case CPD_EXT_TYPE_PORT_ID_LIST: {
+            CPD_EXT_PORT_ID_LIST_ENTRY entry;
+            if (!reader.read(offset, entry)) {
                 return 0;
             }
-            name = usprintf("Entry %u", number);
-            info.hex("Value", value, 8);
-            return sizeof(value);
+            const UINT32 portId = entry.PortId;
+            name = usprintf("Port %04Xh", portId);
+            info.hex("Value", entry.Value, 8);
+            if (portId == CpdExtPortIdCsme)
+                info.named("Port ID", portId, UString("CSME"), 4);
+            else
+                info.hex("Port ID", portId, 4);
+            info.yesNo("Unknown flag", entry.Flag != 0);
+            return sizeof(entry);
         }
         case CPD_EXT_TYPE_TARGET_PLATFORM_LIST: {
             UINT64 hardwareId = 0;
