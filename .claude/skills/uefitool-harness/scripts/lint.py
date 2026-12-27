@@ -383,6 +383,9 @@ def wrong_labels(repo, base):
         # The texts of a test are mostly bytes of an image it makes, such as what real firmware prints
         if SKIP.search(path) or path.endswith('_tests.cpp') or text.lstrip().startswith('//'):
             continue
+        # The writers of JSON name fields of a format, with calls of the same names as ItemInfo's
+        if path.startswith('common/utef/'):
+            continue
         if path not in sources:
             with open(os.path.join(repo, path), encoding='utf-8', errors='replace') as f:
                 sources[path] = f.read().split('\n')

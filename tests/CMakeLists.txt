@@ -217,6 +217,9 @@ ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/image_helpers.cpp
                ../UEFIBuild/uefibuild.cpp unit/uefibuild_tests.cpp
                unit/buildsession_tests.cpp
                unit/changelist_tests.cpp
+               unit/utef_json_tests.cpp
+               unit/utef_names_tests.cpp
+               unit/utef_places_tests.cpp
                unit/cbfsbuild_tests.cpp
                unit/itemcopies_tests.cpp
                unit/listfiles_tests.cpp
@@ -401,7 +404,9 @@ IF(UEFITOOL_TESTS_USE_QT)
                  ${CMAKE_CURRENT_SOURCE_DIR}/../UEFITool/imagechanger.cpp
                  ${CMAKE_CURRENT_SOURCE_DIR}/../UEFITool/ffsfinder.cpp)
 ENDIF()
-TARGET_COMPILE_DEFINITIONS(uefitool_unit_tests PRIVATE UEFITOOL_LEAKED_KEYS="${COMMON}/leakedkeys.pem")
+TARGET_COMPILE_DEFINITIONS(uefitool_unit_tests PRIVATE UEFITOOL_LEAKED_KEYS="${COMMON}/leakedkeys.pem"
+                                                       UEFITOOL_UTEF_SCHEMA="${COMMON}/utef/utef.schema.json"
+                                                       UEFITOOL_UTEF_EXAMPLES="${COMMON}/utef/examples")
 IF(TARGET uefitool_modeltest)
   # Qt builds also check the model signals of every insertion mode with QAbstractItemModelTester
   TARGET_LINK_LIBRARIES(uefitool_unit_tests PRIVATE Qt${UEFITOOL_TESTS_QT_MAJOR}::Test)

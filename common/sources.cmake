@@ -8,6 +8,9 @@ SET(COMMON_SOURCES
  databases.cpp
  files.cpp
  filesystem.cpp
+ utef/json.cpp
+ utef/names.cpp
+ utef/places.cpp
  ffsparser.cpp
  ffsreport.cpp
  iteminfo.cpp

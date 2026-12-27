@@ -475,6 +475,10 @@ class Labels(Repo):
         self.write('common/formats/vendor/firmware_tests.cpp', 'const std::string code = "Compile Date:%s";\n')
         self.assertEqual(lint.wrong_labels(self.repo, 'HEAD'), [])
 
+    def test_names_of_json_fields_are_no_labels(self):
+        self.write('common/utef/writer.cpp', 'line.text("kind", "item").number("exit_code", code);\n')
+        self.assertEqual(lint.wrong_labels(self.repo, 'HEAD'), [])
+
     def test_every_label_of_a_fit_info_is_judged(self):
         self.write('common/fitparser.cpp', 'info = usprintf("Local offset: %08Xh, KmSvn: %02Xh", offset, svn);\n'
                    'bpInfo += UString("OBB Hash (") + type + "): ";\n')
