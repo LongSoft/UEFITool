@@ -222,6 +222,11 @@ class Rules(unittest.TestCase):
         self.assertEqual(lint.menu_entry_faults(code), [(3, '"Copy as hex" has no access key'),
                                                         (5, '"&Clear" shares &c with "&Copy"')])
 
+    def test_an_action_that_takes_or_loses_a_submenu_is_found(self):
+        # On macOS, Qt leaves the old entry in the menu each time
+        code = 'void A::fill()\n{\n    ui->actionSelect->setMenu(menu);\n    // action->setMenu(menu)\n}\n'
+        self.assertEqual(lint.changed_submenus(code), [3])
+
     def test_vendored_code_is_skipped(self):
         for path in ('common/third-party/LZMA/x.h', 'tests/third_party/doctest/doctest.h'):
             self.assertTrue(lint.SKIP.search(path), path)

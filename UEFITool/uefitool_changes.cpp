@@ -72,6 +72,7 @@ void UEFITool::prepareForChanges()
             changer->takeBack(numbers.back());
     });
     connect(ui->actionTakeBackLast, &QAction::triggered, changer, &ImageChanger::takeBackLast);
+    addAction(ui->actionTakeBackLast); // Its shortcut works while the menu with it is gray, as with free space
     connect(ui->actionLoadChanges, &QAction::triggered, this, &UEFITool::loadChanges);
     connect(ui->actionSaveChanges, &QAction::triggered, this, &UEFITool::saveChanges);
     connect(changer, &ImageChanger::listChanged, this, &UEFITool::showChanges);

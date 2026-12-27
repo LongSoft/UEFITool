@@ -39,6 +39,8 @@
   letter after &) or without a shortcut in the form and the code, two entries of one menu with the same access key,
   one shortcut held by two actions, as Qt then picks one without a word, or a shortcut that a system keeps for
   itself. A menu that the code puts together from the entries of others is judged as a whole.
+- submenu: an action that is given a submenu in the code, as Qt on macOS leaves the old entry in the menu once the
+  action loses it again
 - menu-entry: an entry that the code adds to a menu without an access key, or with the one of another entry there
 - unpacked: a structure that a header with packed ones declares outside of its packing, which works only as long
   as its fields happen to be aligned
@@ -730,6 +732,11 @@ def menu_entry_faults(code):
     return out
 
 
+def changed_submenus(code):
+    """The lines that give an action a submenu or take it away, for which Qt on macOS leaves the old entry"""
+    return [line_of(code, m.start()) for m in re.finditer(r'^[^/\n]*[aA]ction\w*->setMenu\(', code, re.M)]
+
+
 def gui_keys(ui_text, codes=None):
     """What is wrong with the access keys and the shortcuts of the menus of a Qt .ui file. codes are the sources
     that go with it, as {path: text}, which can set shortcuts and put menus together from the entries of others"""
@@ -891,6 +898,9 @@ def text_findings(repo, base, check_shape=True):
         codes = {p: texts[p] for p in paths if p.startswith('UEFITool/') and p.endswith('.cpp')}
         out += ['gui-keys UEFITool/uefitool.ui: ' + finding for finding in gui_keys(form, codes)]
         out += ['menu-entry %s:%d: %s' % (p, n, what) for p in codes for n, what in menu_entry_faults(codes[p])]
+        out += ['submenu %s:%d: on macOS an action that loses its submenu leaves an old entry in the menu; put '
+                'the menuAction() of the submenu into a menu instead' % (p, n)
+                for p in codes for n in changed_submenus(codes[p])]
     return out
 
 

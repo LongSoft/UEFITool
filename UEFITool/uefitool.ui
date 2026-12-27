@@ -335,10 +335,9 @@
      <addaction name="actionHexView"/>
      <addaction name="actionBodyHexView"/>
      <addaction name="actionUncompressedHexView"/>
-     <addaction name="separator"/>
      <addaction name="actionViewPicture"/>
-     <addaction name="separator"/>
      <addaction name="actionHashes"/>
+     <addaction name="actionSelectReferencedItem"/>
      <addaction name="separator"/>
      <addaction name="actionExtract"/>
      <addaction name="actionExtractBody"/>
@@ -350,12 +349,11 @@
      <addaction name="separator"/>
      <addaction name="actionReplace"/>
      <addaction name="actionReplaceBody"/>
-     <addaction name="separator"/>
      <addaction name="actionRemove"/>
      <addaction name="separator"/>
      <addaction name="actionKeepInPlace"/>
-     <addaction name="separator"/>
      <addaction name="actionTakeBack"/>
+     <addaction name="actionTakeBackLast"/>
     </widget>
     <widget class="QMenu" name="menuMessageActions">
      <property name="enabled">
@@ -371,19 +369,13 @@
     </widget>
     <addaction name="actionGoToBase"/>
     <addaction name="actionGoToAddress"/>
-    <addaction name="actionSelectReferencedItem"/>
-    <addaction name="separator"/>
     <addaction name="actionGoBack"/>
     <addaction name="actionGoForward"/>
     <addaction name="separator"/>
     <addaction name="actionSearch"/>
-    <addaction name="separator"/>
     <addaction name="actionBruteForce"/>
     <addaction name="separator"/>
     <addaction name="menuItemActions"/>
-    <addaction name="separator"/>
-    <addaction name="actionTakeBackLast"/>
-    <addaction name="separator"/>
     <addaction name="menuMessageActions"/>
    </widget>
    <widget class="QMenu" name="menuView">
@@ -552,7 +544,7 @@
     <bool>false</bool>
    </property>
    <property name="text">
-    <string>&amp;Take back the last change</string>
+    <string>Take back the last chan&amp;ge</string>
    </property>
    <property name="shortcut">
     <string>Ctrl+Z</string>

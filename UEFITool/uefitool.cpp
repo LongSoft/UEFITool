@@ -132,7 +132,7 @@ UEFITool::UEFITool(QWidget* parent)
     hashesDialog = new HashesDialog(this);
     pictureViewer = new PictureViewer(this);
     goToAddressDialog = new GoToAddressDialog(this);
-    referencedItemsMenu = new QMenu(this);
+    referencedItemsMenu = new QMenu(ui->actionSelectReferencedItem->text(), this);
     goToBaseDialog = new GoToBaseDialog(this);
     prepareForChanges();
     findsDelegate = new BruteForceFindsDelegate(this);
@@ -735,8 +735,8 @@ void UEFITool::goToAddress()
         ui->statusBar->showMessage(tr("No item at address %1h").arg(QString::number(address, 16).toUpper()));
 }
 
-// With several referenced items, the action becomes a submenu that lists them. Selecting another item fills it
-// anew, so an entry does that once the menu is done with it
+// Selecting another item fills the list anew, so an entry does that once the menu is done with it. The action
+// never gets the list as its submenu, as Qt on macOS leaves an old entry in the menu when an action loses one
 void UEFITool::fillReferencedItems(const QModelIndex & current)
 {
     const std::vector<ReferencedItem> items = referencedItems(model, current);
@@ -747,10 +747,6 @@ void UEFITool::fillReferencedItems(const QModelIndex & current)
         connect(action, &QAction::triggered, this, [this, item]() { selectItem(item); }, Qt::QueuedConnection);
     }
     ui->actionSelectReferencedItem->setEnabled(!items.empty());
-    QMenu* menu = nullptr;
-    if (items.size() > 1)
-        menu = referencedItemsMenu;
-    ui->actionSelectReferencedItem->setMenu(menu);
 }
 
 void UEFITool::selectReferencedItem()
@@ -760,7 +756,7 @@ void UEFITool::selectReferencedItem()
         actions[0]->trigger();
     }
     else if (!actions.isEmpty()) {
-        // The shortcut opens the list next to the item
+        // The list opens next to the item
         const QModelIndexList selected = ui->structureTreeView->selectionModel()->selectedRows();
         const QRect rect = selected.isEmpty() ? QRect() : ui->structureTreeView->visualRect(selected[0]);
         referencedItemsMenu->popup(ui->structureTreeView->viewport()->mapToGlobal(rect.bottomLeft()));
@@ -1749,13 +1745,10 @@ void UEFITool::contextMenuEvent(QContextMenuEvent* event)
     // There is nothing to do with free space, but an inserted item can be taken back
     const QModelIndex index = changedModel->mapToSource(shown);
     if (!index.isValid() || model->type(index) != Types::FreeSpace) {
-        QAction separator(nullptr);
-        separator.setSeparator(true);
-        // The referenced items are used often, so they come right after the hex views, before the hashes
+        // Several referenced items are listed right there
         QList<QAction*> actions = ui->menuItemActions->actions();
-        const int hashes = (int)actions.indexOf(ui->actionHashes);
-        actions.insert(hashes, ui->actionSelectReferencedItem);
-        actions.insert(hashes + 1, &separator);
+        if (ui->actionSelectReferencedItem->isEnabled() && referencedItemsMenu->actions().size() > 1)
+            actions.replace(actions.indexOf(ui->actionSelectReferencedItem), referencedItemsMenu->menuAction());
         QMenu::exec(actions, gp);
     }
 }

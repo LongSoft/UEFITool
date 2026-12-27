@@ -1021,7 +1021,7 @@ SCENARIOS = {
           > dialog: message | AAAAAAAA-*can't be replaced, as AAAAAAAA-* is replaced already | OK*
         answer OK
         menu Take back this change
-          > menu: *, Remove, Keep in place, Take back this change
+          > menu: *, Keep in place, Take back this change, Take back the last change
         tell tree
           > tree: current 0.0.0 | AAAAAAAA-0000-0000-0000-000000000000 | File
         tell tab
@@ -1120,7 +1120,7 @@ SCENARIOS = {
         tell info
           > info: empty
         menu
-          > menu: Take back this change
+          > menu: Take back this change, Take back the last change
         tell action actionCopyItemName
           > action: Copy item name gray
         tell action actionKeepInPlace
@@ -1137,7 +1137,7 @@ SCENARIOS = {
           > info: Base: 88h
         select 0.0.1
         menu Take back this change
-          > menu: Take back this change
+          > menu: Take back this change, Take back the last change
         tell tree
           > tree: current *
         tell tab
@@ -2401,11 +2401,15 @@ SCENARIOS = {
         open two.bin
         select 0.0.5
         menu
-          > menu: Hex view..., Body hex view..., Boot volume: EfiFirmwareFileSystem2Guid, FIT pointer: FIT, H*
+          > menu: Hex view..., Body hex view..., Hashes..., Boot volume: EfiFirmwareFileSystem2Guid, FIT pointer: FIT, E*
         menu FIT pointer: FIT
-          > menu: Hex view..., Body hex view..., Boot volume: EfiFirmwareFileSystem2Guid, FIT pointer: FIT, H*
+          > menu: Hex view..., Body hex view..., Hashes..., Boot volume: EfiFirmwareFileSystem2Guid, FIT pointer: FIT, E*
         tell tree
           > tree: current 0.0.3.0 | FIT | FIT
+        select 0.0.5
+        do actionSelectReferencedItem
+        tell popup
+          > popup: Boot volume: EfiFirmwareFileSystem2Guid, FIT pointer: FIT
         '''),
     'views, hashes and name of an item': (files_of_volume, '''
         open image.bin
@@ -2520,6 +2524,20 @@ SCENARIOS = {
         select 0.0.0
         tell tree
           > tree: current 0.0.0 | OurOwnName | File
+        '''),
+    'the last change is taken back while free space is selected': (files_of_volume, '''
+        open image.bin
+        select 0.0.0
+        do actionRemove
+        settle
+        select 0.0.2
+        tell tree
+          > tree: current 0.0.2 | Volume free space | Free space
+          > tree: 0.0.0 | AAAAAAAA-0000-0000-0000-000000000000 | Remove | File
+        key Ctrl+Z
+        settle
+        tell tree
+          > tree: current 0.0.2 | Volume free space | Free space
         '''),
     'layout of a first start and after a reset': (files_of_volume, '''
         tell layout

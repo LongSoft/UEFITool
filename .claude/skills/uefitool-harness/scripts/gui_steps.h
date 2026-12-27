@@ -20,6 +20,7 @@
 //   tell expanded               prints the lines of the tree that are open
 //   tell layout                 prints the size of the window, the part of its width that the tree takes, and
 //                               the tabs in front
+//   tell popup                  prints the entries of the menu that an action opened, and closes it
 //   tell status                 prints the text of the status bar
 //   tell list NAME              prints the lines of a list or table of messages, by its object name
 //   tell recent                 prints the recently opened files of the File menu
@@ -923,6 +924,20 @@ private:
         return label ? label->text() : QString();
     }
 
+    // The entries of a menu that an action opened, and closes it
+    QString tellPopup()
+    {
+        QMenu* const menu = openedMenu();
+        if (!menu)
+            return "no menu is open";
+        QStringList texts;
+        for (const QAction* action : enabledIn(menu->actions()))
+            texts << entryText(action);
+        say("popup: " + texts.join(", "));
+        menu->close();
+        return QString();
+    }
+
     void tellLayout()
     {
         pause(); // Qt lays the tabs out later
@@ -961,6 +976,8 @@ private:
             say("docks: gray " + grayDocks(window) + ", " + tabs(window));
         else if (what == "layout")
             tellLayout();
+        else if (what == "popup")
+            return tellPopup();
         else if (what == "window")
             say(QString("window: ") + (window.isVisible() ? "open" : "closed"));
         else if (what == "action")

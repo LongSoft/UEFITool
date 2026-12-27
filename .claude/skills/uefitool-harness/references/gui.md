@@ -82,8 +82,8 @@ Read this before changing `UEFITool/`.
     something to show before you add it or take it out.
   - Code that goes to an item calls `selectItem`: `selectionModel()->select()` leaves the current item as it was,
     and the actions work on that one. Compare what an action gives with the item that is highlighted.
-  - Something run on the opened image is an Action menu item with a separator and a free hotkey, not a View
-    toggle or a setting.
+  - Something run on the opened image is an entry of the Action menu with a free shortcut, not a View toggle or a
+    setting. It joins the group it belongs to: a separator divides groups, and no single entry is one.
   - Results go in a table with the tree's columns and where each item was found, never as lines of prose,
     where a copy of an item reads like a duplicate.
   - Every table and list has Copy and Copy all.
