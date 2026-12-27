@@ -56,6 +56,9 @@ USTATUS guidDatabaseExportToFile(const UString & outPath, GuidDatabase & db);
 // replaced by anyone, so the parsers warn when they find one
 void initKeyDatabase(const UString & path, UINT32* numEntries = NULL);
 
+// The bytes of a Base64 text; the padding and characters outside the alphabet add nothing
+UByteArray fromBase64(const std::string & text);
+
 // What a leaked key is, or an empty string for a key not in the database; the key is a PEM text as
 // rsaPublicKeyPem and eccPublicKeyPem make it
 UString leakedKeyLookup(const UByteArray & pem);

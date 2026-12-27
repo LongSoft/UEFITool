@@ -368,7 +368,7 @@ def header_texts(repo):
     listed = subprocess.run(['git', '-C', repo, 'ls-files', '--', '*.h'], capture_output=True, text=True).stdout
     texts = []
     for path in listed.split('\n'):
-        if path:
+        if os.path.isfile(os.path.join(repo, path)):  # One that a change deletes is still listed
             with open(os.path.join(repo, path), errors='surrogateescape') as f:
                 texts.append(f.read())
     return texts

@@ -20,6 +20,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "formats/ami/ami_hash_file.h"
 #include "formats/coreboot/coreboot_cbfs.h"
 #include "formats/hp/hp_version_block.h"
+#include "formats/hp/hp_volume_blocks.h"
 #include "formats/intel/intel_fit.h"
 #include "formats/intel/intel_flash_descriptor.h"
 #include "formats/intel/intel_microcode.h"
@@ -792,11 +793,20 @@ void TreeComparison::compareNewItem(const ExpectedItem & item, const UModelIndex
         addDifference(item.index, newItem, usprintf("has another body, at %Xh", newModel.base(newItem)));
 }
 
-// The block ends with a checksum over its volume
-static bool hasOtherChecksumOnly(const UByteArray & left, const UByteArray & right)
+// Blocks of HP that can hold a checksum over their volume. Those without one have zeros at its place
+static bool hasOtherChecksumOnly(const UINT8 type, const UByteArray & left, const UByteArray & right)
 {
-    const int size = (int)offsetof(HP_VERSION_BLOCK, Checksum);
-    return left.size() == right.size() && left.left(size) == right.left(size);
+    int offset = 0;
+    if (type == Types::HpVersionBlock)
+        offset = (int)offsetof(HP_VERSION_BLOCK, Checksum);
+    else if (type == Types::HpVolumeBlock)
+        offset = (int)offsetof(HP_VOLUME_CHECKSUM_BLOCK, Checksum);
+    else
+        return false;
+    const int behind = offset + (int)sizeof(UINT32);
+    return left.size() == right.size()
+        && left.left(offset) == right.left(offset)
+        && left.mid(behind) == right.mid(behind);
 }
 
 // Whether an item that nobody changed has its bytes. Code that runs in place has other addresses in it when it
@@ -804,8 +814,8 @@ static bool hasOtherChecksumOnly(const UByteArray & left, const UByteArray & rig
 bool TreeComparison::hasBody(const UModelIndex & oldItem, const UModelIndex & newItem, const UByteArray & expected)
 {
     const UByteArray found = newModel.body(newItem);
-    if (oldModel.type(oldItem) == Types::HpVersionBlock)
-        return found == expected || hasOtherChecksumOnly(expected, found);
+    if (hasOtherChecksumOnly(oldModel.type(oldItem), expected, found))
+        return true;
     const UINT8 subtype = oldModel.subtype(oldItem);
     const bool isCode =
         oldModel.type(oldItem) == Types::Section && (subtype == EFI_SECTION_PE32 || subtype == EFI_SECTION_TE);

@@ -1,6 +1,7 @@
 """Tests of shape.py on synthetic sources. Run: harness.py selftest"""
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import textwrap
@@ -235,6 +236,16 @@ class Tidy(unittest.TestCase):
                                for s in sources], f)
             self.assertEqual(shape.first_builds(repo, [root, qt, plain]),
                              {'common/a.cpp': root, 'common/a_tests.cpp': plain})
+
+    def test_a_deleted_header_that_is_still_listed_is_left_out(self):
+        with tempfile.TemporaryDirectory() as repo:
+            for name in ('kept.h', 'deleted.h'):
+                with open(os.path.join(repo, name), 'w') as f:
+                    f.write('// %s\n' % name)
+            for command in (['init', '-q'], ['add', '.']):
+                subprocess.run(['git', '-C', repo] + command, check=True)
+            os.remove(os.path.join(repo, 'deleted.h'))
+            self.assertEqual(shape.header_texts(repo), ['// kept.h\n'])
 
 
 class ChangedLines(unittest.TestCase):

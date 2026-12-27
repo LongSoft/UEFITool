@@ -153,8 +153,7 @@ static std::string trimmed(const std::string & line)
 
 #define BASE64_CHARACTER_BITS 6 // Each character of a Base64 text carries 6 bits
 
-// The bytes of a Base64 text; the padding and characters outside the alphabet add nothing
-static UByteArray fromBase64(const std::string & text)
+UByteArray fromBase64(const std::string & text)
 {
     static const std::string alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     std::string bytes;

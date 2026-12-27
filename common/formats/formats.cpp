@@ -57,9 +57,9 @@
 #include "hp/hp_range_table.h"
 #include "hp/hp_signature_page.h"
 #include "hp/hp_version_block.h"
+#include "hp/hp_volume_blocks.h"
 #include "hp/hp_volume_signature.h"
 #include "huawei/huawei_controller_firmware.h"
-#include "insyde/insyde_blocks.h"
 #include "insyde/insyde_dmi_store.h"
 #include "ami/ami_dmi_store.h"
 #include "insyde/insyde_fdc.h"
@@ -173,12 +173,12 @@ static const RawAreaFormat formatTable[] = {
       hpVolumeSignatureSize, parseHpVolumeSignature },
     { HP_VERSION_SIGNATURE, WHOLE_VALUE, 0, Types::HpVersionBlock, 0,
       hpVersionBlockSize, parseHpVersionBlock },
-    { INSYDE_HS2_SIGNATURE, WHOLE_VALUE, 0, Types::InsydeBlock, 0,
-      insydeBlockSize, parseInsydeBlock },
-    { INSYDE_HCS_SIGNATURE, WHOLE_VALUE, 0, Types::InsydeBlock, 0,
-      insydeBlockSize, parseInsydeBlock },
-    { INSYDE_HSS_SIGNATURE, WHOLE_VALUE, 0, Types::InsydeBlock, 0,
-      insydeBlockSize, parseInsydeBlock },
+    { HP_HS2_SIGNATURE, WHOLE_VALUE, 0, Types::HpVolumeBlock, 0,
+      hpVolumeBlockSize, parseHpVolumeBlock },
+    { HP_HCS_SIGNATURE, WHOLE_VALUE, 0, Types::HpVolumeBlock, 0,
+      hpVolumeBlockSize, parseHpVolumeBlock },
+    { HP_HSS_SIGNATURE, WHOLE_VALUE, 0, Types::HpVolumeBlock, 0,
+      hpVolumeBlockSize, parseHpVolumeBlock },
     { INSYDE_DMI_STORE_SIGNATURE, WHOLE_VALUE, 0, Types::InsydeDmiStore, 0,
       insydeDmiStoreSize, parseInsydeDmiStore },
     { AMI_DMI_STORE_SIGNATURE, WHOLE_VALUE, 0, Types::AmiDmiStore, 0, amiDmiStoreSize, parseAmiDmiStore },

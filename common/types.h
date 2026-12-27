@@ -127,8 +127,9 @@ enum ItemTypes : UINT8 {
     // AMI's table of the areas of the image, and an area in it
     AmiRomLayout,
     AmiRomLayoutEntry,
-    // Insyde's signed blocks, the files it stores outside of volumes, and its tables of software and versions
-    InsydeBlock,
+    // Signatures and a checksum that HP adds to the firmware of Insyde
+    HpVolumeBlock,
+    // The files Insyde stores outside of volumes, and its tables of software and versions
     InsydeStoredFile,
     InsydeSoftwareList,
     InsydeVersionTable,

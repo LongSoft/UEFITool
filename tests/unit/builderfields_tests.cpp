@@ -22,6 +22,7 @@
 #include "unit_tests.h"
 #include "../../common/builderfields.h"
 #include "../../common/formats/hp/hp_version_block.h"
+#include "../../common/formats/hp/hp_volume_blocks.h"
 #include "../../common/formats/intel/intel_fit.h"
 #include "../../common/formats/intel/intel_vbt.h"
 #include "../../common/formats/phoenix/phoenix_hash_file.h"
@@ -461,6 +462,47 @@ TEST_CASE("The checksum in HP's block at the end of a volume comes last, as it c
         for (size_t offset = 0; offset < volume.size(); offset += 4) {
             for (size_t byte = 0; byte < 4; byte++)
                 sum += (UINT32)(UINT8)volume[offset + byte] << (8 * byte);
+        }
+        CHECK(sum == 0);
+    }
+}
+
+TEST_CASE("The checksum in HP's $HCS block makes the words of its volume add up to zero")
+{
+    const std::string block = std::string("$HCS") + std::string(12, '\0');
+    const std::string hss = std::string("$HSS") + std::string(0x11C, '\x5A');
+    const struct {
+        std::string behind; // The block
+        size_t size;
+        UINT32 stored;
+        bool isCalculated;
+    } cases[] = {
+        { "", 0x200, 0x12345678, true },
+        { hss, 0x200, 0x12345678, true },
+        { "", 0x200, HP_VOLUME_CHECKSUM_NOT_SET, false },
+        { "", 0x202, 0x12345678, false }, // Doesn't end on a word
+        { std::string(0x10, 'x'), 0x200, 0x12345678, false },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string volume = volumeOf(cases[i].size).substr(0, 0x48);
+        put(volume, 0x3C, cases[i].size, 4);
+        volume.resize(cases[i].size, 'x');
+        const std::string end = block + cases[i].behind;
+        const size_t offset = volume.size() - end.size();
+        volume.replace(offset, end.size(), end);
+        put(volume, offset + 4, cases[i].stored, 4);
+        const std::vector<std::string> names =
+            writeFields(volume, volumeFields(), factsOf(0x48, FFS_VERSION_2, 2));
+        REQUIRE_FALSE(names.empty());
+        CHECK((names.back() == "HP $HCS block checksum") == cases[i].isCalculated);
+        if (!cases[i].isCalculated)
+            continue;
+        CHECK(volume.substr(offset, 4) == "$HCS");
+        UINT32 sum = 0;
+        for (size_t word = 0; word < volume.size(); word += 4) {
+            for (size_t byte = 0; byte < 4; byte++)
+                sum += (UINT32)(UINT8)volume[word + byte] << (8 * byte);
         }
         CHECK(sum == 0);
     }

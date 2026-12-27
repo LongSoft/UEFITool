@@ -335,6 +335,8 @@ The builder has no messages yet. An earlier one used the numbers 001 to 019, so 
 | HP-010 | error | RSA signature of the HP flash hash table is invalid |
 | HP-011 | error | HP volume signature is invalid |
 | HP-012 | error | Signature of the HP boot block copy is invalid |
+| HP-013 | error | Signature of the HP $HS2 or $HSS block is invalid |
+| HP-014 | error | Checksum of the HP $HCS block is invalid |
 
 ## CTRL: firmware of controllers
 

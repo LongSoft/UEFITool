@@ -148,9 +148,9 @@ HEADERS += uefitool.h \
  ../common/formats/hp/hp_signature.h \
  ../common/formats/hp/hp_signature_page.h \
  ../common/formats/hp/hp_version_block.h \
+ ../common/formats/hp/hp_volume_blocks.h \
  ../common/formats/hp/hp_volume_signature.h \
  ../common/formats/huawei/huawei_controller_firmware.h \
- ../common/formats/insyde/insyde_blocks.h \
  ../common/formats/insyde/insyde_dmi_store.h \
  ../common/formats/insyde/insyde_fdc.h \
  ../common/formats/insyde/insyde_flash_device_map.h \
@@ -419,9 +419,9 @@ SOURCES += uefitool_main.cpp \
  ../common/formats/hp/hp_signature.cpp \
  ../common/formats/hp/hp_signature_page.cpp \
  ../common/formats/hp/hp_version_block.cpp \
+ ../common/formats/hp/hp_volume_blocks.cpp \
  ../common/formats/hp/hp_volume_signature.cpp \
  ../common/formats/huawei/huawei_controller_firmware.cpp \
- ../common/formats/insyde/insyde_blocks.cpp \
  ../common/formats/insyde/insyde_dmi_store.cpp \
  ../common/formats/insyde/insyde_fdc.cpp \
  ../common/formats/insyde/insyde_flash_device_map.cpp \

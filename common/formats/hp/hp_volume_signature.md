@@ -46,7 +46,7 @@ The signature has PKCS #1 v1.5 padding around a hash, SHA-1 or SHA-256, and the 
 The hash is the one of the whole volume, from its header to the end of the version block, with FFh in place of:
 
 - the 100h bytes of the signature itself;
-- the 4 bytes of the checksum in the version block.
+- the 4 bytes of the checksum in the version block. Signed volumes have FFFFFFFFh there already.
 
 The info has one of these results:
 
@@ -73,7 +73,9 @@ Nothing.
 
 ## Not known
 
-What the signature covers when its volume begins at another place.
+- What the signature covers when its volume begins at another place.
+- What the firmware does with a signed volume whose version block has another checksum than FFFFFFFFh. The parser
+  takes it as FFh too, so the signature is the same with any value.
 
 ## For the image builder
 

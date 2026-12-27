@@ -147,6 +147,7 @@ enum {
     HpVolumeSignatures,    // Verified with a key in the boot volume
     NvarStores,            // Files that can be copies of each other
     HpBootCopySignatures,  // The files with them, verified the same way
+    HpVolumeBlocks,        // $HS2, $HCS and $HSS, verified once their volumes are unpacked
 };
 }
 

@@ -18,8 +18,15 @@ LABELS = {
     ('FIT', 'FIT checksum'): 'Checksum',
 }
 # The fields that cover the data of their item, so a change of the items in it changes them. The checksum of HP's
-# version block makes the words of its volume sum to zero, and that of a FIT the bytes of all its entries
-OVER_DATA = ('File data checksum', 'Section checksum', 'Volume CRC32', 'HP version block checksum', 'FIT checksum')
+# blocks make the words of their volume sum to zero, and that of a FIT the bytes of all its entries
+OVER_DATA = ('File data checksum', 'Section checksum', 'Volume CRC32', 'HP version block checksum',
+             'HP $HCS block checksum', 'FIT checksum')
+# The checksums of a volume that a block in it holds, by the type of the block: the field, and where in the block
+# its 4 bytes lie. The version block is always the last one of its volume, so PLACES has its field as well
+IN_BLOCKS = {
+    'HP version block': ('HP version block checksum', 0x1C),
+    'HP volume block': ('HP $HCS block checksum', 0x04),
+}
 # The others follow from fields of the same item alone
 OVER_FIELDS = {
     'File header checksum': ('File size',),
@@ -42,6 +49,8 @@ PLACES = {
     'Compressed size': (0x14 - 0x100, 4),
 }
 FROM_HEADER_END = ('Compressed size',)
+# All fields whose place is known
+PLACED = tuple(dict.fromkeys((*PLACES, *(field for field, _ in IN_BLOCKS.values()))))
 # A compressed BIOS binary has the same header in its body
 PSP_PLACES = {'Compressed size': (0x14, 4)}
 # The header of a file of older Phoenix firmware has its fields in another order
@@ -156,8 +165,23 @@ def protected_bytes(items):
     return found
 
 
+def place_block_fields(items):
+    """Notes in each volume where the checksums lie that blocks in it hold, and in these blocks whose they are. Not
+    every block has one, and one among data that nobody knows isn't at the end of its volume"""
+    by_path = {i['path']: i for i in items}
+    for item in items:
+        volume = by_path.get(item['path'].rpartition('.')[0], {'type': ''})
+        is_found = item['type'] in IN_BLOCKS and volume['type'].startswith('Volume')
+        if is_found and any(line.startswith('Checksum: ') for line in item['info']):
+            field, offset = IN_BLOCKS[item['type']]
+            volume.setdefault('block_fields', {})[field] = (item['offset'] + offset, 4)
+            item['volume_field'] = (volume['path'], field)
+
+
 def field_offset(item, field):
     """Where a field lies in its item and its width, None for one that isn't known or has no room in it"""
+    if field in item.get('block_fields', ()):
+        return item['block_fields'][field]
     if field not in PLACES:
         return None
     offset, width = PLACES[field]
@@ -189,18 +213,22 @@ def protectors(protected, item, field):
 def stored_fields(items):
     """{(path, the field as the log names it): (stored, calculated)} of the fields the parser tells the value of,
     without a calculated value for the valid ones, and those of them that are invalid"""
+    place_block_fields(items)
     values, invalid = {}, {}
     for item in items:
         for line in item['info']:
             m = VALUE.match(line)
+            path = item['path']
             field = m and next((f for (kind, f), label in LABELS.items()
                                 if kind == item['type'] and label == m.group(1)), None)
+            if m and 'volume_field' in item and m.group(1) == 'Checksum':
+                path, field = item['volume_field']
             # A CRC32 behind the header lies in the data it covers, so no value of it is right
             if not field or item['type'] == 'Section' and item['header'] <= GUIDED_HEADER_SIZE:
                 continue
-            values[item['path'], field] = int(m.group(2), 16)
+            values[path, field] = int(m.group(2), 16)
             if m.group(3):
-                invalid[item['path'], field] = (int(m.group(2), 16), int(m.group(3), 16))
+                invalid[path, field] = (int(m.group(2), 16), int(m.group(3), 16))
         for text in item['messages']:
             m = WRONG_TAIL.search(text)
             if m:

@@ -296,9 +296,9 @@ ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/image_helpers.cpp
                ${COMMON}/formats/hp/hp_signature_page_tests.cpp
                ${COMMON}/formats/hp/hp_signature_tests.cpp
                ${COMMON}/formats/hp/hp_version_block_tests.cpp
+               ${COMMON}/formats/hp/hp_volume_blocks_tests.cpp
                ${COMMON}/formats/hp/hp_volume_signature_tests.cpp
                ${COMMON}/formats/huawei/huawei_controller_firmware_tests.cpp
-               ${COMMON}/formats/insyde/insyde_blocks_tests.cpp
                ${COMMON}/formats/insyde/insyde_dmi_store_tests.cpp
                ${COMMON}/formats/insyde/insyde_fdc_tests.cpp
                ${COMMON}/formats/insyde/insyde_flash_device_map_tests.cpp

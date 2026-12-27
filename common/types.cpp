@@ -148,7 +148,6 @@ UString itemTypeToUString(const UINT8 type)
         case Types::AptioCapsuleHeader:         return UString("Aptio capsule header");
         case Types::AmiRomLayout:               return UString("AMI ROM layout");
         case Types::AmiRomLayoutEntry:          return UString("AMI ROM layout entry");
-        case Types::InsydeBlock:                return UString("Insyde block");
         case Types::InsydeStoredFile:           return UString("Insyde stored file");
         case Types::InsydeSoftwareList:         return UString("Insyde software list");
         case Types::InsydeVersionTable:         return UString("Insyde version table");
@@ -223,6 +222,7 @@ UString itemTypeToUString(const UINT8 type)
         case Types::HpCopyTable:                return UString("HP copy table");
         case Types::HpFlashLog:                 return UString("HP flash log");
         case Types::HpVersionBlock:             return UString("HP version block");
+        case Types::HpVolumeBlock:              return UString("HP volume block");
         case Types::HpVolumeSignature:          return UString("HP volume signature");
         case Types::HpBootCopyMark:             return UString("HP boot block copy mark");
         case Types::HpRangeTable:               return UString("HP range table");

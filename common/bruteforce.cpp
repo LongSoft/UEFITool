@@ -667,10 +667,10 @@ static bool cutsRawArea(const UINT8 type)
         case Types::HpHashTable:
         case Types::HpHashTableSignature:
         case Types::HpVersionBlock:
+        case Types::HpVolumeBlock:
         case Types::HpVolumeSignature:
         case Types::LenovoVpd:
         case Types::SonyPicture:
-        case Types::InsydeBlock:
         case Types::InsydeDmiStore:
         case Types::InsydeStoredFile:
         case Types::InsydeSoftwareList:

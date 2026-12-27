@@ -17,6 +17,8 @@ signed data for that. The others are blocks that the BIOS itself uses.
   the [version block](hp_version_block.md) at the end. The key is in the volume with the boot block.
 - **Older machines have a packed [copy of the boot block](hp_boot_copy.md)** with a signature. The firmware writes
   the boot block from it once.
+- **Consumer machines sign the volume that is packed in the main one.** The [blocks](hp_volume_blocks.md) at the
+  end of the main volume hold the signatures, and files in the packed volume hold the keys.
 - **The BIOS keeps its boot part twice.** The [copy difference table](hp_copy_table.md) lists where the second copy
   differs.
 
@@ -37,3 +39,4 @@ signed data for that. The others are blocks that the BIOS itself uses.
 | [HP version block](hp_version_block.md) | version of the BIOS at the end of a volume |
 | [HP volume signature](hp_volume_signature.md) | signature of the volume with that block |
 | [HP boot block copy](hp_boot_copy.md) | signed copy of the boot block in older firmware |
+| [HP $HS2, $HCS and $HSS blocks](hp_volume_blocks.md) | signatures and a checksum of a volume in consumer machines |

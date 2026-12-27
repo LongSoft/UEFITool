@@ -8,7 +8,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'
 import rebuildcheck  # noqa: E402
 
 ITEM = '''[%s] %s | item
-  offset=0h base=%s compressed=0
+  offset=%s base=%s compressed=0
   header=%s:1C4DBA8E body=C4h:CE24E532 tail=0%s
 %s%s'''
 BUILT = 'build=0 (Success)'
@@ -19,7 +19,8 @@ def snapshot(items, messages=()):
     tree = ''
     for path, kind, info, *more in items:
         more = more[0] if more else {}
-        tree += ITEM % (path, kind, more.get('base', '0h'), '18h' if kind.endswith('no CRC32') else '1Ch',
+        tree += ITEM % (path, kind, more.get('offset', '0h'), more.get('base', '0h'),
+                        '18h' if kind.endswith('no CRC32') else '1Ch',
                         ' uncompressed=40h:1C45ECFA' if more.get('unpacked') else '',
                         ''.join('  record: %s\n' % r for r in more.get('records', ())),
                         ''.join('  | %s\n' % line for line in info))
@@ -76,6 +77,25 @@ class Unexplained(unittest.TestCase):
         kept = '[0.1] FIT checksum: kept 9Fh, calculated 1Fh, covered by [0.2]'
         self.check([fit + ({'base': '40h'},), ('0.2', 'Region / BIOS', [], {'records': [integrity(0x4F, 1)]})],
                    [kept], [])
+
+    def test_the_checksum_in_a_block_of_a_volume_is_explained(self):
+        volume = ('0.1', 'Volume / FFSv2', [])
+        for kind, name in (('HP volume block', 'HP $HCS block'), ('HP version block', 'HP version block')):
+            block = ('0.1.5', kind, ['Checksum: 9FA0B0C0h, invalid, should be 1F203040h'])
+            line = '[0.1] %s checksum: 1F203040h, was 9FA0B0C0h' % name
+            self.check([volume, block], [line], [])
+            self.check([volume, block], [line.replace('1F2', '2F2')], [line.replace('1F2', '2F2')])
+            self.check([volume, block], [],
+                       ['[0.1] %s checksum: 9FA0B0C0h is invalid, and the log has no line for it' % name])
+        block = ('0.1.5', 'HP version block', ['Checksum: 9FA0B0C0h, invalid, should be 1F203040h'])
+        self.check([('0.1', 'Padding / Non-empty', []), block], [], [])
+        # A hash over the 4 bytes at 4h of the block keeps them as they are. The block behind it has no checksum
+        block = ('0.1.5', 'HP volume block', ['Checksum: 9FA0B0C0h, invalid, should be 1F203040h'])
+        signature = ('0.1.6', 'HP volume block', ['Signature: valid'], {'offset': '10h'})
+        line = '[0.1] HP $HCS block checksum: kept 9FA0B0C0h, calculated 1F203040h, covered by [0.2]'
+        for offset, found in ((3, [line]), (4, []), (7, []), (8, [line])):
+            region = ('0.2', 'Region / BIOS', [], {'records': [integrity(offset, 1)]})
+            self.check([volume, block, signature, region], [line], found)
 
     def test_a_change_of_a_valid_field_is_not(self):
         self.check([RIGHT_FILE], [FIXED], [FIXED])

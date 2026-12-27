@@ -116,6 +116,32 @@ TEST_CASE("What a list of changes does to the items of a volume is no difference
     }
 }
 
+TEST_CASE("Only the checksum may differ in the blocks of HP that have one over their volume")
+{
+    const std::string version = std::string("$SIG0F.0A68PVI") + std::string(14, '\0') + std::string(4, '\x11');
+    const std::string sum = std::string("$HCS\x11\x11\x11\x11", 8) + std::string(8, '\0');
+    const std::string signature = std::string("$HS2") + std::string(12, '\0') + std::string(0x110, '\x5A');
+    const struct {
+        std::string block;
+        size_t changed; // Offset of a byte in the block that is another one in the new image
+        bool isDifferent;
+    } cases[] = {
+        { version, 0x1C, false }, { version, 0x1F, false },  { version, 0x05, true },   { sum, 0x04, false },
+        { sum, 0x07, false },     { signature, 0x20, true }, { signature, 0x10, true },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const std::string & block = cases[i].block;
+        std::string image = ffsVolume({ fileWith('A', 0x20) }, 0x1000);
+        const size_t offset = image.size() - block.size();
+        image.replace(offset, block.size(), block);
+        const Parsed before(image);
+        image[offset + cases[i].changed] ^= 1;
+        const Parsed after(image);
+        CHECK((differencesIn(before, after, ItemChanges()) != "") == cases[i].isDifferent);
+    }
+}
+
 TEST_CASE("A replaced item is found in the new tree, with its data or as a whole")
 {
     const Parsed before(volumeWithRoom());

@@ -235,6 +235,12 @@ class Unexplained(unittest.TestCase):
         self.check([], build=BUILD + [line], changed=CHANGED + ['1FCh+4h'])
         other = '[0.0] HP version block checksum: 12345678h, was 9ABCDEF0h'
         self.check([other], build=BUILD + [other], changed=CHANGED + ['1FCh+4h'])
+        # That of a $HCS block lies in the block
+        line = '[0.0] HP $HCS block checksum: 12345678h, was 9ABCDEF0h, as [0.0.0.0.0] changed'
+        items = ITEMS + (('0.0.2', 'HP volume block', 0x20, 0, 0x10, ('Checksum: 9ABCDEF0h, valid',), ()),)
+        kind = 'no item of the kind HP volume block /  was replaced'
+        self.check([kind], items=items, build=BUILD + [line], changed=CHANGED + ['4h+4h'])
+        self.check(['changed: 24h+4h', kind], items=items, build=BUILD + [line], changed=CHANGED + ['24h+4h'])
 
     def test_a_field_that_was_right_has_to_name_the_change(self):
         line = '[0.0.0] File data checksum: 77h, was 33h'

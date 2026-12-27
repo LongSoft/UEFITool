@@ -19,6 +19,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "formats/amd/amd_psp_file.h"
 #include "formats/coreboot/coreboot_cbfs.h"
 #include "formats/hp/hp_version_block.h"
+#include "formats/hp/hp_volume_blocks.h"
 #include "formats/intel/intel_fit.h"
 #include "formats/intel/intel_vbt.h"
 #include "formats/phoenix/phoenix_hash_file.h"
@@ -493,31 +494,56 @@ static bool volumeChecksum(const UByteArray & item, const FieldFacts & facts, De
                        sizeof(UINT16), volumeHeaderChecksum(item, header));
 }
 
+// The sum of the 32-bit words that an item is made of
+static bool sumOfWords(const UByteArray & item, UINT32 & sum)
+{
+    std::vector<LE_UINT32> words;
+    const UINT32 size = (UINT32)item.size();
+    if (size % sizeof(UINT32) != 0 || !ByteReader(item).readArray(0, size / sizeof(UINT32), words))
+        return false;
+    sum = 0;
+    for (size_t i = 0; i < words.size(); i++)
+        sum += words[i];
+    return true;
+}
+
 // The 32-bit words of a volume that ends with a version block of HP add up to 0, unless the volume is signed
 static bool volumeHpVersionSum(const UByteArray & item, const FieldFacts & facts, DerivedField & field)
 {
     U_UNUSED_PARAMETER(facts);
-    const ByteReader reader(item);
     const UINT32 size = (UINT32)item.size();
     HP_VERSION_BLOCK block;
-    std::vector<LE_UINT32> words;
-    if (size < sizeof(block) || size % sizeof(UINT32) != 0 || !reader.read(size - sizeof(block), block))
+    if (size < sizeof(block) || !ByteReader(item).read(size - sizeof(block), block))
         return false;
     if (block.Signature != HP_VERSION_SIGNATURE || block.Checksum == HP_VERSION_CHECKSUM_NOT_SET)
         return false;
-    if (!reader.readArray(0, size / sizeof(UINT32), words))
-        return false;
     UINT32 sum = 0;
-    for (size_t i = 0; i < words.size(); i++)
-        sum += words[i];
+    if (!sumOfWords(item, sum))
+        return false;
     return setChecksum(item, field, "HP version block checksum", size - sizeof(UINT32), sizeof(UINT32),
+                       (UINT32)(block.Checksum - sum));
+}
+
+// So do those of one with the $HCS block of HP
+static bool volumeHpBlockSum(const UByteArray & item, const FieldFacts & facts, DerivedField & field)
+{
+    U_UNUSED_PARAMETER(facts);
+    UINT32 offset = 0;
+    HP_VOLUME_CHECKSUM_BLOCK block;
+    UINT32 sum = 0;
+    if (!findHpVolumeChecksum(item, offset, block)
+        || block.Checksum == HP_VOLUME_CHECKSUM_NOT_SET
+        || !sumOfWords(item, sum))
+        return false;
+    return setChecksum(item, field, "HP $HCS block checksum",
+                       offset + offsetof(HP_VOLUME_CHECKSUM_BLOCK, Checksum), sizeof(UINT32),
                        (UINT32)(block.Checksum - sum));
 }
 
 std::vector<FieldCalculator> volumeFields()
 {
-    const FieldCalculator fields[] = { volumeLength, volumeBlocks,   volumeUsedSpace,
-                                       volumeCrc32,  volumeChecksum, volumeHpVersionSum };
+    const FieldCalculator fields[] = { volumeLength,   volumeBlocks,       volumeUsedSpace, volumeCrc32,
+                                       volumeChecksum, volumeHpVersionSum, volumeHpBlockSum };
     return std::vector<FieldCalculator>(fields, fields + sizeof(fields) / sizeof(fields[0]));
 }
 

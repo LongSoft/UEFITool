@@ -62,7 +62,7 @@ SIZES = {'File size': (0x14, 3), 'Section size': (0, 3)}
 # Where the length of a volume lies in it, and its width
 VOLUME_LENGTH = 0x20, 8
 # The fields that follow a new hash in the data of their item
-OVER_NEW_HASH = [f for f in rebuildcheck.PLACES if f in rebuildcheck.OVER_DATA
+OVER_NEW_HASH = [f for f in rebuildcheck.PLACED if f in rebuildcheck.OVER_DATA
                  or set(rebuildcheck.OVER_FIELDS.get(f, ())).intersection(rebuildcheck.OVER_DATA)]
 # The name of an item with a key
 KEY = re.compile(r'\bkey\b', re.IGNORECASE)
@@ -306,7 +306,7 @@ class Comparison:
         fields = set()
         for path, _ in self.invalid:
             if path in paths:
-                fields |= {(p, f) for p in (path, *rebuildcheck.parents(path)) for f in rebuildcheck.PLACES}
+                fields |= {(p, f) for p in (path, *rebuildcheck.parents(path)) for f in rebuildcheck.PLACED}
         return self.places_in_image(fields)
 
     def new_hash_places(self, changes, replaced):
