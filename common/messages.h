@@ -397,6 +397,7 @@ enum PspMessage {
     BiosSignatureInvalid = MessageFormats::Psp + 38,
     ApcbChecksumInvalid = MessageFormats::Psp + 39,
     SignedFileUnpackFailed = MessageFormats::Psp + 40,
+    TooManyEntries = MessageFormats::Psp + 41,
 };
 }
 

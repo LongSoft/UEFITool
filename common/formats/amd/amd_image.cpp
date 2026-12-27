@@ -36,6 +36,8 @@
 #include "amd_psp_directory.h"
 #include "amd_psp_file.h"
 
+static const size_t MAX_HP_REGIONS = 1024; // Each is compared with the others, and real images have a few dozen
+
 // The regions the HP ROM layout tables in an AMD image name, as offsets and sizes in it: the addresses are those
 // the flash is read at. The table's signature is also text in code, so only a table at the start of a raw file
 // of its GUID counts
@@ -44,8 +46,12 @@ static void hpRomLayoutRegions(const UByteArray & amdImage, std::vector<std::pai
     regions.clear();
     const UByteArray signature(HP_ROM_LAYOUT_SIGNATURE, HP_ROM_LAYOUT_SIGNATURE_SIZE);
     const ByteReader reader(amdImage);
-    for (int found = amdImage.indexOf(signature, sizeof(EFI_FFS_FILE_HEADER)); found >= 0;
-         found = amdImage.indexOf(signature, found + 1)) {
+    int next = sizeof(EFI_FFS_FILE_HEADER);
+    while (regions.size() < MAX_HP_REGIONS) {
+        const int found = amdImage.indexOf(signature, next);
+        if (found < 0)
+            break;
+        next = found + HP_ROM_LAYOUT_SIGNATURE_SIZE;
         EFI_FFS_FILE_HEADER header;
         if (!reader.read((UINT32)found - sizeof(EFI_FFS_FILE_HEADER), header)
             || UByteArray(reinterpret_cast<const char*>(&header.Name), sizeof(EFI_GUID)) != HP_ROM_LAYOUT_FILE_GUID
@@ -64,6 +70,7 @@ static void hpRomLayoutRegions(const UByteArray & amdImage, std::vector<std::pai
             if (offset < (UINT64)amdImage.size() && entries[i].Size > 0)
                 regions.push_back(std::make_pair((UINT32)offset, entries[i].Size));
         }
+        next += (int)(entries.size() * sizeof(HP_ROM_LAYOUT_ENTRY));
     }
 }
 
@@ -261,6 +268,8 @@ struct AmdRom {
     std::vector<UINT32> efs;
 };
 
+static const size_t MAX_STRUCTURES = 256; // Each is probed in several ROMs, and real images have a few
+
 // The embedded firmware structures of an image: one follows four empty bytes, or has a directory with a valid
 // checksum when other data ends right before it. A whole body, which starts where its ROM does, also takes one at
 // each offset a ROM keeps it at. The early structure at 1000h of an AM5 ROM comes after the others
@@ -272,7 +281,7 @@ static std::vector<UINT32> amdStructures(const UByteArray & amdImage, const bool
     const UByteArray signature(reinterpret_cast<const char*>(&efsSignature), sizeof(efsSignature));
     std::vector<UINT32> structures;
     const ByteReader reader(amdImage);
-    for (int found = amdImage.indexOf(signature, sizeof(UINT32)); found >= 0;
+    for (int found = amdImage.indexOf(signature, sizeof(UINT32)); found >= 0 && structures.size() < MAX_STRUCTURES;
          found = amdImage.indexOf(signature, found + 1)) {
         UINT32 before = 0;
         (void)reader.read((UINT32)found - sizeof(UINT32), before);

@@ -151,9 +151,17 @@ UByteArray hashOf(const UINT16 algorithm, const UByteArray & data)
 
 bool isFilledWith(const ByteReader & reader, const UINT64 offset, const UINT32 size, const UINT8 value)
 {
+    if (!reader.fits(offset, size))
+        return false;
+    // Most ranges asked about aren't filled, and their first bytes tell
+    const UINT32 pieceSize = 0x400;
     std::vector<UINT8> bytes;
-    return reader.readArray(offset, size, bytes)
-        && std::count(bytes.begin(), bytes.end(), value) == (std::ptrdiff_t)bytes.size();
+    for (UINT32 done = 0; done < size; done += (UINT32)bytes.size()) {
+        if (!reader.readArray(offset + done, std::min(pieceSize, size - done), bytes)
+            || std::count(bytes.begin(), bytes.end(), value) != (std::ptrdiff_t)bytes.size())
+            return false;
+    }
+    return true;
 }
 
 std::string byteString(const UByteArray & data)

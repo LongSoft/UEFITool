@@ -178,7 +178,8 @@ static void addRawAreaPadding(ParserContext & context, const UINT32 offset, cons
     UINT32 covered = 0;
     if (isAmdContainer(context, index) && model->type(index) != Types::PspFile) {
         PSP_FILE_ITEM file;
-        while (pspNextUnlistedFile(data, offset, covered, file)) {
+        bool searchBinaries = true;
+        while (pspNextUnlistedFile(data, offset, covered, searchBinaries, file)) {
             if (file.offset > covered)
                 addAreaPaddings(context, offset + covered, data.mid(covered, file.offset - covered), index);
             const UModelIndex fileIndex =

@@ -440,6 +440,23 @@ TEST_CASE("A PSP directory in a raw section isn't shown when its files aren't in
     }
 }
 
+TEST_CASE("An AMD directory table with far too many entries is an error and no table")
+{
+    for (UINT32 i = 0; i < 2; i++) {
+        CAPTURE(i);
+        std::string bytes(0x40000, '\xFF');
+        placeAmdDirectories(bytes, std::vector<std::string>());
+        put(bytes, 0x22000 + offsetof(AMD_COMMON_HEADER, NumEntries), AMD_MAX_DIRECTORY_ENTRIES + i, 4);
+        const UByteArray image = toBytes(bytes);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(messageCount(parser, "directory table at offset 22000h has too many entries (1025)") == i);
+        CHECK((model.type(model.findByBase(0x22000)) == Types::DirectoryTable) == (i == 0));
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
 TEST_SUITE_END();
 
 }

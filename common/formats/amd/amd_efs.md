@@ -26,6 +26,7 @@ the PSP and BIOS directories of each processor family the flash serves, and to f
   never ends in them: directories are aligned to 10h bytes.
 - **A backup file without its BIOS directories is no error.** The pointers in the copy are AMD's own, the same in all
   images, and those for the BIOS lead out of the file.
+- **At most 256 structures of an image are taken,** as each is probed at several starts of a ROM.
 - **The entry table and its first-level directories are recovery paths:** the PSP finds them at fixed places.
 
 ## Messages

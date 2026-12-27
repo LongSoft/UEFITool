@@ -69,6 +69,8 @@ location has its mode in bits 62-63.
 - **Backup directories** keep entries nobody updates, so an entry can lead into other firmware by now.
 - **An ISH table with an invalid checksum** is taken only when a directory's cookie is at its level 2 address. If
   the address is where a table without a checksum has it, it is such a table and nothing is wrong with it.
+- **A table has at most `AMD_MAX_DIRECTORY_ENTRIES` (1024) entries.** One with more is damaged, and is no item, as each
+  entry can name a whole file.
 
 ## Messages
 

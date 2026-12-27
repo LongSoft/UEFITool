@@ -36,6 +36,10 @@ struct ParserContext;
 
 #define AMD_DIRECTORY_ALIGNMENT 0x1000
 
+// Far more than a directory needs. Each entry can name a whole file or another directory, so a damaged count of
+// them must not lead to a search without an end
+#define AMD_MAX_DIRECTORY_ENTRIES 1024
+
 // The size of a directory's region counts blocks of 4 KB
 #define AMD_DIRECTORY_SIZE_SHIFT 12
 

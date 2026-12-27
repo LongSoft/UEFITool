@@ -101,7 +101,8 @@ bool pspDirectoryChecksumValid(const UByteArray & amdImage, const UINT32 offset)
     }
     const UINT32 checksumOffset = offsetof(AMD_COMMON_HEADER, Checksum) + sizeof(AMD_COMMON_HEADER::Checksum);
     const UINT64 tableSize = headerSize + (UINT64)header.NumEntries * entrySize;
-    return reader.fits(offset, tableSize)
+    return header.NumEntries <= AMD_MAX_DIRECTORY_ENTRIES
+        && reader.fits(offset, tableSize)
         && fletcher32(amdImage.mid(offset + checksumOffset, (int)(tableSize - checksumOffset))) == header.Checksum;
 }
 
@@ -679,6 +680,13 @@ static bool parseBiosEntryTarget(ParserContext & context, const UByteArray & amd
     return false;
 }
 
+static bool isEmptyRange(const UByteArray & amdImage, const UINT32 offset, const UINT32 size)
+{
+    const ByteReader reader(amdImage);
+    const UINT64 fittingSize = std::min<UINT64>(size, reader.size() - offset);
+    return isFilledWith(reader, offset, fittingSize, ERASED_BYTE) || isFilledWith(reader, offset, fittingSize, 0);
+}
+
 // Whether an entry of the type that leads to the BIOS directory has a file instead, as on Hygon processors. A
 // packed one begins with zeros, so only an empty place counts as a missing directory
 static bool isFileOfDirectoryType(const UByteArray & amdImage, const AMD_PSP_DIRECTORY_ENTRY & e,
@@ -688,7 +696,7 @@ static bool isFileOfDirectoryType(const UByteArray & amdImage, const AMD_PSP_DIR
     return e.Type == AMD_FW_BIOS_TABLE
         && ByteReader(amdImage).read(fileOffset, cookie)
         && !isAmdDirectoryCookie(cookie)
-        && !isEmptyPlace(amdImage.mid((int)fileOffset, (int)e.Size));
+        && !isEmptyRange(amdImage, fileOffset, e.Size);
 }
 
 // Parses what a PSP directory entry at offset leads to: a level 2 directory, a recovery slot, the BIOS directory,
@@ -770,6 +778,7 @@ static void collectSignedBios(AMD_SIGNED_BIOS & signedBios, const AMD_BIOS_DIREC
     }
 }
 
+static const UINT32 NAMING_SIZE = 0x10000; // What is read of a file lies in front of this
 static UString nameByContents(const UINT8 type, const UByteArray & file)
 {
     if (type == AMD_BIOS_TYPE_99 && isVideoBios(file))
@@ -816,7 +825,7 @@ USTATUS pspParseBIOSEntries(ParserContext & context, const UByteArray & amdImage
         }
         // A type without a known name is named after its file, when that tells what it is
         if (fileName == UNKNOWN_FILE_NAME && fileOffset != UINT32_MAX)
-            fileName = nameByContents(e.Type, amdImage.mid(fileOffset, e.Size));
+            fileName = nameByContents(e.Type, amdImage.mid(fileOffset, std::min<UINT32>(e.Size, NAMING_SIZE)));
         // Add BIOS table entry image tree item
         UModelIndex entryIndex;
         if (!probe)
@@ -1078,6 +1087,16 @@ USTATUS pspParseDirectory(ParserContext & context, const UByteArray & amdImage, 
                 typeName + usprintf(" directory table header at offset %Xh is not within the image", offset),
                 parent);
         return U_BUFFER_TOO_SMALL;
+    }
+
+    if (numEntries > AMD_MAX_DIRECTORY_ENTRIES) {
+        if (!probe)
+            context.msgError(
+                PspMessages::TooManyEntries,
+                typeName
+                    + usprintf(" directory table at offset %Xh has too many entries (%u)", offset, numEntries),
+                parent);
+        return U_INVALID_IMAGE;
     }
 
     // Full table is part of image?

@@ -493,12 +493,11 @@ void pspAddFileParts(ParserContext & context, const UByteArray & data, const PSP
 // ends at the size in front of it, or a signed file, which the next item can cut off. A broken stream ends the
 // search for BIOS binaries, as trying one at every offset would take too long
 bool pspNextUnlistedFile(const UByteArray & data, const UINT32 dataOffset, const UINT32 start,
-                         PSP_FILE_ITEM & file)
+                         bool & searchBinaries, PSP_FILE_ITEM & file)
 {
     const ByteReader reader(data);
     const UINT32 dataSize = (UINT32)data.size();
     const UINT32 misaligned = ((UINT64)dataOffset + start) % AMD_PSP_FILE_HEADER_SIZE;
-    bool searchBinaries = true;
     UINT64 first = start;
     if (misaligned)
         first += AMD_PSP_FILE_HEADER_SIZE - misaligned;

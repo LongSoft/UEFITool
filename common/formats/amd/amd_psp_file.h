@@ -90,7 +90,7 @@ void pspParseFile(ParserContext & context, const UByteArray & amdImage, const PS
 void pspAddFileParts(ParserContext & context, const UByteArray & data, const PSP_FILE_ITEM & file,
                      const UModelIndex & fileIndex);
 bool pspNextUnlistedFile(const UByteArray & data, const UINT32 dataOffset, const UINT32 start,
-                         PSP_FILE_ITEM & file);
+                         bool & searchBinaries, PSP_FILE_ITEM & file);
 // Whether one of the files that wait for the volumes to be parsed has just the place and size of the item
 bool pspListsItem(ParserContext & context, const UModelIndex & index);
 void pspAddDeferredFiles(ParserContext & context, const UByteArray & amdImage, const UModelIndex & index);
