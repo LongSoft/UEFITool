@@ -12,6 +12,7 @@ import tempfile
 import textwrap
 import time
 import types
+import subprocess
 import unittest
 from unittest import mock
 
@@ -463,6 +464,31 @@ class Against(unittest.TestCase):
             f.write(OLD)
         self.assertEqual(self.superset(), ('nothing to check: no image differs from its baseline\n', None))
 
+
+class NoResult(unittest.TestCase):
+    """A tool that fails is never a success, whatever the options say"""
+    def setUp(self):
+        self.work = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.work)
+
+    def test_a_check_without_a_result_or_with_failed_images_is_named(self):
+        for backend, status in (('qt', 'failed'), ('nonqt', 'changed')):
+            os.makedirs(os.path.join(self.work, 'corpus-' + backend))
+            with open(os.path.join(self.work, 'corpus-' + backend, 'results.json'), 'w') as f:
+                json.dump([dict(name='x', status=status)], f)
+        results = [('corpus', 'qt', 'check: 1 images', [], []), ('corpus', 'nonqt', 'check: 1 images', ['x'], []),
+                   ('crafted', 'qt', 'no result: the tool is not there', [], [])]
+        self.assertEqual(harness.without_result(results, self.work), ['corpus qt', 'crafted qt'])
+
+    def test_a_recording_that_fails_ends_with_an_error(self):
+        args = argparse.Namespace(set='corpus', backends='qt', names=['x'], from_work=None, from_check=None,
+                                  all=False, as_built=True, work=self.work)
+        failed = subprocess.CompletedProcess([], 1, '', 'the tool is not there')
+        with mock.patch.object(harness, 'run', return_value=failed), \
+                mock.patch.object(harness, 'require_current'):
+            with self.assertRaises(SystemExit) as end, contextlib.redirect_stdout(io.StringIO()):
+                harness.cmd_record(args)
+        self.assertIn('not recorded: qt', str(end.exception.code))
 
 class ModelTestWithSnapshot(unittest.TestCase):
     """snapshots.py --modeltest-work and --buildlog-work: one run of the snapshot tool writes the snapshot, the Qt
@@ -1071,6 +1097,12 @@ class FasterSuites(unittest.TestCase):
             with open(os.path.join(self.wdir, 'new', name + '.snap'), 'w') as f:
                 f.write(text)
 
+    def runs_along(self):
+        """The backends that the run of another one takes along have results, too"""
+        patch = mock.patch.object(harness, 'along_result', lambda s, b, work: (s, b, 'check: same', [], []))
+        patch.start()
+        self.addCleanup(patch.stop)
+
     def test_a_check_proves_a_corpus_test_until_the_tool_or_a_baseline_changes(self):
         self.baseline('a', OLD)
         self.baseline('b', OLD)
@@ -1104,6 +1136,7 @@ class FasterSuites(unittest.TestCase):
             return set_name, backend, 'check: same', [], []
 
         saved = harness.check_one, harness.set_images, harness.distill.changed_lines
+        self.runs_along()
         harness.check_one = check_one
         harness.set_images = lambda set_name: ['/c/a', '/c/b', '/c/new'] if set_name == 'corpus' else ['/x/y']
         harness.distill.changed_lines = lambda repo, commit: 0
@@ -1130,6 +1163,7 @@ class FasterSuites(unittest.TestCase):
             with open(os.path.join(self.dir, 'crafted-' + backend, 'new', 'b.snap'), 'w') as f:
                 f.write('## tree\n[0] Image\n  | NumBlocks: 4\n  | Region id: 4\n')
         saved = harness.check_one
+        self.runs_along()
         harness.check_one = lambda s, b, work, jobs, names=None: (s, b, 'check: done', ['a'], ['b'])
         try:
             a = argparse.Namespace(sets='crafted', backends='qt', work=self.dir, jobs=1, parallel=1, show=5,

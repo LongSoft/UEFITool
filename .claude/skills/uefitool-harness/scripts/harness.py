@@ -549,6 +549,8 @@ def work_names(wdir, statuses=('changed', 'new')):
         with open(results) as f:
             return sorted(r['name'] for r in json.load(f) if r['status'] in statuses)
     diffs = os.path.join(wdir, 'diffs')
+    if 'changed' not in statuses:
+        return []
     return sorted(f[:-5] for f in os.listdir(diffs) if f.endswith('.diff')) if os.path.isdir(diffs) else []
 
 
@@ -600,6 +602,12 @@ def along_result(set_name, backend, work):
     except (OSError, ValueError):
         line = 'no result: the %s run wrote none' % runs
     return set_name, backend, line, work_names(wdir, ('changed',)), work_names(wdir, ('new',))
+
+
+def without_result(results, work):
+    """The sets and backends of a check whose tool gave no result, or failed on an image"""
+    return ['%s %s' % r[:2] for r in results
+            if 'no result' in r[2] or work_names(os.path.join(work, '%s-%s' % tuple(r[:2])), ('failed',))]
 
 
 def check_pairs(sets, backends=None):
@@ -754,11 +762,13 @@ def cmd_check(a):
     wrong = info_findings(a.work, results)
     for line in wrong:
         print(line)
-    differs = [r[2] for r in results if 'no result' in r[2] or work_names(
-        os.path.join(a.work, '%s-%s' % (r[0], r[1])), ('changed', 'new', 'failed'))]
-    if not wrong and not differs:
+    failed = without_result(results, a.work)
+    if failed:
+        print('NO RESULT, or images the tool failed on: ' + ', '.join(failed))
+    differs = [r for r in results if work_names(os.path.join(a.work, '%s-%s' % (r[0], r[1])))]
+    if not wrong and not failed and not differs:
         note_passed(step, state, state_now())
-    if wrong or (a.strict and differs):
+    if wrong or failed or (a.strict and differs):
         sys.exit(1)
 
 
@@ -2099,13 +2109,15 @@ def cmd_record(a):
     if not reviewed:
         require_current(a.backends.split(','), a.as_built)
     kept = ['--snapshots', os.path.join(a.from_work, 'new')] if reviewed else []
-    bad = []
+    bad, failed = [], []
     for backend in a.backends.split(','):
         r = run([sys.executable, '-I', SNAPSHOTS_PY, 'record', '--tool', tool_path(backend), '--corpus', root,
                  '--backend', backend, '--work', os.path.join(a.work, 'record-' + backend), '--jobs', '4',
                  '--timeout', '600'] + kept + tool_options(backend) + names)
         print('%-26s %s' % (backend, ((r.stdout + r.stderr).strip().splitlines() or ['no output'])[-1]))
-        if counts_failures(backend):
+        if r.returncode:
+            failed.append(backend)
+        elif counts_failures(backend):
             # A violation or model failure is a bug to fix, recording it would make every later check accept it
             for n in names or [os.path.basename(i) for i in set_images(a.set)]:
                 status = load_snapshot(os.path.join(root, 'snapshots', backend, n + '.snap')).split('\n')[1]
@@ -2115,6 +2127,10 @@ def cmd_record(a):
         print('RECORDED WITH VIOLATIONS OR FAILURES, fix the parser and record again:')
         for line in bad:
             print('  ' + line)
+    if failed:
+        sys.exit('not recorded: %s. The tool failed on an image or did not run, and the older baselines stay'
+                 % ', '.join(failed))
+    if bad:
         sys.exit(1)
 
 
