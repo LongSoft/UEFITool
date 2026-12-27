@@ -979,6 +979,45 @@ TEST_CASE("A pad file without data has the data checksum that firmware asks of e
     CHECK((UINT8)after.model.header(pad).at(0x11) == FFS_FIXED_CHECKSUM2);
 }
 
+TEST_CASE("A file that replaces another one gets the state that the volume needs")
+{
+    const Parsed before(volumeOf(fileWith('A', 0x20), fileWith('B', 0x20)));
+    std::string file = fileWith('N', 0x20);
+    const char state = file[0x17];
+    // As in a volume whose empty bytes are 00h, right already, and those of files that firmware doesn't use: one
+    // that was never written, one without valid data, one with a wrong header, a deleted one, and no state at all
+    const char states[] = { (char)~state, state, '\xFF', '\xFC', '\xD8', '\xE8', '\x55' };
+    for (size_t i = 0; i < sizeof(states); i++) {
+        CAPTURE(i);
+        file[0x17] = states[i];
+        const ItemChanges cases[] = { replacing(before.file('A'), file, false),
+                                      inserting(before.file('A'), InsertPlaces::Behind, file) };
+        for (size_t k = 0; k < 2; k++) {
+            CAPTURE(k);
+            std::string image;
+            std::vector<BuildLogEntry> log;
+            REQUIRE(built(before, cases[k], image, &log).error == ReplaceErrors::None);
+            const Parsed after(image);
+            CHECK(after.model.header(after.file('N')).at(0x17) == state);
+            CHECK(after.messages == before.messages);
+            const std::string text = str(usprintf("State: %02Xh, was %02Xh", (UINT8)state, (UINT8)states[i]));
+            size_t count = 0;
+            for (size_t n = 0; n < log.size(); n++)
+                count += str(log[n].text).find(text) != std::string::npos;
+            CHECK(count == (size_t)(i >= 2));
+        }
+    }
+
+    // A file that nobody uses can be changed and stay so
+    file[0x17] = '\xE8';
+    const Parsed deleted(volumeOf(file, fileWith('B', 0x20)));
+    std::string other = file;
+    other[other.size() - 1] = 'x';
+    std::string image;
+    REQUIRE(built(deleted, replacing(deleted.file('N'), other, false), image).error == ReplaceErrors::None);
+    CHECK(image.substr(0x48, other.size()) == other);
+}
+
 TEST_CASE("A file that is removed leaves a pad file or free space")
 {
     const Parsed before(volumeOf(fileWith('A', 0x100), fileWith('B', 0x100), fileWith('C', 0x100)));

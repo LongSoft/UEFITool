@@ -1464,6 +1464,27 @@ FfsBuilder::BuiltBytes FfsBuilder::buildSplitPart(const UModelIndex & index, con
     return item;
 }
 
+// The bits of the state of a file are inverted where empty bytes are FFh, and a new file can come with either
+// form. One with another state, such as a file that was deleted where it comes from, gets that of a file in use,
+// as firmware would leave it out, and perhaps those behind it. The text for the log tells of that
+static UString fitState(UByteArray & file, const UINT8 emptyByte)
+{
+    const int offset = (int)offsetof(EFI_FFS_FILE_HEADER, State);
+    if (file.size() <= offset)
+        return UString();
+    const UINT8 state = (UINT8)file.at(offset);
+    const UINT8 inverted = (UINT8)~state;
+    if (isValidFileState(state, emptyByte))
+        return UString();
+    if (isValidFileState(inverted, emptyByte)) {
+        file[offset] = (char)inverted;
+        return UString();
+    }
+    const UINT8 inUse = emptyByte ^ (EFI_FILE_HEADER_CONSTRUCTION | EFI_FILE_HEADER_VALID | EFI_FILE_DATA_VALID);
+    file[offset] = (char)inUse;
+    return usprintf("State: %02Xh, was %02Xh", inUse, state);
+}
+
 // A new file or section with its sizes and checksums calculated, as they can't be known before
 UByteArray FfsBuilder::buildNewItem(const UModelIndex & index, const UModelIndex & holder, const size_t number)
 {
@@ -1484,12 +1505,9 @@ UByteArray FfsBuilder::buildNewItem(const UModelIndex & index, const UModelIndex
     if (isFile) {
         fields = fileFields();
         readFileSizes(item, facts);
-        // The bits of the state are inverted where empty bytes are FFh
-        const size_t stateOffset = offsetof(EFI_FFS_FILE_HEADER, State);
-        const UINT8 inverted = (UINT8)~item.at((int)stateOffset);
-        if (!isValidFileState((UINT8)item.at((int)stateOffset), volumeRecord.emptyByte)
-            && isValidFileState(inverted, volumeRecord.emptyByte))
-            item[(int)stateOffset] = (char)inverted;
+        const UString state = fitState(item, volumeRecord.emptyByte);
+        if (!state.isEmpty())
+            addLogEntry(index, BuildResults::Tried, UString("New item: ") + state);
     }
     else {
         readSectionSizes(item, facts);
@@ -3313,10 +3331,21 @@ FfsBuilder::BuiltBytes FfsBuilder::buildReplacement(const UModelIndex & index, c
     const UINT8 type = model->type(index);
     if (!fitHeader(index, !replacement.isBody, item))
         return item;
+    // A file that nobody uses can be changed and stay so
+    const int stateOffset = (int)offsetof(EFI_FFS_FILE_HEADER, State);
+    const bool isNewFile = type == Types::File && !replacement.isBody && item.bytes.size() > stateOffset;
+    VOLUME_RECORD volumeRecord = { };
+    UString state;
+    if (isNewFile
+        && item.bytes.at(stateOffset) != model->header(index).at(stateOffset)
+        && model->record(model->parent(index), volumeRecord))
+        state = fitState(item.bytes, volumeRecord.emptyByte);
     if (type == Types::File || type == Types::Section)
         linkNewCode(index, model->parent(index), model->base(index), type == Types::File, item.bytes);
     addLogEntry(index, BuildResults::Replaced, text);
     logEntries.back().written = placesOf(model, index, offset, (UINT32)replacement.bytes.size());
+    if (!state.isEmpty())
+        addLogEntry(index, BuildResults::Changed, state);
     checkUnpackedSize(index, item.bytes);
     if (replacement.isBody) {
         checkCbfsData(index, replacement.bytes, item);
