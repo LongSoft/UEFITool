@@ -180,7 +180,7 @@ def landing_steps(harness, base, ref, expect=(), again=False):
     # The builder and the window on the small sets, which takes minutes. The comparison in UEFIFind's mode stops
     # most landings, so it comes before the whole check
     small = ['--sets', 'crafted,fuzzregress', '--as-built']
-    outputs = [step('cli'), step('rebuild-check', *small), step('replace-check', *small),
+    outputs = [step('cli', '--builds', 'root,meson'), step('rebuild-check', *small), step('replace-check', *small),
                step('layout-check', '--steps', '24', *small), step('tasks-check', *small),
                step('gui-check', '--as-built')]
     if ref:
@@ -266,34 +266,37 @@ def is_script(path):
     return path.endswith('.py')
 
 
-def test_command(source, build, path, tests):
+def test_command(source, build, path, tests, suites=()):
     """What tries the code in this file: the unit tests, or for a script the file of tests that belongs to it"""
     if not is_script(path):
-        return [os.path.join(build, 'uefitool_unit_tests')] + (['-tc=' + ','.join(tests)] if tests else [])
+        return ([os.path.join(build, 'uefitool_unit_tests')] + (['-tc=' + ','.join(tests)] if tests else [])
+                + (['-ts=' + ','.join(suites)] if suites else []))
+    if suites:
+        raise Stopped('the tests of scripts have no suites: name their classes with --test')
     scripts, name = os.path.split(path)
     # Python takes a file for unchanged that has the same size and the same second, so it keeps no compiled ones
     test = os.path.join(source, os.path.dirname(scripts), 'tests', 'test_' + name)
     return [sys.executable, '-I', '-B', test] + tests
 
 
-def time_limits(place, paths, tests, output_of):
+def time_limits(place, paths, tests, output_of, suites=()):
     """How long the tests of each file may take once it is broken. They have to exist, and to pass before that"""
     limits, of_command = {}, {}
     for path in paths:
-        cmd = tuple(test_command(place[0], place[1], path, tests))
+        cmd = tuple(test_command(place[0], place[1], path, tests, suites))
         if cmd not in of_command:
             started = time.time()
             failed, text = output_of(cmd)
             if failed:
                 raise Stopped('the tests fail before anything is broken:\n' + text[-1000:])
             if re.search(r'test cases:\s+0 ', text):
-                raise Stopped('no test matches ' + (', '.join(tests) or 'at all'))
+                raise Stopped('no test matches ' + (', '.join(list(tests) + list(suites)) or 'at all'))
             of_command[cmd] = max(ENDLESS_SECONDS, ENDLESS_FACTOR * (time.time() - started))
         limits[path] = of_command[cmd]
     return limits
 
 
-def mutate(places, faults, tests, jobs, run=subprocess.run):
+def mutate(places, faults, tests, jobs, run=subprocess.run, suites=()):
     """Breaks the code in one place at a time and runs its tests: a fault no test notices is missed. One whose
     tests don't end is stopped, and counts as noticed: it would take all memory there is. places are copies of the
     sources, each with a build of its own, so that nobody builds or commits a broken one. Each copy tries one
@@ -323,7 +326,7 @@ def mutate(places, faults, tests, jobs, run=subprocess.run):
         try:
             if not is_script(fault.path) and build_tests(place[1])[0]:
                 result = 'doesn\'t build'
-            elif output_of(test_command(place[0], place[1], fault.path, tests), limits[fault.path])[0]:
+            elif output_of(test_command(place[0], place[1], fault.path, tests, suites), limits[fault.path])[0]:
                 result = 'noticed'
             else:
                 result = 'MISSED'
@@ -341,6 +344,6 @@ def mutate(places, faults, tests, jobs, run=subprocess.run):
             for failed, text in pool.map(lambda place: build_tests(place[1]), places):
                 if failed:
                     raise Stopped('the unit tests don\'t build:\n' + text[-2000:])
-        limits = time_limits(places[0], list(originals), tests, output_of)
+        limits = time_limits(places[0], list(originals), tests, output_of, suites)
         results = list(pool.map(result_of, faults))
     return [fault.name for fault, result in zip(faults, results) if result in ('doesn\'t build', 'MISSED')]

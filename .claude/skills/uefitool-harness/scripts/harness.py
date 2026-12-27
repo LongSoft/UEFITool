@@ -18,8 +18,8 @@ qmake on PATH, and Homebrew's qt@5. The fuzz build uses CC and CXX, Homebrew's L
                                            and --filter only some images; --strict fails when any image
                                            changed; fails on a label in new lines that isn't written as words.
                                            The quick rules of lint come before a check of the whole corpus
-  copy-programs DIR [--only plain,qt,root]  copy the programs of these builds into a new folder that serves as
-                                           UEFITOOL_BUILDS, for a long run while the sources change
+  copy-programs DIR [--only plain,qt,root]  copy the programs of these builds, and the window, into a new folder
+                                           that serves as UEFITOOL_BUILDS, for a long run while the sources change
   rebuild-check [--every N] [--sets S,S] [--only KIND] [NAME...] [--filter RX]   build every image anew from its
                                            tree and compare what the builder changed with what the parser calls
                                            invalid;
@@ -63,11 +63,12 @@ qmake on PATH, and Homebrew's qt@5. The fuzz build uses CC and CXX, Homebrew's L
                                            the shell. Skips a machine that isn't installed
                                            UEFITOOL_COREBOOT_IMAGE names an image of coreboot for QEMU whose
                                            payload gets a new driver, as none is installed with it
-  changes WORKDIR [--expect 'REGEX=>REPL']... [--added RX]... [--removed RX]... [--against B]
+  changes WORKDIR [--moved] [--expect 'REGEX=>REPL']... [--added RX]... [--removed RX]... [--against B]
                                            summarise one check work dir; with --expect, check that every
                                            changed line pair is equal once the rules are applied to both lines;
                                            with --added or --removed, compare each diff's removed and added
-                                           lines as multisets, those patterns' lines left out; with
+                                           lines as multisets, those patterns' lines left out; --moved does so
+                                           without the paths of the items, for an item more or less; with
                                            --against, compare with backend B's baselines instead of its own
                                            (a bruteforce backend's snapshots with the normal parse's)
   tally   WORKDIR REGEX [--removed] [--against B]   count what REGEX (its first group) matches on the added
@@ -126,9 +127,9 @@ qmake on PATH, and Homebrew's qt@5. The fuzz build uses CC and CXX, Homebrew's L
                                            CI's build and test steps of every job, for HEAD or with --tree for
                                            the working tree, on the machines
                                            of the config UEFITOOL_PLATFORMS names (references/setup.md)
-  mutate  FILE 'OLD=>NEW'... | --faults JSON [--test NAME]... [--jobs N]   break new code in one place at a time,
-                                           in copies of the sources; a unit test must notice, or a test of
-                                           test_NAME.py for a script NAME.py
+  mutate  FILE 'OLD=>NEW'... | --faults JSON [--test 'NAME*']... [--suites 'NAME*,NAME*'] [--jobs N]
+                                           break new code in one place at a time, in copies of the sources; a
+                                           unit test must notice, or a test of test_NAME.py for a script NAME.py
   kinds   WORKDIR                          the lines a change adds and removes, counted by their kind
   parents WORKDIR [TYPE_REGEX] [--offsets]   the items a change adds, counted by what they lie in
   tree    SNAP [--depth N] [--grep RX]     an image's items (SNAP: a snapshot file or a baseline's image name)
@@ -151,7 +152,8 @@ qmake on PATH, and Homebrew's qt@5. The fuzz build uses CC and CXX, Homebrew's L
   find-bytes HEX... [--sets S,S] [--reversed]   the image offsets of byte patterns, also reversed, and the
                                            items holding them
   gui     [IMAGE...]                       starts the root build's GUI, apart from this terminal
-  gui-probe IMAGE... [--do ACTION]... [--menus] [--native] [--style NAME] [--out DIR] [--keep-settings]
+  gui-probe IMAGE... [--do ACTION]... [--menus] [--native | --screen WxH] [--style NAME] [--out DIR]
+                                           [--keep-settings]
                                            opens images in the GUI without a screen, the first as one of the
                                            command line: tabs, gray docks, cut and empty columns, shared
                                            shortcuts, what actions do, the menus of each item type, pictures
@@ -166,13 +168,13 @@ qmake on PATH, and Homebrew's qt@5. The fuzz build uses CC and CXX, Homebrew's L
   commit-plan PLAN [--first N] [--last N] [--dry-run | --simulate]
                                            stage, compile and commit each commit of a JSON plan in turn;
                                            --simulate stages and compiles all of them, commits none
-  lint    [--base REF]                     C-style pointer casts, reads through casts to unpacked types,
+  lint    [--base REF] [--all]             C-style pointer casts, reads through casts to unpacked types,
                                            lines over 115 columns and labels not written as words added
                                            since REF (default HEAD), and changed lines clang-format would
                                            change
   format  [--base REF] [--check]           clang-format the lines of the own sources changed since REF
                                            (default HEAD) and new files whole; --check only lists them
-  rewrap  PAGE.md...                       wrap the paragraphs with a line too long for lint
+  rewrap  PAGE.md...                       wrap the paragraphs with a new line too long for lint
   same-code REF [--file PATH --as REPO_PATH]   check that the own sources differ from REF in layout only
                                            (line splices and whitespace), as a reformat must; or that PATH
                                            differs from REF's REPO_PATH in layout only
@@ -183,7 +185,8 @@ qmake on PATH, and Homebrew's qt@5. The fuzz build uses CC and CXX, Homebrew's L
                                            no file but a new image and its log
   selftest                                 run the tests of every skill's scripts
 """
-import argparse, ast, base64, collections, gzip, json, os, re, shlex, shutil, subprocess, sys, tempfile, time
+import argparse, ast, base64, collections, contextlib, fcntl, gzip, json, os, re, shlex, shutil, subprocess, sys
+import tempfile, time
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 
 # python3 -I leaves the script's folder off sys.path; the modules next to this script are the repo's own, and
@@ -397,11 +400,15 @@ OTHER_BUILDS = {'gui-qt5': build_gui_qt5, 'meson': build_meson, 'wasm': build_wa
 ALL_BUILDS = 'plain,qt,san,qt5,lebytes,fuzz,cov,gui-qt5,root,meson'
 
 
+# As compilers, linkers and CMake write it, MSVC with a number behind it. A file can have the word in its name
+ERROR = re.compile(r'\berror( [A-Z]+[0-9]+)?: |\bCMake Error\b', re.I)
+
+
 def build_problems(output):
     """A build's errors and warnings, each line once: a header's warning comes once per source including it"""
     lines = set(output.splitlines())
     warnings = sorted(l for l in lines if 'warning:' in l.lower())
-    errors = sorted(l for l in lines if 'error' in l and 'warning:' not in l.lower())
+    errors = sorted(l for l in lines if ERROR.search(l) and 'warning:' not in l.lower())
     return errors, warnings
 
 
@@ -593,7 +600,18 @@ def along_result(set_name, backend, work):
 
 
 def check_pairs(sets, backends=None):
-    return [(s, b) for s in sets.split(',') for b in SETS[s][1] if not backends or b in backends.split(',')]
+    """The sets with their backends, or with those of these that each one has. One that no set has is an error, as
+    a check of nothing would pass"""
+    sets, wanted = sets.split(','), backends.split(',') if backends else None
+    absent = [s for s in sets if s not in SETS]
+    if absent:
+        sys.exit('no such set: %s; there are %s' % (', '.join(absent), ', '.join(SETS)))
+    known = [b for s in sets for b in SETS[s][1]]
+    absent = [b for b in wanted or () if b not in known]
+    if absent:
+        sys.exit('no such backend in %s: %s; there are %s'
+                 % (', '.join(sets), ', '.join(absent), ', '.join(sorted(set(known)))))
+    return [(s, b) for s in sets for b in SETS[s][1] if not wanted or b in wanted]
 
 
 def quick_check_names():
@@ -865,6 +883,21 @@ def programs_of(build):
     return found
 
 
+def copy_window(build, dest):
+    """Copies the window of a build, on macOS with its bundle. Returns whether there is one"""
+    for name in ('UEFITool.app', 'UEFITool'):
+        place = os.path.join(build, 'UEFITool', name)
+        if os.path.exists(place):
+            os.makedirs(os.path.join(dest, 'UEFITool'), exist_ok=True)
+            target = os.path.join(dest, 'UEFITool', name)
+            if os.path.isdir(place):
+                shutil.copytree(place, target, symlinks=True)
+            else:
+                shutil.copy(place, target)
+            return True
+    return False
+
+
 def cmd_copy_programs(a):
     """Copies the programs of these builds, with what they were made from, into a new folder that serves as
     UEFITOOL_BUILDS. A long run with them goes on undisturbed while the sources are changed and built"""
@@ -880,8 +913,10 @@ def cmd_copy_programs(a):
         for name in names + [n for n in [buildstate.STAMP] if os.path.exists(os.path.join(build, n))]:
             os.makedirs(os.path.dirname(os.path.join(a.dir, kind, name)), exist_ok=True)
             shutil.copy(os.path.join(build, name), os.path.join(a.dir, kind, name))
-        print('%-7s %d programs, %s' % (kind, len(names), buildstate.problem(build, buildstate.source_hash(REPO))
-                                        or 'built from the sources in the checkout'))
+        window = ' and the window' if copy_window(build, os.path.join(a.dir, kind)) else ''
+        print('%-7s %d programs%s, %s' % (kind, len(names), window,
+                                          buildstate.problem(build, buildstate.source_hash(REPO))
+                                          or 'built from the sources in the checkout'))
     print('run them with UEFITOOL_BUILDS=%s and --as-built' % os.path.abspath(a.dir))
 
 
@@ -1047,6 +1082,36 @@ def cmd_boot_test(a):
         sys.exit(1)
 
 
+@contextlib.contextmanager
+def only_one(folder):
+    """Holds a folder of results against a second run, which would take the results away from under the first"""
+    os.makedirs(os.path.dirname(folder), exist_ok=True)
+    with open(folder + '.lock', 'w') as f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            sys.exit('another run writes to %s: give this one a folder of its own with --work' % folder)
+        yield
+
+
+@contextlib.contextmanager
+def own_copy(program):
+    """The path of a copy that nobody builds anew while this run uses it"""
+    with tempfile.TemporaryDirectory() as folder:
+        yield shutil.copy(program, folder)
+
+
+@contextlib.contextmanager
+def tool_of(ref, jobs):
+    """The snapshot tool at a git ref, as a copy. Two runs build theirs in the same place, one after the other"""
+    os.makedirs(BUILDS, exist_ok=True)
+    with open(os.path.join(BUILDS, 'at.lock'), 'w') as f, contextlib.ExitStack() as stack:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        own = stack.enter_context(own_copy(snapshot_tool_at(ref, jobs)))
+        fcntl.flock(f, fcntl.LOCK_UN)
+        yield own
+
+
 def snapshot_tool_at(source, jobs):
     """The snapshot tool built from a git ref or the staged index ('index'), in a scratch build beside the
     others (seconds when little changed)"""
@@ -1066,11 +1131,11 @@ def snapshot_tool_at(source, jobs):
 def cmd_snapshot_at(a):
     """The snapshot tool built from a git ref or the staged index, checked against the qt baselines: what
     an intermediate commit or an older parser makes of the images. The build is a scratch one beside the others."""
-    tool = snapshot_tool_at(a.source, a.jobs)
     wdir = os.path.join(a.work, '%s-at' % a.set)
-    r = run([sys.executable, '-I', SNAPSHOTS_PY, 'check', '--tool', tool,
-             '--corpus', SETS[a.set][0], '--backend', 'qt', '--work', wdir, '--jobs', str(a.jobs),
-             '--timeout', '600'] + (['--filter', a.filter] if a.filter else []) + a.names)
+    with only_one(wdir), tool_of(a.source, a.jobs) as tool:
+        r = run([sys.executable, '-I', SNAPSHOTS_PY, 'check', '--tool', tool,
+                 '--corpus', SETS[a.set][0], '--backend', 'qt', '--work', wdir, '--jobs', str(a.jobs),
+                 '--timeout', '600'] + (['--filter', a.filter] if a.filter else []) + a.names)
     line = [l for l in (r.stdout + r.stderr).splitlines() if 'check:' in l]
     print('%s at %s: %s' % (a.set, a.source, line[-1].strip() if line else (r.stdout + r.stderr)[-500:]))
     changed = work_names(wdir, ('changed',))
@@ -1120,6 +1185,9 @@ def cmd_compare(a):
     commit that only moves or reshapes code: every image is compared, not only those showing what moved, because
     a shared function changed on the way shows up elsewhere"""
     require_current(['nonqt'], a.as_built)
+    absent = [mode for mode in a.modes.split(',') if mode not in COMPARE_MODES]
+    if absent:
+        sys.exit('no such mode: %s; there are %s' % (', '.join(absent), ', '.join(COMPARE_MODES)))
     built_from = buildstate.common_sources(BUILDS, ['plain'])
     ref_sources = buildstate.source_hash_at(REPO, a.ref) if built_from else None
     if built_from and built_from == ref_sources:
@@ -1132,35 +1200,45 @@ def cmd_compare(a):
     if why:
         print('%s with %s: %s' % (step, a.ref, why))
         return
-    old, new = snapshot_tool_at(a.ref, a.jobs), os.path.join(BUILDS, 'plain', 'uefitool_snapshot')
     images = [i for i in set_images(a.set) if not a.filter or re.search(a.filter, os.path.basename(i))]
     if getattr(a, 'holds', None):
         backends = ['qt'] + (['bruteforce-nonqt'] if 'brute' in a.modes.split(',') else [])
         holding = set(baselines_holding(a.set, [os.path.basename(i) for i in images], a.holds, backends))
         images = [i for i in images if os.path.basename(i) in holding]
     rules, differs = parse_rules(a.expect), False
-    for mode in a.modes.split(','):
-        wdir = os.path.join(a.work, '%s-compare-%s' % (a.set, mode))
-        shutil.rmtree(wdir, ignore_errors=True)
-        os.makedirs(wdir)
-        changed = []
-        with ThreadPoolExecutor(a.jobs) as pool:
-            jobs = [(i, old, new, COMPARE_MODES[mode], rules) for i in images]
-            for image, diff in zip(images, pool.map(compared_output, jobs)):
-                if diff is None:
-                    continue
-                changed.append(os.path.basename(image))
-                with open(os.path.join(wdir, changed[-1] + '.diff'), 'w') as f:
-                    f.write(diff)
-        print('%s in %s mode against %s: %d images, %d changed' % (a.set, mode, a.ref, len(images), len(changed)))
-        for n in changed[:a.show]:
-            print('      changed: ' + n)
-        if changed:
-            print('the differences are in ' + wdir)
-            differs = True
+    folders = {mode: os.path.join(a.work, '%s-compare-%s' % (a.set, mode)) for mode in a.modes.split(',')}
+    with contextlib.ExitStack() as stack:
+        for wdir in folders.values():
+            stack.enter_context(only_one(wdir))
+        old = stack.enter_context(tool_of(a.ref, a.jobs))
+        for mode, wdir in folders.items():
+            changed = compare_mode(images, old, wdir, a.jobs, COMPARE_MODES[mode], rules)
+            print('%s in %s mode against %s: %d images, %d changed' % (a.set, mode, a.ref, len(images),
+                                                                       len(changed)))
+            for n in changed[:a.show]:
+                print('      changed: ' + n)
+            if changed:
+                print('the differences are in ' + wdir)
+                differs = True
     if differs:
         sys.exit(1)
     note_passed(step, state, state_now())
+
+
+def compare_mode(images, old, wdir, jobs, options, rules):
+    """Writes the differences of the old and the plain build's tool in one mode, and names the images with some"""
+    new, changed = os.path.join(BUILDS, 'plain', 'uefitool_snapshot'), []
+    shutil.rmtree(wdir, ignore_errors=True)
+    os.makedirs(wdir)
+    with ThreadPoolExecutor(jobs) as pool:
+        pairs = [(i, old, new, options, rules) for i in images]
+        for image, diff in zip(images, pool.map(compared_output, pairs)):
+            if diff is None:
+                continue
+            changed.append(os.path.basename(image))
+            with open(os.path.join(wdir, changed[-1] + '.diff'), 'w') as f:
+                f.write(diff)
+    return changed
 
 
 def stopped_message(func, *args, **kw):
@@ -1201,7 +1279,8 @@ def cmd_mutate(a):
             if r.returncode:
                 sys.exit('configure failed:\n' + (r.stdout + r.stderr)[-2000:])
         places.append((source, build))
-    missed = stopped_message(steps.mutate, places, faults, a.test, os.cpu_count() or 4)
+    suites = a.suites.split(',') if a.suites else ()
+    missed = stopped_message(steps.mutate, places, faults, a.test, os.cpu_count() or 4, suites=suites)
     print('%d of %d faults noticed' % (len(faults) - len(missed), len(faults)))
     if missed:
         sys.exit(1)
@@ -1219,23 +1298,28 @@ def measure(cmd):
         p.returncode
 
 
+def timed(image, tools, options, count):
+    """The shortest time, the largest memory and the exit code of each (label, tool) over a number of runs"""
+    row = {}
+    for label, tool in tools:
+        runs = [measure([tool] + options + ['-o', os.devnull, image]) for _ in range(count)]
+        row[label] = (min(r[0] for r in runs), max(r[1] for r in runs), runs[-1][2])
+    return row
+
+
 def cmd_time_compare(a):
     """Times the snapshot tool built at REF and the plain build's one image by image, one run after another
     on a quiet machine, and lists the images whose time or peak memory grew the most: a total can't show a
     detector that costs 20% on a few images. Without REF, times the plain build alone and lists the slowest"""
-    tools = [('old', snapshot_tool_at(a.ref, a.jobs))] if a.ref else []
-    tools.append(('new', os.path.join(BUILDS, 'plain', 'uefitool_snapshot')))
     images = [i for i in set_images(a.set) if not a.filter or re.search(a.filter, os.path.basename(i))]
     if a.largest:
         images = sorted(images, key=os.path.getsize, reverse=True)[:a.largest]
     options = ['--brute-force'] if a.brute_force else []
-    rows = []
-    for image in images:
-        row = {}
-        for label, tool in tools:
-            runs = [measure([tool] + options + ['-o', os.devnull, image]) for _ in range(a.runs)]
-            row[label] = (min(r[0] for r in runs), max(r[1] for r in runs), runs[-1][2])
-        rows.append((os.path.basename(image), row))
+    tools = [('new', os.path.join(BUILDS, 'plain', 'uefitool_snapshot'))]
+    with contextlib.ExitStack() as stack:
+        if a.ref:
+            tools.insert(0, ('old', stack.enter_context(tool_of(a.ref, a.jobs))))
+        rows = [(os.path.basename(image), timed(image, tools, options, a.runs)) for image in images]
     for label, _ in tools:
         failed = [n for n, row in rows if row[label][2]]
         print('%s: %d images, %.1f s, peak %.0f MB%s' % (label, len(rows), sum(r[label][0] for _, r in rows),
@@ -1466,14 +1550,19 @@ def compared(workdir, against=None):
     return against, names, gold_dir, diff_dir
 
 
+# What an item more or less changes in the lines of all items behind it: their paths and the numbers of records
+MOVED = [r'^\[[0-9.]+\] (.*)$=>[] \1', r'\bgroup=[0-9]+=>group=N']
+
+
 def cmd_changes(a):
     work = a.workdir.rstrip('/')
     backend, names, gold_dir, diff_dir = compared(work, getattr(a, 'against', None))
     new_images = [] if getattr(a, 'against', None) else work_names(work, ('new',))
-    rules = parse_rules(a.expect)
+    moved = getattr(a, 'moved', False)
+    rules = parse_rules(a.expect + (MOVED if moved else []))
     added = [re.compile(x) for x in getattr(a, 'added', [])]
     removed = [re.compile(x) for x in getattr(a, 'removed', [])]
-    multiset = bool(added or removed)
+    multiset = bool(added or removed or moved)
     lost, unexpected, confirmed, unexplained = [], [], 0, []
     two_builds = gold_dir is None
     if getattr(a, 'superset', False) or getattr(a, 'section', None):
@@ -2219,13 +2308,27 @@ def probe_faults(output, code, style=None):
     return faults
 
 
-def probe_run(target, out, images, options, native, style):
+def screen_file(out, size):
+    """Writes the file that gives Qt's offscreen platform a screen of this size, such as 1366x768"""
+    m = re.fullmatch(r'([1-9][0-9]*)x([1-9][0-9]*)', size)
+    if not m:
+        sys.exit('--screen takes a size such as 1366x768, not ' + size)
+    path = os.path.join(out, 'screen.json')
+    with open(path, 'w') as f:
+        json.dump({'screens': [{'name': size, 'x': 0, 'y': 0, 'width': int(m[1]), 'height': int(m[2]),
+                                'logicalDpi': 96, 'logicalBaseDpi': 96, 'dpr': 1}]}, f)
+    return path
+
+
+def probe_run(target, out, images, options, native, style, screen=None):
     """The command and the environment that open images in the probe. The look of the system needs its own
     platform, where the probe keeps its windows off the screen by itself"""
     env = dict(os.environ)
     env.pop('QT_QPA_PLATFORM', None)
+    if native and screen:
+        sys.exit('--screen needs the platform without a system, so it doesn\'t go with --native')
     if not native:
-        env['QT_QPA_PLATFORM'] = 'offscreen'
+        env['QT_QPA_PLATFORM'] = 'offscreen' + (':configfile=' + screen_file(out, screen) if screen else '')
     look = ['-style', style] if style else []
     return [target] + look + [out] + options + [os.path.abspath(i) for i in images], env
 
@@ -2255,7 +2358,7 @@ def cmd_gui_probe(a):
         shutil.rmtree(os.path.join(out, 'settings'), ignore_errors=True)
     os.makedirs(out, exist_ok=True)
     options = (['--menus'] if a.menus else []) + [x for name in a.do for x in ('--do', name)]
-    command, env = probe_run(target, out, a.images, options, a.native, a.style)
+    command, env = probe_run(target, out, a.images, options, a.native, a.style, a.screen)
     try:
         r = run(command, env=env, timeout=a.timeout)
     except subprocess.TimeoutExpired:
@@ -2365,14 +2468,20 @@ def cmd_audit(a):
     sys.exit(1 if wrong else 0)
 
 
+def new_long_lines(path):
+    """The numbers of the lines of a page that lint finds too long, or None for a page outside of the repository"""
+    name = os.path.relpath(os.path.realpath(path), os.path.realpath(REPO))
+    return None if name.startswith('..') else {number for _, number, _ in lint.long_lines(REPO, 'HEAD', [name])}
+
+
 def cmd_rewrap(a):
-    """Wraps the paragraphs of Markdown pages that have a line too long for lint, and leaves all others alone"""
+    """Wraps the paragraphs of Markdown pages that have a new line too long for lint, and no others"""
     others = [path for path in a.files if not path.endswith('.md')]
     if others:
         sys.exit('rewrap takes Markdown pages only: ' + ', '.join(others))
     for path in a.files:
         old = read_text(path)
-        new = rewrap.rewrapped(old, lint.LIMIT)
+        new = rewrap.rewrapped(old, lint.LIMIT, new_long_lines(path))
         if new != old:
             with open(path, 'w', encoding='utf-8') as f:
                 f.write(new)
@@ -2579,6 +2688,19 @@ def freeform_sections_image():
     return image, [(guid, text, '%s %s\n' % (file_guid, guid)) for text, guid in zip(texts, guids)]
 
 
+def cli_builds(chosen):
+    """The builds whose tools are tried: the chosen ones, which have to be there, or those of root and meson that
+    are"""
+    names = (chosen or 'root,meson').split(',')
+    absent = [name for name in names if not all(os.path.exists(console_tool(name, tool)) for tool in
+                                                ('UEFIExtract', 'UEFIFind', 'UEFIBuilder'))]
+    if absent and (chosen or absent == names):
+        sys.exit('not built: %s (harness.py build --only %s)' % (', '.join(absent), ','.join(absent)))
+    for name in absent:
+        print('%s is not built, so its tools are not tried (harness.py build --only %s)' % (name, name))
+    return [name for name in names if name not in absent]
+
+
 def cmd_cli(a):
     """Runs UEFIExtract and UEFIFind of each build where they must fail, and checks that each run fails
     with a message on stderr, so an error is never only an exit code. The input is an empty volume. Then
@@ -2607,12 +2729,8 @@ def cmd_cli(a):
     patterns_found = ''.join('%s\n%s\n' % (line, find[3]) for line, find in zip(pattern_lines, finds))
     pattern_lines.append('all list text:braces[')
     patterns_found += pattern_lines[-1] + '\nnothing found\n\n'
-    for build in a.builds.split(','):
+    for build in cli_builds(a.builds):
         extract, find, builder = [console_tool(build, name) for name in ('UEFIExtract', 'UEFIFind', 'UEFIBuilder')]
-        if not all(os.path.exists(tool) for tool in (extract, find, builder)):
-            print('%-6s not built (harness.py build --only %s)' % (build, build))
-            ok = False
-            continue
         work = os.path.join(BUILDS, 'cli-work', build)
         for protected in (os.path.join(work, 'ro'), os.path.join(work, 'builder', 'protected')):
             if os.path.isdir(protected):
@@ -2729,9 +2847,11 @@ def cmd_lint(a):
     found, hints = lint.text_findings(REPO, a.base, a.shape), []
     if found:
         print('\n'.join(found))
-        print('lint: %d findings, and clang-format and clang-tidy weren\'t run yet' % len(found))
-        sys.exit(1)
-    found = lint.layout_findings(REPO, a.base)
+        if not a.all:
+            print('lint: %d findings. Fix them and run lint again: clang-format and clang-tidy come after them '
+                  '(or now, with --all)' % len(found))
+            sys.exit(1)
+    quick, found = len(found), lint.layout_findings(REPO, a.base)
     added = lint.added_numbers(REPO, a.base)
     if a.shape and added:
         builds = [os.path.join(BUILDS, name) for name in shape.BUILD_NAMES.split(',')]
@@ -2739,8 +2859,8 @@ def cmd_lint(a):
         found += tidy
     for line in hints + found:
         print(line)
-    print('lint: %d findings' % len(found))
-    sys.exit(1 if found else 0)
+    print('lint: %d findings' % (quick + len(found)))
+    sys.exit(1 if quick or found else 0)
 
 
 def platforms_config():
@@ -3175,7 +3295,9 @@ def main():
     s.add_argument('variants', nargs='*', metavar='OLD=>NEW')
     s.add_argument('--faults', metavar='JSON', help='a list of {"file", "old", "new", "name"} instead')
     s.add_argument('--test', metavar='NAME*', action='append', default=[],
-                   help='only the unit tests with this name; can be given several times')
+                   help='only the unit tests with this whole name, where * stands for anything; can be given '
+                   'several times')
+    s.add_argument('--suites', metavar='NAME,NAME', help='only the tests of these suites, as for unit')
     s.add_argument('--jobs', type=int, default=1,
                    help='how many faults to try at once, each in a copy and a build of its own that are kept')
     s = sub.add_parser('time-compare'); s.add_argument('ref', nargs='?', help='git ref, or index')
@@ -3193,6 +3315,8 @@ def main():
     s.add_argument('--expect', action='append', default=[], metavar="'REGEX=>REPLACEMENT'")
     s.add_argument('--added', action='append', default=[], metavar='REGEX')
     s.add_argument('--removed', action='append', default=[], metavar='REGEX')
+    s.add_argument('--moved', action='store_true',
+                   help='leave out the lines of items that only have another path, and show what is left')
     s.add_argument('--show', type=int, default=20); s.add_argument('--against', choices=sorted(BACKENDS))
     s.add_argument('--superset', action='store_true', help='list the baseline lines each new snapshot lacks')
     s.add_argument('--section', help='list the snapshots whose other sections changed')
@@ -3274,6 +3398,7 @@ def main():
     s.add_argument('--keep-settings', action='store_true', help='start with the settings of the last run')
     s.add_argument('--native', action='store_true', help='in the look of this system, still without showing it')
     s.add_argument('--style', metavar='NAME', help='in this style of Qt, such as fusion or windows')
+    s.add_argument('--screen', metavar='WIDTHxHEIGHT', help='on a screen of this size')
     s.add_argument('--timeout', type=int, default=300)
     s.add_argument('--as-built', action='store_true', help='also with a build of other sources')
     s = sub.add_parser('gui-check'); s.add_argument('names', nargs='*', help='scenarios, all by default')
@@ -3297,12 +3422,15 @@ def main():
     s = sub.add_parser('lint'); s.add_argument('--base', default='HEAD')
     s.add_argument('--no-shape', dest='shape', action='store_false',
                    help='for a commit that only moves code: leave the rules for readable code out')
+    s.add_argument('--all', action='store_true',
+                   help='run clang-format and clang-tidy also when the quick rules find something')
     s = sub.add_parser('rewrap'); s.add_argument('files', nargs='+')
     s = sub.add_parser('format'); s.add_argument('--base', default='HEAD')
     s.add_argument('--check', action='store_true')
     s = sub.add_parser('same-code'); s.add_argument('ref'); s.add_argument('--file')
     s.add_argument('--as', dest='as_path', help='the repository path --file stands for')
-    s = sub.add_parser('cli'); s.add_argument('--builds', default='root,meson')
+    s = sub.add_parser('cli')
+    s.add_argument('--builds', help='builds that have to be there; without it, those of root and meson that are')
     s = sub.add_parser('coverage'); s.add_argument('sources', nargs='*')
     s.add_argument('--sets', default='corpus,crafted,fuzzregress')
     s.add_argument('--only-in', choices=sorted(SETS), help='report what only this set reaches')

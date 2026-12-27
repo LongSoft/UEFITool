@@ -1,4 +1,4 @@
-"""Wraps the paragraphs and items of lists of a Markdown page that have a line over the limit, and leaves all
+"""Wraps the paragraphs and items of lists of a Markdown page that have a new line over the limit, and leaves all
 others as they are. harness.py rewrap calls this."""
 import re
 
@@ -48,10 +48,12 @@ def blocks(text):
         yield part, True
 
 
-def rewrapped(text, limit):
-    out = []
+def rewrapped(text, limit, new=None):
+    """new holds the numbers of the lines that count, all of them without it"""
+    out, number = [], 1
     for lines, is_text in blocks(text):
-        too_long = any(len(line) > limit for line in lines)
+        too_long = any(len(line) > limit and (new is None or n in new) for n, line in enumerate(lines, number))
+        number += len(lines)
         is_broken = any(line.endswith('  ') for line in lines)
         out += wrapped(lines, limit) if is_text and too_long and not is_broken else lines
     return '\n'.join(out)

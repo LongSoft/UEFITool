@@ -148,10 +148,10 @@ def insyde_map(image, covered, address):
 def hash_files(image, covered, address):
     """The files of all formats for this (offset, size), which is a volume. Without an address of the image only
     those that state none"""
-    makers = (dell_table, lenovo_file)
+    formats = (dell_table, lenovo_file)
     if address is not None:
-        makers = (ami_v2, ami_v3, phoenix_file, dell_table, lenovo_file)
-    return [make(image, covered, address) for make in makers]
+        formats = (ami_v2, ami_v3, phoenix_file, dell_table, lenovo_file)
+    return [make(image, covered, address) for make in formats]
 
 
 def ranges(image, files):

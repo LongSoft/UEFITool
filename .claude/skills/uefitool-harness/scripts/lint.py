@@ -28,6 +28,7 @@
 - structure: a structure that two sources define outside of an anonymous namespace. The linker takes the code of
   one for both, and what that breaks shows far away from them
 - qt-word: a name in common/ that is a macro of Qt, such as slots, so the GUI doesn't build with it
+- whitespace: what git diff --check finds in the added lines, in the copies of libraries too
 - empty-lines: a second empty line added behind another one, which clang-format sees only when it formats both
 - page: a page of a skill with a heading right below a text, or that names a page or a section that isn't there
 - format: lines changed since the base revision, or new files, that clang-format would change with the
@@ -321,6 +322,8 @@ AGENT_TEXTS = ('AGENTS.md', '.claude/skills/*.md')
 # section header '## brute force' keeps its old spelling
 SPELLINGS = [
     (re.compile(r'(?<!## )\bbrute(?:[ \t]+|[ \t]*\n[\s#/*"\'|]*)force\b', re.I), 'brute-force'),
+    # The companies behind firmware
+    (re.compile(r'\bmakers?\b'), 'vendor" or "manufacturer'),
 ]
 
 
@@ -542,6 +545,18 @@ def double_empty_lines(repo, base, paths):
             if not f.read().split('\n')[number - 2].strip():
                 found.append((path, number))
     return found
+
+
+def whitespace_faults(repo, base):
+    """'path:line: what' for what git refuses in the lines added since base, copied files included, such as a
+    license that ends in an empty line"""
+    new = git(repo, 'ls-files', '--others', '--exclude-standard').splitlines()
+    out = []
+    for what in [[base]] + [['--no-index', os.devnull, path] for path in new]:
+        r = subprocess.run(['git', '-C', repo, 'diff', '--check'] + what, capture_output=True, text=True,
+                           errors='surrogateescape')
+        out += [line for line in r.stdout.splitlines() if re.match(r'[^+\- ].*:\d+: ', line)]
+    return sorted(out)
 
 
 PAGES = '.claude/skills'
@@ -791,6 +806,7 @@ def text_findings(repo, base, check_shape=True):
     out += ['qt-word %s:%d: %s is a macro of Qt' % (p, n, word) for p in linked
             if p.startswith('common/') and not p.endswith('_tests.cpp') for n, word in qt_words(texts[p])]
     out += ['empty-lines %s:%d: a second empty line' % f for f in double_empty_lines(repo, base, paths)]
+    out += ['whitespace ' + f for f in whitespace_faults(repo, base)]
     out += ['page %s:%d: %s' % f for f in page_faults(repo)]
     if check_shape:
         out += shape.source_findings(texts, added_numbers(repo, base))

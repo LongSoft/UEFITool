@@ -370,6 +370,26 @@ class LongLines(Repo):
         self.assertEqual(sorted(found), [('.claude/skills/a/SKILL.md', 5, 116), ('AGENTS.md', 1, 116)])
 
 
+class Whitespace(Repo):
+    def test_what_git_refuses_in_a_commit_is_found_before_it(self):
+        self.write('common/third-party/old.txt', 'one\n')
+        self.commit()
+        self.write('common/third-party/old.txt', 'one\ntwo  \n')
+        self.write('common/third-party/LICENSE', 'text\n\n')
+        self.write('common/new.cpp', 'int a;\n')
+        self.assertEqual(lint.whitespace_faults(self.repo, 'HEAD'),
+                         ['common/third-party/LICENSE:2: new blank line at EOF.',
+                          'common/third-party/old.txt:2: trailing whitespace.'])
+        self.assertEqual([f for f in lint.text_findings(self.repo, 'HEAD') if f.startswith('whitespace')],
+                         ['whitespace ' + f for f in lint.whitespace_faults(self.repo, 'HEAD')])
+
+
+class Makers(Repo):
+    def test_the_companies_behind_firmware_are_vendors(self):
+        self.write('common/new.md', 'The mak' 'er signs it.\nEach vendor has a key, and make_crafted.py none.\n')
+        self.assertEqual(lint.misspelled(self.repo, 'HEAD'), [('common/new.md', 1, 'vendor" or "manufacturer')])
+
+
 class EmptyLines(Repo):
     def test_a_second_empty_line_is_found_where_it_was_added(self):
         self.write('common/old.cpp', 'int a;\n\n\nint b;\n')
@@ -452,7 +472,7 @@ class Labels(Repo):
                           ('common/a.cpp', 5, 'Region Id', 'Id')])
 
     def test_texts_in_tests_are_bytes_of_an_image(self):
-        self.write('common/formats/maker/firmware_tests.cpp', 'const std::string code = "Compile Date:%s";\n')
+        self.write('common/formats/vendor/firmware_tests.cpp', 'const std::string code = "Compile Date:%s";\n')
         self.assertEqual(lint.wrong_labels(self.repo, 'HEAD'), [])
 
     def test_every_label_of_a_fit_info_is_judged(self):

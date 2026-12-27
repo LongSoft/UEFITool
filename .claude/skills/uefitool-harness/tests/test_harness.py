@@ -189,6 +189,29 @@ class WorkDir(unittest.TestCase):
         self.assertEqual((backend, names), ('qt', ['x']))
         self.assertTrue(gold.endswith(os.path.join('snapshots', 'qt')))
 
+    def test_changes_can_leave_out_what_only_moved(self):
+        # One item that goes away moves every path behind it
+        old = OLD.replace('## messages', '[0.0.2] File / Raw | 11111111-0000-0000-0000-000000000003 | Third\n'
+                          '  | Size: 10h\n## messages')
+        new = old.replace('[0.0.0] File / DXE driver | 11111111-0000-0000-0000-000000000001 | unknown\n', '')
+        new = new.replace('[0.0.1]', '[0.0.0]').replace('[0.0.2]', '[0.0.1]').replace('Size: 10h', 'Size: 20h')
+        name = 'moved.bin'
+        with gzip.open(os.path.join(CORPUS, 'snapshots', 'qt', name + '.snap.gz'), 'wt') as f:
+            f.write(old)
+        with open(os.path.join(self.work, 'new', name + '.snap'), 'w') as f:
+            f.write(new)
+        with open(os.path.join(self.work, 'diffs', name + '.diff'), 'w') as f:
+            f.write(unified(old, new))
+        with open(os.path.join(self.work, 'results.json'), 'w') as f:
+            json.dump([dict(name=name, status='changed')], f)
+        a = argparse.Namespace(workdir=self.work, expect=[], show=20, moved=True)
+        out = run_quietly(harness.cmd_changes, a)
+        self.assertIn('0 changed images hold only what the patterns and rules allow, 1 hold more', out)
+        left = [' '.join(l.split()) for l in out.splitlines() if re.match(r'    [-+] ', l)]
+        self.assertEqual(sorted(left), ['+ | Size: 20h',
+                                        '- [] File / DXE driver | 11111111-0000-0000-0000-000000000001 | unknown',
+                                        '- | Size: 10h'])
+
     def test_changes_kinds_and_tally_read_a_compare_folder(self):
         folder = os.path.join(os.path.dirname(self.work), 'corpus-compare-find')
         os.makedirs(folder)
@@ -315,6 +338,13 @@ class Summary(unittest.TestCase):
         self.assertEqual(harness.check_pairs('corpus'),
                          [('corpus', 'qt'), ('corpus', 'modeltest-qt'), ('corpus', 'buildlog-qt'),
                           ('corpus', 'bruteforce-nonqt')])
+
+    def test_a_backend_or_a_set_that_is_not_there_stops_the_check(self):
+        # A check with a backend no set has compared nothing and ended with 0
+        for sets, backends, named in (('corpus,crafted', 'nonsense', 'nonsense'), ('corpse', None, 'corpse'),
+                                      ('fuzzregress', 'qt', 'qt'), ('corpus', 'qt,nonsense', 'nonsense')):
+            with self.assertRaisesRegex(SystemExit, named):
+                harness.check_pairs(sets, backends)
 
     def test_check_pairs_filter_backends(self):
         self.assertEqual(harness.check_pairs('crafted'),
@@ -655,9 +685,15 @@ class BuildProblems(unittest.TestCase):
             'common/ffs.h:10:5: warning: unused variable [-Wunused-variable]',
             'ld: warning: ignoring duplicate libraries',
             'common/ffs.cpp:3:1: error: expected expression',
+            '[2/2] Building C object CMakeFiles/zstd.dir/common/third-party/zstd/error_private.c.o',
+            'CMake Error at CMakeLists.txt:3 (add_library):',
+            'clang++: error: linker command failed with exit code 1',
         ])
         errors, warnings = harness.build_problems(output)
-        self.assertEqual(errors, ['common/ffs.cpp:3:1: error: expected expression'])
+        # A file with such a name is no error
+        self.assertEqual(errors, ['CMake Error at CMakeLists.txt:3 (add_library):',
+                                  'clang++: error: linker command failed with exit code 1',
+                                  'common/ffs.cpp:3:1: error: expected expression'])
         self.assertEqual(warnings, ['common/ffs.h:10:5: warning: unused variable [-Wunused-variable]',
                                     'ld: warning: ignoring duplicate libraries'])
 
@@ -778,6 +814,26 @@ class RewrapCommand(unittest.TestCase):
             self.assertLessEqual(max(map(len, harness.read_text(os.path.join(d, 'long.md')).split('\n'))), 115)
             self.assertEqual(harness.read_text(os.path.join(d, 'short.md')), 'word\n')
 
+    def test_a_long_line_that_was_there_before_stays(self):
+        with tempfile.TemporaryDirectory() as d:
+            env = dict(os.environ, GIT_AUTHOR_NAME='t', GIT_AUTHOR_EMAIL='t@example.invalid',
+                       GIT_COMMITTER_NAME='t', GIT_COMMITTER_EMAIL='t@example.invalid')
+            git = lambda *args: harness.run(['git', '-C', d] + list(args), env=env)
+            git('init', '-q')
+            path = os.path.join(d, 'page.md')
+            old = 'old ' * 30 + '\n'
+            with open(path, 'w') as f:
+                f.write(old)
+            git('add', '.')
+            git('commit', '-q', '-m', 'page')
+            with open(path, 'w') as f:
+                f.write(old + '\n' + 'new ' * 30 + '\n')
+            with contextlib.redirect_stdout(io.StringIO()), mock.patch.object(harness, 'REPO', d):
+                harness.cmd_rewrap(types.SimpleNamespace(files=[path]))
+            text = harness.read_text(path)
+            self.assertTrue(text.startswith(old + '\nnew '), text)
+            self.assertLessEqual(max(map(len, text[len(old):].split('\n'))), 115)
+
     def test_a_file_that_is_no_page_is_refused(self):
         with self.assertRaisesRegex(SystemExit, 'a.py'):
             harness.cmd_rewrap(types.SimpleNamespace(files=['a.py']))
@@ -832,6 +888,18 @@ class GuiProbe(unittest.TestCase):
         command, env = harness.probe_run('/b/probe', '/out', ['a.bin'], [], native=True, style='windows')
         self.assertEqual(command, ['/b/probe', '-style', 'windows', '/out', os.path.abspath('a.bin')])
         self.assertNotIn('QT_QPA_PLATFORM', env)
+
+    def test_a_screen_of_another_size_is_told_to_the_platform(self):
+        with tempfile.TemporaryDirectory() as out:
+            _, env = harness.probe_run('/b/probe', out, ['a.bin'], [], native=False, style=None, screen='1366x768')
+            platform, _, path = env['QT_QPA_PLATFORM'].partition(':configfile=')
+            self.assertEqual(platform, 'offscreen')
+            with open(path) as f:
+                screen, = json.load(f)['screens']
+            self.assertEqual((screen['width'], screen['height']), (1366, 768))
+            for size, native in (('1366', False), ('0x768', False), ('1366x768', True)):
+                with self.assertRaises(SystemExit):
+                    harness.probe_run('/b/probe', out, ['a.bin'], [], native=native, style=None, screen=size)
 
     def test_a_build_without_the_main_source_is_refused(self):
         with self.assertRaises(SystemExit):
@@ -926,12 +994,14 @@ class Programs(unittest.TestCase):
         self.addCleanup(lambda: setattr(harness, 'BUILDS', saved))
         harness.BUILDS = os.path.join(self.dir, 'builds')
         for name in ('plain/uefitool_snapshot', 'plain/uefitool_unit_tests', 'plain/libuefitool.a',
-                     'root/UEFIBuilder/UEFIBuilder', 'root/UEFIBuilder/Makefile'):
+                     'root/UEFIBuilder/UEFIBuilder', 'root/UEFIBuilder/Makefile',
+                     'root/UEFITool/UEFITool.app/Contents/MacOS/UEFITool',
+                     'root/UEFITool/UEFITool.app/Contents/Info.plist', 'root/UEFITool/main.o'):
             path = os.path.join(harness.BUILDS, name)
             os.makedirs(os.path.dirname(path), exist_ok=True)
             with open(path, 'w') as f:
                 f.write(name)
-            os.chmod(path, 0o644 if name.endswith(('.a', 'Makefile')) else 0o755)
+            os.chmod(path, 0o644 if name.endswith(('.a', 'Makefile', '.o', '.plist')) else 0o755)
         for kind in ('plain', 'root'):
             harness.buildstate.write(os.path.join(harness.BUILDS, kind), 'sources', 'c0ffee')
 
@@ -945,9 +1015,25 @@ class Programs(unittest.TestCase):
                  for root, _, names in os.walk(os.path.join(self.dir, 'copy')) for name in names]
         self.assertEqual(sorted(found), [
             'plain/uefitool-sources.json', 'plain/uefitool_snapshot', 'plain/uefitool_unit_tests',
-            'root/UEFIBuilder/UEFIBuilder', 'root/uefitool-sources.json'])
+            'root/UEFIBuilder/UEFIBuilder', 'root/UEFITool/UEFITool.app/Contents/Info.plist',
+            'root/UEFITool/UEFITool.app/Contents/MacOS/UEFITool', 'root/uefitool-sources.json'])
         self.assertTrue(os.access(os.path.join(self.dir, 'copy', 'plain', 'uefitool_snapshot'), os.X_OK))
         self.assertIsNone(harness.buildstate.problem(os.path.join(self.dir, 'copy', 'plain'), 'sources'))
+
+    def test_the_window_starts_from_a_copy(self):
+        self.copy('root')
+        with mock.patch.object(harness, 'BUILDS', os.path.join(self.dir, 'copy')):
+            self.assertTrue(os.access(harness.gui_binary(), os.X_OK), harness.gui_binary())
+
+    def test_a_window_without_a_bundle_is_copied_too(self):
+        shutil.rmtree(os.path.join(harness.BUILDS, 'root', 'UEFITool'))
+        path = os.path.join(harness.BUILDS, 'root', 'UEFITool', 'UEFITool')
+        os.makedirs(os.path.dirname(path))
+        with open(path, 'w') as f:
+            f.write('window')
+        os.chmod(path, 0o755)
+        self.copy('root')
+        self.assertTrue(os.access(os.path.join(self.dir, 'copy', 'root', 'UEFITool', 'UEFITool'), os.X_OK))
 
     def test_a_folder_that_is_there_or_a_build_that_is_not_stops_it(self):
         self.copy('plain')
@@ -1290,7 +1376,7 @@ class Passed(unittest.TestCase):
                                  setattr(harness, 'compared_output', saved[1])])
         sources = {'old': 'zero', 'older': 'minus', 'HEAD': 'first'}
         harness.buildstate.source_hash_at = lambda repo, ref: sources[ref]
-        harness.snapshot_tool_at = lambda ref, jobs: ref
+        harness.snapshot_tool_at = lambda ref, jobs: __file__
         harness.compared_output = lambda job: None
         self.assertIn('1 images, 0 changed', self.compare('old'))
         self.assertIn('passed before', self.compare('old'))
@@ -1334,6 +1420,24 @@ class Timing(unittest.TestCase):
             shutil.rmtree(builds)
 
 
+class Cli(unittest.TestCase):
+    def test_a_build_that_is_not_there_is_left_out_unless_it_was_asked_for(self):
+        with tempfile.TemporaryDirectory() as builds, mock.patch.object(harness, 'BUILDS', builds):
+            for name in ('UEFIExtract', 'UEFIFind', 'UEFIBuilder'):
+                path = os.path.join(builds, 'root', name, name)
+                os.makedirs(os.path.dirname(path))
+                open(path, 'w').close()
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                self.assertEqual(harness.cli_builds(None), ['root'])
+            self.assertIn('meson is not built, so its tools are not tried', out.getvalue())
+            with self.assertRaisesRegex(SystemExit, 'meson'):
+                harness.cli_builds('root,meson')
+            shutil.rmtree(os.path.join(builds, 'root'))
+            with self.assertRaisesRegex(SystemExit, 'root'):
+                harness.cli_builds(None)
+
+
 class Compare(unittest.TestCase):
     def setUp(self):
         self.folder = tempfile.mkdtemp()
@@ -1365,6 +1469,47 @@ class Compare(unittest.TestCase):
     def test_the_same_output_is_no_finding_and_the_mode_is_asked_for(self):
         out = run_quietly(self.compare, 'echo --find-mode; cat "$2"')
         self.assertIn('3 images, 0 changed', out)
+
+    def test_a_mode_that_is_not_there_stops_it_before_the_build(self):
+        harness.snapshot_tool_at = lambda ref, jobs: self.fail('it was built')
+        a = argparse.Namespace(ref='REF', set='corpus', filter=None, jobs=2, show=5, modes='normal,brute-force',
+                               expect=(), as_built=True, work=self.folder)
+        with self.assertRaisesRegex(SystemExit, 'brute-force.*normal, brute, find'):
+            harness.cmd_compare(a)
+
+    def test_a_folder_in_which_another_one_runs_is_refused(self):
+        folder = os.path.join(self.folder, 'work', 'corpus-compare-find')
+        with harness.only_one(folder):
+            with self.assertRaisesRegex(SystemExit, '--work'), contextlib.redirect_stdout(io.StringIO()):
+                self.compare('echo "$1"; cat "$2"')
+        self.assertIn('0 changed', run_quietly(self.compare, 'echo "$1"; cat "$2"'))
+
+    def test_each_one_has_an_old_program_of_its_own(self):
+        # A second one that builds another commit in the same place must not change what the first one runs
+        built = self.tool('at', 'echo first')
+        with harness.own_copy(built) as own:
+            self.tool('at', 'echo second')
+            self.assertEqual(harness.run([own]).stdout, 'first\n')
+        self.assertFalse(os.path.exists(own))
+
+    def test_no_command_runs_the_shared_old_program_itself(self):
+        # While it runs, another one can build another commit in the same place
+        shared, ran = self.tool('at', 'cat "$2"'), []
+        self.tool('plain', 'cat "$2"')
+        saved = harness.run, harness.measure, harness.snapshot_tool_at
+        self.addCleanup(lambda: [setattr(harness, n, v) for n, v in
+                                 zip(('run', 'measure', 'snapshot_tool_at'), saved)])
+        harness.snapshot_tool_at = lambda ref, jobs: shared
+        harness.run = lambda cmd: ran.append(cmd[cmd.index('--tool') + 1]) or argparse.Namespace(
+            stdout='check: 0 images', stderr='')
+        harness.measure = lambda cmd: ran.append(cmd[0]) or (0.1, 1, 0)
+        with contextlib.redirect_stdout(io.StringIO()):
+            harness.cmd_snapshot_at(argparse.Namespace(source='REF', set='corpus', filter=None, names=[], jobs=2,
+                                                       show=5, work=self.folder))
+            harness.cmd_time_compare(argparse.Namespace(ref='REF', set='corpus', filter='one', largest=0, runs=1,
+                                                        jobs=2, show=5, brute_force=False))
+        self.assertEqual(len(ran), 3)
+        self.assertNotIn(shared, ran)
 
     def test_changed_output_and_a_failing_tool_are_findings(self):
         for commands, changed in (('echo "$1"; cat "$2" | sed s/two/2/', 1), ('echo "$1"; cat "$2"; exit 3', 3)):
@@ -1536,19 +1681,23 @@ class Unit(unittest.TestCase):
 
 
 class Lint(unittest.TestCase):
-    def run_lint(self, text_findings):
+    def run_lint(self, text_findings, go_on=False):
         out = io.StringIO()
         with mock.patch.object(harness.lint, 'text_findings', return_value=text_findings), \
                 mock.patch.object(harness.lint, 'layout_findings', return_value=['format a.cpp']) as layout, \
                 mock.patch.object(harness.lint, 'added_numbers', return_value={}), contextlib.redirect_stdout(out):
             with self.assertRaises(SystemExit) as end:
-                harness.cmd_lint(argparse.Namespace(base='HEAD', shape=True))
+                harness.cmd_lint(argparse.Namespace(base='HEAD', shape=True, all=go_on))
         return out.getvalue(), end.exception.code, layout.called
 
     def test_the_slow_checks_wait_for_the_quick_ones(self):
         out, code, ran = self.run_lint(['long-line a.py:1: 120 columns'])
         self.assertEqual((code, ran), (1, False))
-        self.assertIn('lint: 1 findings, and clang-format and clang-tidy weren\'t run yet', out)
+        self.assertIn('lint: 1 findings. Fix them and run lint again: clang-format and clang-tidy come after '
+                      'them (or now, with --all)', out)
+        out, code, ran = self.run_lint(['long-line a.py:1: 120 columns'], go_on=True)
+        self.assertEqual((code, ran), (1, True))
+        self.assertIn('long-line a.py:1: 120 columns\nformat a.cpp\nlint: 2 findings\n', out)
         out, code, ran = self.run_lint([])
         self.assertEqual((code, ran), (1, True))
         self.assertIn('format a.cpp\nlint: 1 findings\n', out)

@@ -341,6 +341,12 @@ class Mutate(Repository):
         out = b'[doctest] test cases: %3d |' % self.matching
         return subprocess.CompletedProcess(cmd, int(failed), b'' if cmd[0] == 'cmake' else out)
 
+    def test_the_tests_are_chosen_by_suite_too(self):
+        cmd = steps.test_command('source', 'build', 'common/a.cpp', ['One*'], ['intel_fit*', 'utility'])
+        self.assertEqual(cmd[1:], ['-tc=One*', '-ts=intel_fit*,utility'])
+        with self.assertRaisesRegex(steps.Stopped, 'suites'):
+            steps.test_command('source', 'build', 'scripts/a.py', [], ['intel_fit*'])
+
     def mutate(self, *variants, tests=('One*',)):
         with contextlib.redirect_stdout(io.StringIO()) as out:
             faults = steps.parse_faults('common/one.cpp', variants)
