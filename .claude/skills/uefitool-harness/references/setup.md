@@ -121,10 +121,12 @@ the machines for CI's jobs (Platforms).
   win over them; `env`, variables for the job's steps, whose values may name the shell's own (`$PATH`,
   `$env:PATH`).
 - **Placeholders:** `@@workspace@@` (the job's folder, `DIR/JOB`) and `@@script@@` are given. The jobs need:
-  - `build_release_macos`: `@@qt@@`, the static universal Qt 6.5.0 that CI unpacks to `/opt`.
+  - `build_release_macos`: `@@qt@@`, the static universal Qt 6.8.6 that CI unpacks to `/opt`.
   - `build_release_windows_32`: `@@qt5@@`, the static Qt 5.6.3 for x86 and MSVC 2017, and `@@vcvars32@@`, the
     `vcvars32.bat` of the Visual Studio that has the v141_xp toolset.
-  - `build_release_windows_64`: `@@qt@@`, the static Qt 6.5.0 for x64 and MSVC 2022.
+  - `build_release_windows_64`: `@@qt@@`, the static Qt 6.12.1 for x64 and MSVC 2022.
+  - `build_release_linux_tools`: `@@x64_emulator@@`, `qemu-x86_64` on a machine with another processor, and an
+    empty text on one for x64.
 
   A placeholder without a value, or a job on a machine of another shell, stops the run before any machine
   starts, and the message names the job and the placeholder.
@@ -133,6 +135,10 @@ the machines for CI's jobs (Platforms).
     packages of their `Get Qt` and `Get Deps` steps, Ninja and clang.
   - Ubuntu 24.04 for `build_release_linux_s390x`: the packages of its first step, the s390x cross compiler,
     QEMU in user mode and Qt for s390x. `unit --only s390x` also needs Ninja and Python there.
+  - Alpine Linux 3.25 for `build_release_linux_tools`, with bash. A folder with its root file system is enough,
+    which the machine's `run` and `copy` enter with `chroot`, with `/dev` and `/proc` mounted there. It needs the
+    packages of the job's first step. CI has a container for each processor with its libraries in `/sysroot`: here
+    they go into `/sysroot-x86_64` and `/sysroot-s390x` with the same command.
   - FreeBSD 14 with bash, CMake and qt6-base.
   - Windows with Visual Studio 2022 or its Build Tools and the v141_xp toolset, CMake, and both static Qts. For
     MinGW: Qt 6.5.0 for MinGW and its compiler, put on `PATH` through `env`.
@@ -156,8 +162,9 @@ the machines for CI's jobs (Platforms).
   - `ssh -tt` gives a real console, a run without it a pipe: what a program shows can differ. No file can be called
     `con` with any ending, and nothing is unreadable by its permissions.
 - **Linux** shows how a program ends without memory (`RLIMIT_AS`), which macOS ignores. The static tools for x64
-  can be built and run on arm64 as well, with `x86_64-linux-gnu-g++` and `qemu-x86_64`. `chroot` into a folder with
-  nothing but the program shows that it needs nothing else.
+  can be built and run on arm64 as well, with clang and `qemu-x86_64`. `chroot` into a folder with nothing but the
+  program shows that it needs nothing else. `file` calls a program static that still loads parts of glibc with
+  `dlopen`, so they are linked with musl.
 - **Before a reboot of this computer,** shut the virtual machines down. One that was killed can leave a lock next
   to its disk that looks like another computer's.
 - **Warnings:** a job fails on a compiler or linker warning that `ALLOWED` in `platforms.py` doesn't name. An

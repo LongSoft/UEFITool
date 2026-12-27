@@ -48,17 +48,47 @@ Result = collections.namedtuple('Result', 'job status warnings allowed log note'
 # command reports it as changed and doesn't run it: copy its steps again, and put in the new fingerprint that
 # `harness.py platforms --fingerprints` prints
 TREE = 'UEFITool'
+
+
+def static_tools(arch, target, file, emulator):
+    """The steps of build_release_linux_tools for one processor. CI has a container for each one, and the machine
+    has a folder with the libraries of each one instead. The emulator is empty where CI's runner needs none"""
+    cross = ('CROSS="-DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR={0} -DCMAKE_SYSROOT=/sysroot-{0} '
+             '-DCMAKE_C_COMPILER=clang -DCMAKE_C_COMPILER_TARGET={0}-alpine-linux-musl '
+             '-DCMAKE_CXX_COMPILER=clang++ -DCMAKE_CXX_COMPILER_TARGET={0}-alpine-linux-musl '
+             '-DCMAKE_CROSSCOMPILING_EMULATOR={1}"\n'
+             'STATIC="-static -fuse-ld=lld"\n').format(target, emulator)
+    build, tests = 'build-' + arch, 'build-tests-' + arch
+    return [
+        Step('Build the command line tools (%s)' % arch, TREE, cross +
+             'for tool in UEFIExtract UEFIBuild; do\n'
+             '  cmake -S $tool -B %s/$tool $CROSS -DCMAKE_EXE_LINKER_FLAGS="$STATIC"\n'
+             '  cmake --build %s/$tool --parallel 4\n'
+             'done' % (build, build)),
+        Step('Check that they are static and start (%s)' % arch, TREE,
+             "file {0}/UEFIExtract/uefiextract | grep '{1}'\n"
+             "file {0}/UEFIBuild/uefibuild | grep '{1}'\n"
+             '{2} {0}/UEFIExtract/uefiextract --version\n'
+             '{2} {0}/UEFIBuild/uefibuild --version'.format(build, file, emulator)),
+        Step('Build unit tests (%s)' % arch, TREE, cross +
+             'cmake -S tests -B %s $CROSS -DCMAKE_EXE_LINKER_FLAGS="$STATIC"\n'
+             'cmake --build %s --parallel 4' % (tests, tests)),
+        Step('Run unit tests (%s)' % arch, TREE, 'ctest --test-dir %s --output-on-failure' % tests),
+    ]
+
+
 JOBS = {
     'build_release_macos': Job('bash', {}, [
         Step('Create build directory', TREE, 'cmake -E make_directory @@workspace@@/build'),
         Step('Configure everything', 'build',
              'cmake -DCMAKE_PREFIX_PATH="@@qt@@" -DCMAKE_OSX_ARCHITECTURES="x86_64;arm64" '
-             '-DCMAKE_OSX_DEPLOYMENT_TARGET="11.0" ../UEFITool'),
+             '-DCMAKE_OSX_DEPLOYMENT_TARGET="12.0" -DCMAKE_C_FLAGS="-gline-tables-only" '
+             '-DCMAKE_CXX_FLAGS="-gline-tables-only" ../UEFITool'),
         Step('Build everything', 'build', 'cmake --build . --config Release --parallel 4'),
         Step('Configure unit tests', TREE, 'cmake -S tests -B @@workspace@@/build-tests'),
         Step('Build unit tests', TREE, 'cmake --build @@workspace@@/build-tests --parallel 4'),
         Step('Run unit tests', TREE, 'ctest --test-dir @@workspace@@/build-tests --output-on-failure'),
-    ], '327de24a3250eea3897e38ee25109d465bcb080aefdaaf1190e5ebe23b90e2fe'),
+    ], 'f58f70ae2ae05a6c1317b475e4330c4c449679445c05a3a101615adaef6d2868'),
     'build_release_linux': Job('bash', {}, [
         Step('Create build directory', TREE, 'cmake -E make_directory @@workspace@@/build'),
         Step('Configure everything', 'build', 'cmake ../UEFITool'),
@@ -71,7 +101,11 @@ JOBS = {
         Step('Build unit tests (Qt 6)', TREE, 'cmake --build @@workspace@@/build-tests-qt --parallel 4'),
         Step('Run unit tests (Qt 6)', TREE,
              'QT_QPA_PLATFORM=offscreen ctest --test-dir @@workspace@@/build-tests-qt --output-on-failure'),
-    ], 'ea7775f552042ed31b8a2aa90ff67b00db8f5412b4d9aed94a7741cc6d36bb6b'),
+    ], '7d5ffd87a7216d18842577076980bdde752af0193357d336f54f31ded75209fc'),
+    'build_release_linux_tools': Job(
+        'bash', {}, static_tools('x64', 'x86_64', 'LSB.*x86-64.*statically linked', '@@x64_emulator@@')
+        + static_tools('s390x', 's390x', 'MSB.*S/390.*statically linked', 'qemu-s390x'),
+        '181c90ff5490103fe090931a3f2304a3df7e78e8ccc3782c85a9bd0c36cc3f3e'),
     # The one step of CI, without installing the packages and packing the programs
     'build_release_freebsd': Job('bash', {}, [
         Step('Build', TREE, "sh << 'EOF'\n"
@@ -119,7 +153,7 @@ JOBS = {
         Step('Configure unit tests', 'build/tests', 'cmake -A x64 ../../UEFITool/tests/'),
         Step('Build unit tests', 'build/tests', 'cmake --build . --config Release --parallel 4'),
         Step('Run unit tests', 'build/tests', 'ctest -C Release --output-on-failure'),
-    ], 'ead1e7ff7bcb6805b94bdd72fdf73ec209b0ba389f75f5bcbed3c554740ed41c'),
+    ], 'ed92e58101e8abd396c665d83f77b50a5c89fe18c60b0c440eb80cec79cd6ecd'),
     'build_test_linux_meson': Job('bash', {}, [
         Step('Configure build', TREE, 'mkdir build-meson && meson ./build-meson'),
         Step('Build everything', TREE, 'ninja -C build-meson'),
@@ -135,18 +169,10 @@ JOBS = {
         'EMULATOR': '-DCMAKE_CROSSCOMPILING_EMULATOR=qemu-s390x;-L;/usr/s390x-linux-gnu',
         'QT_QPA_PLATFORM': 'offscreen',
     }, [
-        Step('Build everything', TREE, 'for tool in UEFIExtract UEFIBuild; do\n'
-                                       '  cmake -S $tool -B build/$tool $CROSS -DCMAKE_EXE_LINKER_FLAGS=-static\n'
-                                       '  cmake --build build/$tool --parallel 4\n'
-                                       'done\n'
-                                       'cmake -S UEFITool -B build/UEFITool $CROSS\n'
-                                       'cmake --build build/UEFITool --parallel 4'),
-        Step('Check that the programs are big-endian and start', TREE,
-             "file build/UEFIExtract/uefiextract | grep 'MSB.*S/390.*statically linked'\n"
-             "file build/UEFIBuild/uefibuild | grep 'MSB.*S/390.*statically linked'\n"
+        Step('Build everything', TREE, 'cmake -S . -B build $CROSS\n'
+                                       'cmake --build build --parallel 4'),
+        Step('Check that UEFITool is big-endian and starts', TREE,
              "file build/UEFITool/uefitool | grep 'MSB.*S/390'\n"
-             'qemu-s390x build/UEFIExtract/uefiextract --version\n'
-             'qemu-s390x build/UEFIBuild/uefibuild --version\n'
              'timeout 20 qemu-s390x -L /usr/s390x-linux-gnu build/UEFITool/uefitool || test $? -eq 124'),
         Step('Configure unit tests', TREE, 'cmake -S tests -B build-tests $CROSS "$EMULATOR"'),
         Step('Build unit tests', TREE, 'cmake --build build-tests --parallel 4'),
@@ -155,7 +181,7 @@ JOBS = {
              'cmake -S tests -B build-tests-qt -DUEFITOOL_TESTS_USE_QT=ON $CROSS "$EMULATOR"'),
         Step('Build unit tests (Qt 6)', TREE, 'cmake --build build-tests-qt --parallel 4'),
         Step('Run unit tests (Qt 6)', TREE, 'ctest --test-dir build-tests-qt --output-on-failure'),
-    ], 'a9672138568cc2dd2b8fcfcd1f2597b5c451041084b5de8280eea881a75ec8af'),
+    ], '76d90dc9a27ec8a87ef5d64eda4d7bb3f01337ec22109cfd292cc66ff65b67c5'),
     # Qt and its compiler come from install-qt-action in CI: the config puts them on the PATH
     'build_test_windows_mingw': Job('powershell', {}, [
         Step('Build everything', TREE, 'cmake -G "MinGW Makefiles" -B build .\n'
