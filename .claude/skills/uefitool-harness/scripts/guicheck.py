@@ -7,6 +7,7 @@ depends on a corpus."""
 import base64
 import concurrent.futures
 import hashlib
+import json
 import lzma
 import os
 import random
@@ -14,6 +15,7 @@ import re
 import shutil
 import struct
 import subprocess
+import sys
 import zlib
 
 import buildertool
@@ -2519,6 +2521,21 @@ SCENARIOS = {
         tell tree
           > tree: current 0.0.0 | OurOwnName | File
         '''),
+    'layout of a first start and after a reset': (files_of_volume, '''
+        tell layout
+          > layout: window 1200 x 800, tree 75 %, in front: Information, Parser, Structure
+        picture first
+        open image.bin
+        tell layout
+          > layout: window 1200 x 800, tree 75 %, in front: Information, Parser, Structure
+        raise hexViewDock
+        raise finderMessagesDock
+        tell layout
+          > layout: window 1200 x 800, tree 75 %, in front: Hex view, Search, Structure
+        do actionResetDocks
+        tell layout
+          > layout: window 1200 x 800, tree 75 %, in front: Information, Parser, Structure
+        '''),
     'docks are reset': (files_of_volume, '''
         do actionLockDocks
         hide infoDock
@@ -2694,6 +2711,21 @@ SCENARIOS = {
 }
 
 
+def screen_file(out, size):
+    """Writes the file that gives Qt's offscreen platform a screen of this size, such as 1366x768"""
+    m = re.fullmatch(r'([1-9][0-9]*)x([1-9][0-9]*)', size)
+    if not m:
+        sys.exit('--screen takes a size such as 1366x768, not ' + size)
+    path = os.path.join(out, 'screen.json')
+    with open(path, 'w') as f:
+        json.dump({'screens': [{'name': size, 'x': 0, 'y': 0, 'width': int(m[1]), 'height': int(m[2]),
+                                'logicalDpi': 96, 'logicalBaseDpi': 96, 'dpr': 1}]}, f)
+    return path
+
+
+SCREEN = '1920x1080'  # Without a size it is a small one, which a dialog or the window can fill
+
+
 def run_scenario(probe, tools, name, out, timeout):
     """Runs one scenario in an empty folder of its own, and returns what is wrong, and what the probe printed.
     The tools are the console programs that steps run, by the names of the variables that say where they are"""
@@ -2708,7 +2740,8 @@ def run_scenario(probe, tools, name, out, timeout):
     steps = parse(text)
     with open(os.path.join(folder, 'steps.txt'), 'w') as f:
         f.write(steps_file(steps))
-    env = dict(os.environ, QT_QPA_PLATFORM='offscreen', **tools)
+    platform = 'offscreen:configfile=' + screen_file(folder, SCREEN)
+    env = dict(os.environ, QT_QPA_PLATFORM=platform, **tools)
     try:
         r = subprocess.run([probe, folder, '--steps', 'steps.txt'], cwd=folder, env=env, capture_output=True,
                            text=True, errors='replace', timeout=timeout)

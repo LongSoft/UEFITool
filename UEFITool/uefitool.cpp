@@ -42,6 +42,9 @@
 #include <QStyledItemDelegate>
 
 static const int MAX_VISITED_ITEMS = 100;  // To go back to
+static const int STARTING_WIDTH = 1200;    // Of the window, until the user gives it another size. Next to a hex
+static const int STARTING_HEIGHT = 800;    // view, a narrower one has too little room left for the tree
+static const double TREE_PART = 0.75;      // Of the width of the window
 static const int DOCKS_LAYOUT_VERSION = 5; // Raised with each dock that comes or goes, as an older layout lacks it
 
 class DockProxyStyle : public QProxyStyle {
@@ -118,6 +121,7 @@ UEFITool::UEFITool(QWidget* parent)
 
     // Create UI
     ui->setupUi(this);
+    resize(QSize(STARTING_WIDTH, STARTING_HEIGHT).boundedTo(QGuiApplication::primaryScreen()->availableSize()));
     setStyle(new DockProxyStyle(style()));
     setTabPosition(Qt::AllDockWidgetAreas, QTabWidget::North);
     ui->hexViewWidgetContents->layout()->addWidget(new HexBars(&selectedHexView, this));
@@ -1227,7 +1231,7 @@ void UEFITool::resetDocks()
 
     QSize mainSize = size();
     int totalWidth = mainSize.width();
-    int leftWidth = totalWidth * 2 / 3;
+    const int leftWidth = static_cast<int>(totalWidth * TREE_PART);
     resizeDocks({ ui->structureTreeDock, ui->infoDock }, { leftWidth, totalWidth - leftWidth }, Qt::Horizontal);
 
     int totalHeight = mainSize.height();

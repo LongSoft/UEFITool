@@ -18,6 +18,8 @@
 //                               selected, the problems, and whether the fields and buttons line up
 //   tell room COLUMN TEXT       prints whether a text fits into a column of the tree
 //   tell expanded               prints the lines of the tree that are open
+//   tell layout                 prints the size of the window, the part of its width that the tree takes, and
+//                               the tabs in front
 //   tell status                 prints the text of the status bar
 //   tell list NAME              prints the lines of a list or table of messages, by its object name
 //   tell recent                 prints the recently opened files of the File menu
@@ -919,6 +921,20 @@ private:
         return label ? label->text() : QString();
     }
 
+    void tellLayout()
+    {
+        pause(); // Qt lays the tabs out later
+        QStringList front;
+        for (const QDockWidget* dock : window.findChildren<QDockWidget*>()) {
+            if (!dock->visibleRegion().isEmpty())
+                front << dock->windowTitle().remove('&');
+        }
+        front.sort();
+        const int treeWidth = window.findChild<QDockWidget*>("structureTreeDock")->width();
+        say(QString("layout: window %1 x %2, tree %3 %, in front: %4").arg(window.width()).arg(window.height())
+                .arg(qRound(100.0 * treeWidth / window.width())).arg(front.join(", ")));
+    }
+
     QString settle()
     {
         QElapsedTimer timer;
@@ -941,6 +957,8 @@ private:
             say("dialog: " + dialogText());
         else if (what == "docks")
             say("docks: gray " + grayDocks(window) + ", " + tabs(window));
+        else if (what == "layout")
+            tellLayout();
         else if (what == "window")
             say(QString("window: ") + (window.isVisible() ? "open" : "closed"));
         else if (what == "action")

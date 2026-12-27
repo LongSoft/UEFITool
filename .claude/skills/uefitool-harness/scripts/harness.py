@@ -2310,18 +2310,6 @@ def probe_faults(output, code, style=None):
     return faults
 
 
-def screen_file(out, size):
-    """Writes the file that gives Qt's offscreen platform a screen of this size, such as 1366x768"""
-    m = re.fullmatch(r'([1-9][0-9]*)x([1-9][0-9]*)', size)
-    if not m:
-        sys.exit('--screen takes a size such as 1366x768, not ' + size)
-    path = os.path.join(out, 'screen.json')
-    with open(path, 'w') as f:
-        json.dump({'screens': [{'name': size, 'x': 0, 'y': 0, 'width': int(m[1]), 'height': int(m[2]),
-                                'logicalDpi': 96, 'logicalBaseDpi': 96, 'dpr': 1}]}, f)
-    return path
-
-
 def probe_run(target, out, images, options, native, style, screen=None):
     """The command and the environment that open images in the probe. The look of the system needs its own
     platform, where the probe keeps its windows off the screen by itself"""
@@ -2330,7 +2318,8 @@ def probe_run(target, out, images, options, native, style, screen=None):
     if native and screen:
         sys.exit('--screen needs the platform without a system, so it doesn\'t go with --native')
     if not native:
-        env['QT_QPA_PLATFORM'] = 'offscreen' + (':configfile=' + screen_file(out, screen) if screen else '')
+        config = ':configfile=' + guicheck.screen_file(out, screen) if screen else ''
+        env['QT_QPA_PLATFORM'] = 'offscreen' + config
     else:
         # macOS brings a program that isn't in a bundle to the front when it starts, away from what the user is at
         env['QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM'] = '1'
