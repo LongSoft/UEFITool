@@ -224,6 +224,71 @@ TEST_CASE("A/B recovery entries and the backup pointer lead to image slot header
     CHECK(ParserInvariants(&model).verify(bytes).empty());
 }
 
+// An AMD image whose PSP directory names the two slot headers at 24000h and 25000h, with PSP L2 directories at
+// 26000h and 27000h
+static std::string amdImageWithSlots(const std::string & first, const std::string & second)
+{
+    const UINT32 imageAddress = 0xFFFC0000;
+    std::string image(0x40000, '\xFF');
+    placeAmdDirectories(image, std::vector<std::string>());
+    const std::string psp = amdDirectory(AMD_PSP_DIRECTORY_HEADER_SIGNATURE,
+                                         { pspEntry(AMD_FW_RECOVERYAB_A, 0, imageAddress + 0x24000),
+                                           pspEntry(AMD_FW_RECOVERYAB_B, 0, imageAddress + 0x25000) });
+    image.replace(0x21000, psp.size(), psp);
+    const std::string l2 = amdDirectory(AMD_PSPL2_DIRECTORY_HEADER_SIGNATURE, std::vector<std::string>());
+    image.replace(0x26000, l2.size(), l2);
+    image.replace(0x27000, l2.size(), l2);
+    image.replace(0x24000, first.size(), first);
+    image.replace(0x25000, second.size(), second);
+    return image;
+}
+
+// A slot header of the kind without a checksum
+static std::string shortSlotHeader(const UINT32 priority, const UINT32 l2Address)
+{
+    std::string header(0x10, '\0');
+    put(header, 0, priority, 4);
+    put(header, 4, 3, 4);
+    put(header, 8, 0xFF, 4);
+    put(header, 0xC, l2Address, 4);
+    return header;
+}
+
+TEST_CASE("Image slot headers without a checksum lead to the directories of their slots")
+{
+    const UByteArray bytes =
+        toBytes(amdImageWithSlots(shortSlotHeader(2, 0xFFFE6000), shortSlotHeader(1, 0xFFFE7000)));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(bytes) == U_SUCCESS);
+    CHECK(ParserInvariants(&model).verify(bytes).empty());
+    CHECK(parser.getMessages().empty());
+    const UModelIndex slot = firstOfSubtype(model, Types::DirectoryTable, Subtypes::ISHDirectory);
+    REQUIRE(slot.isValid());
+    CHECK(model.fullSize(slot) == 0x1C);
+    const std::string info = str(model.info(slot));
+    CAPTURE(info);
+    CHECK(info.find("Checksum: none\nPSP L2 location: FFFE6000h, base: 26000h\nBoot priority: 00000002h")
+          != std::string::npos);
+    CHECK(info.find("Slot max size") == std::string::npos);
+}
+
+TEST_CASE("An image slot header with a wrong checksum isn't taken for one without a checksum")
+{
+    std::string wrong = amdSlotHeader(0xFFFE6000);
+    wrong[0] ^= 1;
+    const std::string nowhere = shortSlotHeader(1, 0xFFFE8000); // No directory is there
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(toBytes(amdImageWithSlots(wrong, nowhere))) == U_SUCCESS);
+    CHECK(hasMessage(parser, "ISH directory table at offset 24000h checksum is invalid"));
+    CHECK(hasMessage(parser, "ISH directory table at offset 25000h checksum is invalid"));
+    CHECK(hasMessage(parser, "Unknown directory table at offset 25000h"));
+    const UModelIndex slot = firstOfSubtype(model, Types::DirectoryTable, Subtypes::ISHDirectory);
+    REQUIRE(slot.isValid());
+    CHECK(model.fullSize(slot) == sizeof(AMD_ISH_DIRECTORY_TABLE));
+}
+
 TEST_CASE("A backup pointer that leads to erased bytes of a volume is taken for no slot header")
 {
     // FFh bytes and 00h bytes both have the Fletcher-32 checksum FFFFFFFFh, which is also what erased flash

@@ -366,6 +366,49 @@ UINT32 pspFileOffset(ParserContext & context, const UByteArray & amdImage, const
     return (UINT32)addr;
 }
 
+static bool isPspDirectoryAt(const ByteReader & reader, const UINT32 offset)
+{
+    UINT32 cookie = 0;
+    return offset < UINT32_MAX
+        && reader.read(offset, cookie)
+        && (cookie == AMD_PSP_DIRECTORY_HEADER_SIGNATURE || cookie == AMD_PSPL2_DIRECTORY_HEADER_SIGNATURE);
+}
+
+// Whether an ISH table is one without a checksum, which only the directory at its address tells
+static bool isShortSlotHeader(ParserContext & context, const UByteArray & amdImage, const UINT32 offset,
+                              AMD_ISH_SHORT_DIRECTORY_TABLE & header)
+{
+    const ByteReader reader(amdImage);
+    return reader.read(offset, header)
+        && isPspDirectoryAt(reader, pspDirectoryOffset(context, amdImage, header.L2Address));
+}
+
+static ItemInfo slotHeaderInfo(const AMD_ISH_DIRECTORY_TABLE & tbl, const UINT32 checksum,
+                               const UString & location)
+{
+    ItemInfo info;
+    info.checksum("Checksum", tbl.Checksum, checksum, 8);
+    info.phrases("PSP L2 location", usprintf("%Xh, ", tbl.L2Address) + location);
+    if (tbl.BootPriority == AMD_ISH_PRIORITY_PRIMARY)
+        info.named("Boot priority", tbl.BootPriority, UString("primary"), 8);
+    else if (tbl.BootPriority == AMD_ISH_PRIORITY_SECONDARY)
+        info.named("Boot priority", tbl.BootPriority, UString("secondary"), 8);
+    else
+        info.hex("Boot priority", tbl.BootPriority, 8);
+    info.size("Slot max size", tbl.SlotMaxSize);
+    info.hex("PSP ID", tbl.PspId, 8);
+    return info;
+}
+
+static ItemInfo slotHeaderInfo(const AMD_ISH_SHORT_DIRECTORY_TABLE & header, const UString & location)
+{
+    ItemInfo info;
+    info.text("Checksum", "none");
+    info.phrases("PSP L2 location", usprintf("%Xh, ", header.L2Address) + location);
+    info.hex("Boot priority", header.BootPriority, 8);
+    return info;
+}
+
 USTATUS pspParseISHDirectory(ParserContext & context, const UByteArray & amdImage, const UINT32 offset,
                              const UModelIndex & parent, UModelIndex & index, const bool probe)
 {
@@ -375,28 +418,24 @@ USTATUS pspParseISHDirectory(ParserContext & context, const UByteArray & amdImag
     AMD_ISH_DIRECTORY_TABLE tbl;
     if (!reader.read(offset, tbl))
         return U_BUFFER_TOO_SMALL;
-    const UINT32 length = sizeof(AMD_ISH_DIRECTORY_TABLE);
 
     // Checksum starts right after checksum field
     const UINT32 checksumOffset = offsetof(AMD_ISH_DIRECTORY_TABLE, Checksum)
         + sizeof(AMD_ISH_DIRECTORY_TABLE::Checksum); // Start after checksum field
-    UByteArray data = amdImage.mid(offset + checksumOffset, length - checksumOffset);
-    const UINT32 checksum = fletcher32(data);
-    if (checksum != tbl.Checksum) {
-        if (!probe)
-            context.msgError(PspMessages::IshChecksumInvalid,
-                             usprintf("ISH directory table at offset %Xh checksum is invalid", offset), parent);
-    }
+    const UINT32 checksum = fletcher32(amdImage.mid(offset + checksumOffset, sizeof(tbl) - checksumOffset));
+    const bool isRight = checksum == tbl.Checksum;
+    AMD_ISH_SHORT_DIRECTORY_TABLE shortTable;
+    const bool isShort = !isRight && isShortSlotHeader(context, amdImage, offset, shortTable);
+    const UINT32 length = isShort ? sizeof(shortTable) : sizeof(tbl);
+    const UINT32 address = isShort ? shortTable.L2Address : tbl.L2Address;
+    if (!isRight && !isShort && !probe)
+        context.msgError(PspMessages::IshChecksumInvalid,
+                         usprintf("ISH directory table at offset %Xh checksum is invalid", offset), parent);
 
     // A physical address always lands in the ROM, so with an invalid checksum only a PSP directory at the
     // L2 location shows that these bytes are an ISH table
-    const UINT32 dirOffset = pspDirectoryOffset(context, amdImage, tbl.L2Address);
-    UINT32 dirCookie = 0;
-    if (dirOffset < UINT32_MAX)
-        (void)reader.read(dirOffset, dirCookie);
-    if (checksum != tbl.Checksum
-        && dirCookie != AMD_PSP_DIRECTORY_HEADER_SIGNATURE
-        && dirCookie != AMD_PSPL2_DIRECTORY_HEADER_SIGNATURE) {
+    const UINT32 dirOffset = pspDirectoryOffset(context, amdImage, address);
+    if (!isRight && !isPspDirectoryAt(reader, dirOffset)) {
         if (!probe)
             context.msgWarning(PspMessages::IshTargetUnknown,
                                usprintf("Unknown directory table at offset %Xh", offset), parent);
@@ -409,18 +448,9 @@ USTATUS pspParseISHDirectory(ParserContext & context, const UByteArray & amdImag
         context.imageState.amd.probedRanges.push_back(std::make_pair(offset, (UINT64)offset + length));
     if (!probe) {
         const UString dirName = "ISH directory table";
-        ItemInfo info;
-        info.checksum("Checksum", tbl.Checksum, checksum, 8);
-        info.phrases("PSP L2 location",
-                     usprintf("%Xh, ", tbl.L2Address) + pspLocation(context, parent, dirOffset));
-        if (tbl.BootPriority == AMD_ISH_PRIORITY_PRIMARY)
-            info.named("Boot priority", tbl.BootPriority, UString("primary"), 8);
-        else if (tbl.BootPriority == AMD_ISH_PRIORITY_SECONDARY)
-            info.named("Boot priority", tbl.BootPriority, UString("secondary"), 8);
-        else
-            info.hex("Boot priority", tbl.BootPriority, 8);
-        info.size("Slot max size", tbl.SlotMaxSize);
-        info.hex("PSP ID", tbl.PspId, 8);
+        const UString location = pspLocation(context, parent, dirOffset);
+        const ItemInfo info =
+            isShort ? slotHeaderInfo(shortTable, location) : slotHeaderInfo(tbl, checksum, location);
         const AmdItem item = {
             Types::DirectoryTable, Subtypes::ISHDirectory, dirName, UString(), info.toString(), 0, length
         };
@@ -447,7 +477,7 @@ USTATUS pspParseISHDirectory(ParserContext & context, const UByteArray & amdImag
     }
     else if (!probe && !context.imageState.amd.missingStart) {
         context.msgError(PspMessages::IshDirectoryOutsideImage,
-                         usprintf("PSP directory table location (%Xh) is invalid", tbl.L2Address), parent);
+                         usprintf("PSP directory table location (%Xh) is invalid", address), parent);
     }
 
     return U_SUCCESS;

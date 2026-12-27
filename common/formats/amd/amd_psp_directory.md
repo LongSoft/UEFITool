@@ -18,14 +18,15 @@ the place and size of a file or a value.
   size, source, destination. Entry 70h leads to the level 2 directory, 62h is the BIOS binary.
 - **Combo directories** (`2PSP`, `2BHD`): a header of 20h bytes, then entries of 16 bytes that choose a
   directory by the processor's ID.
-- **ISH table:** 20h bytes without a signature. The level 2 PSP directory's address is at 10h, and a
-  Fletcher-32 checksum covers 04h to 1Fh.
+- **ISH table:** 20h bytes without a signature. The level 2 PSP directory's address is at 10h, and a Fletcher-32
+  checksum covers 04h to 1Fh. Some images have it without the checksum, so all fields are four bytes earlier, and
+  leave what follows the address as FFh. The boot priority of slot A is 2 there, and that of slot B 1.
 - **Header:** 16 bytes, in version 1 headers too; bits 23:20 of the additional info don't give its size. The
   region is DirSize << 12. The checksum is Fletcher-32 over the table from offset 8.
 - **Value entries:** an entry of size FFFFFFFFh holds a value, not a file.
-- **In a file of a volume:** the raw section of the file 83E1F409-21A3-491D-A415-B163A153776D holds a PSP directory of
-  its own with entries C0h to C4h. Their files follow in the same section, and their locations count from its start.
-  What they are for isn't known.
+- **In a file of a volume:** the raw section of the file 83E1F409-21A3-491D-A415-B163A153776D holds a PSP directory
+  of its own with entries C0h to C4h. Their files follow in the same section, and their locations count from its
+  start. What they are for isn't known.
 
 ## Address modes
 
@@ -55,16 +56,19 @@ location has its mode in bits 62-63.
   those of version 1.
 - **A BIOS binary with the reset image flag ends in a jump.** If it doesn't, the directory's address is wrong,
   and the entry says so.
-- **A BIOS binary can lie in front of the bank.** Its address in mode 1 counts from the start of the flash then, while those of
-  all other entries count from the start of the bank. A bank begins at a multiple of 16 MB in the flash. So if the bank has no jump at the end of the binary, but the flash in
-  front of it has, the binary is taken from there. It gets no item of its own among the files of the PSP: the volumes in it
-  are items in front of the bank.
-- **PSP entry 49h can be a file.** On Hygon processors it names a packed file, which begins with zeros where a directory
-  has its cookie. So whatever isn't a directory there is a file of an unknown name, unless the place is empty.
-- **An override block** (BIOS entry 61h) without a location is made in the memory while the machine starts, so it is no
-  file, even if the entry states a size.
+- **A BIOS binary can lie in front of the bank.** Its address in mode 1 counts from the start of the flash then,
+  while those of all other entries count from the start of the bank. A bank begins at a multiple of 16 MB in the
+  flash. So if the bank has no jump at the end of the binary, but the flash in front of it has, the binary is taken
+  from there. It gets no item of its own among the files of the PSP: the volumes in it are items in front of the
+  bank.
+- **PSP entry 49h can be a file.** On Hygon processors it names a packed file, which begins with zeros where a
+  directory has its cookie. So whatever isn't a directory there is a file of an unknown name, unless the place is
+  empty.
+- **An override block** (BIOS entry 61h) without a location is made in the memory while the machine starts, so it
+  is no file, even if the entry states a size.
 - **Backup directories** keep entries nobody updates, so an entry can lead into other firmware by now.
-- **An ISH table with an invalid checksum** is taken only when a directory's cookie is at its level 2 address.
+- **An ISH table with an invalid checksum** is taken only when a directory's cookie is at its level 2 address. If
+  the address is where a table without a checksum has it, it is such a table and nothing is wrong with it.
 
 ## Messages
 

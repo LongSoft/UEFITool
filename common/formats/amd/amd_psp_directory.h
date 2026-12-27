@@ -384,6 +384,16 @@ typedef struct AMD_ISH_DIRECTORY_TABLE_ {
     LE_UINT32 Reserved_2;
 } AMD_ISH_DIRECTORY_TABLE;
 
+// The same without a checksum. The images that have it leave all behind the address as FFh
+typedef struct AMD_ISH_SHORT_DIRECTORY_TABLE_ {
+    LE_UINT32 BootPriority; // 2 for slot A and 1 for slot B
+    LE_UINT32 UpdateRetryCount;
+    UINT8 GlitchRetryCount;
+    UINT8 Reserved_1[3];
+    LE_UINT32 L2Address;
+    UINT8 Reserved_2[12];
+} AMD_ISH_SHORT_DIRECTORY_TABLE;
+
 // The slot of an image slot header boots first, A before B, or second, B before A
 #define AMD_ISH_PRIORITY_PRIMARY   0xFFFFFFFF
 #define AMD_ISH_PRIORITY_SECONDARY 1
