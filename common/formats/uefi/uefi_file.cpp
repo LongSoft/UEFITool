@@ -281,6 +281,16 @@ static void checkFileChecksums(const EFI_FFS_FILE_HEADER & fileHeader, const UBy
     facts.invalidDataChecksum = storedData != facts.calculatedData;
 }
 
+// Data is aligned from the start of the volume. Files that the processor reads by their address, such as an ACM,
+// can be aligned by that alone, in a volume that begins elsewhere
+static bool isDataAligned(const TreeModel & model, const UModelIndex & parent, const UINT32 dataOffset,
+                          const UINT32 alignment)
+{
+    if (dataOffset % alignment == 0)
+        return true;
+    return model.inImage(parent) && (model.base(parent) + dataOffset) % alignment == 0;
+}
+
 static void reportFileHeader(ParserContext & context, const EFI_FFS_FILE_HEADER & fileHeader,
                              const FileHeaderFacts & facts, const UModelIndex & index)
 {
@@ -337,7 +347,7 @@ USTATUS parseFileHeader(ParserContext & context, const UByteArray & file, const 
 
     FileHeaderFacts facts;
     facts.alignment = fileAlignment(fileHeader.Attributes, volumeRevision);
-    facts.unaligned = (localOffset + headerSize) % facts.alignment != 0;
+    facts.unaligned = !isDataAligned(*model, parent, localOffset + headerSize, facts.alignment);
     facts.volumeAlignment = volumeRecord.alignment;
     facts.alignmentAboveVolume =
         inVolume && !volumeRecord.isWeakAligned && volumeRecord.alignment < facts.alignment;

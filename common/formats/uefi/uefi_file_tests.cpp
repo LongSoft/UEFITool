@@ -30,6 +30,56 @@ namespace {
 
 TEST_SUITE_BEGIN("uefi_file");
 
+// A volume whose second file asks for data aligned to 16 bytes
+static std::string volumeWithAlignedFile(const bool alignedInVolume)
+{
+    // The header of the volume and of an empty file end at 60h, and the data of the next file is at 78h
+    const UINT8 alignment16 = 1 << 3;
+    std::string bodyInFront;
+    if (alignedInVolume)
+        bodyInFront.assign(8, '\x5A');
+    std::vector<std::string> files;
+    files.push_back(ffsFile(0x22, EFI_FV_FILETYPE_FREEFORM, bodyInFront));
+    files.push_back(ffsFile(0x33, EFI_FV_FILETYPE_FREEFORM, std::string(0x20, '\x5A'), alignment16));
+    return ffsVolume(files, 0x1000);
+}
+
+TEST_CASE("The data of a file is aligned from the start of its volume, or by its place in the image")
+{
+    const struct {
+        size_t bytesInFront;
+        bool alignedInVolume;
+        bool isAligned;
+    } cases[] = {
+        { 0, true, true }, { 0, false, false }, { 8, true, true }, { 8, false, true }, { 0x10, false, false },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const std::string volume = volumeWithAlignedFile(cases[i].alignedInVolume);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(toBytes(std::string(cases[i].bytesInFront, '\x5A') + volume)) == U_SUCCESS);
+        CHECK(countItems(model, Types::File) == 2);
+        CHECK(hasMessage(parser, "Unaligned file") == !cases[i].isAligned);
+    }
+}
+
+TEST_CASE("The place of unpacked data says nothing about the alignment of a file in them")
+{
+    const std::string volumeSection = ffsSection(EFI_SECTION_FIRMWARE_VOLUME_IMAGE, volumeWithAlignedFile(false));
+    // At all places that a section can have in 16 bytes
+    for (size_t size = 0; size < 0x10; size += 4) {
+        CAPTURE(size);
+        const std::string sections = ffsSection(EFI_SECTION_RAW, std::string(size, '\x5A')) + volumeSection;
+        const std::string file = ffsFile(0x44, EFI_FV_FILETYPE_FIRMWARE_VOLUME_IMAGE, lzmaSectionOf(sections));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(toBytes(ffsVolume(std::vector<std::string>(1, file), 0x1000))) == U_SUCCESS);
+        CHECK(countItems(model, Types::File) == 3);
+        CHECK(hasMessage(parser, "Unaligned file"));
+    }
+}
+
 TEST_CASE("The data of a pad file is searched for items like any other raw area")
 {
     const std::string update = microcodeUpdate(0x3D0, 0x400);

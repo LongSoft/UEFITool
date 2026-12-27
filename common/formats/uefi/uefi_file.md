@@ -81,7 +81,8 @@ starts with a header's worth of the volume's empty byte.
 - The data checksum: the data sums to 0 with it when the checksum attribute is set; otherwise it holds AAh
   (revision 1: 5Ah).
 - The tail of a revision 1 file.
-- The alignment of the data, against the file's own alignment and the volume's.
+- The alignment of the data, against the file's own alignment and the volume's. It counts from the start of the volume
+  or of the image, as an ACM has to be aligned by its address, also in a volume that begins elsewhere.
 - The type is one of the PI specification.
 
 ## Messages
