@@ -275,6 +275,86 @@ static void verifyV2(ParserContext & context, const UModelIndex & root, const PR
     keepRangeResult(context, range, IntegrityMechanisms::AmiV2, result);
 }
 
+// The hash file of version 3 in the topmost place of the image, which is the one of the boot block: its ranges
+static std::vector<PROTECTED_RANGE> bootBlockRangesV3(const ParserContext & context)
+{
+    const TreeModel* model = context.model;
+    std::vector<PROTECTED_RANGE> found;
+    for (size_t i = 0; i < context.protectedRanges.size(); i++) {
+        const PROTECTED_RANGE & range = context.protectedRanges[i];
+        if (range.Type != PROTECTED_RANGE_VENDOR_HASH_AMI_V3 || !model->inImage(range.Source))
+            continue;
+        if (!found.empty() && model->base(range.Source) > model->base(found[0].Source))
+            found.clear();
+        if (found.empty() || range.Source == found[0].Source)
+            found.push_back(range);
+    }
+    return found;
+}
+
+// Firmware keeps a backup of its boot block, with a hash file of its own that can be older than the rest. Whether
+// the file of the boot block has a valid hash over all these ranges, and maybe over more behind them
+static bool isInBackupOfValidBlock(const ParserContext & context, const std::vector<PROTECTED_RANGE> & ranges)
+{
+    std::vector<PROTECTED_RANGE> block = bootBlockRangesV3(context);
+    if (block.size() < ranges.size() || block[0].Source == ranges[0].Source)
+        return false;
+    UByteArray data;
+    for (size_t i = 0; i < block.size(); i++) {
+        placeRangeInCopy(context, block[i]);
+        if ((UINT64)block[i].Offset + block[i].Size > (UINT64)context.openedImage.size())
+            return false;
+        if (i < ranges.size() && (block[i].Offset != ranges[i].Offset || block[i].Size != ranges[i].Size))
+            return false;
+        data += context.openedImage.mid(block[i].Offset, block[i].Size);
+    }
+    return hashOf(TCG_HASH_ALGORITHM_ID_SHA256, data) == block[0].Hash;
+}
+
+static UModelIndex outermostVolumeAt(const TreeModel* model, const UINT32 base)
+{
+    const UModelIndex item = model->findByBase(base);
+    const UModelIndex volume = model->findLastParentOfType(item, Types::Volume);
+    if (!volume.isValid() && item.isValid() && model->type(item) == Types::Volume)
+        return item;
+    return volume;
+}
+
+// Some files state a range that is longer than its volume and ends amid the files of another one. What was hashed
+// in place of that isn't known
+static bool endsInOtherVolume(const TreeModel* model, const std::vector<PROTECTED_RANGE> & ranges)
+{
+    for (size_t i = 0; i < ranges.size(); i++) {
+        const UINT32 end = ranges[i].Offset + ranges[i].Size;
+        const UModelIndex first = outermostVolumeAt(model, ranges[i].Offset);
+        const UModelIndex last = outermostVolumeAt(model, end);
+        if (first.isValid() && last.isValid() && first != last && end != model->base(last))
+            return true;
+    }
+    return false;
+}
+
+// What to say about a wrong hash. One that nobody can judge isn't verified
+static UINT8 explainWrongHashV3(ParserContext & context, const std::vector<PROTECTED_RANGE> & ranges)
+{
+    const UModelIndex & source = ranges[0].Source;
+    const char* label = "Range hash";
+    ItemInfo info;
+    if (isInBackupOfValidBlock(context, ranges)) {
+        info.text(label, UString("invalid, the one in the boot block is valid"));
+        context.model->addInfoLine(source, info.lines());
+        return IntegrityResults::Invalid;
+    }
+    if (endsInOtherVolume(context.model, ranges)) {
+        info.notVerified(label, "a range ends inside another volume");
+        context.model->addInfoLine(source, info.lines());
+        return IntegrityResults::NotVerified;
+    }
+    context.msgError(ProtectedRangeMessages::AmiV3HashInvalid,
+                     UString("AMI v3 protected ranges hash mismatch, opened image may refuse to boot"), source);
+    return IntegrityResults::Invalid;
+}
+
 // The ranges are one check, which can't be done when one of them lies outside the image
 static void verifyV3(ParserContext & context, const UModelIndex & root, std::vector<PROTECTED_RANGE> ranges)
 {
@@ -294,15 +374,13 @@ static void verifyV3(ParserContext & context, const UModelIndex & root, std::vec
         result = integrityResultOf(isValid);
     }
     if (result == IntegrityResults::Invalid)
-        context.msgError(ProtectedRangeMessages::AmiV3HashInvalid,
-                         UString("AMI v3 protected ranges hash mismatch, opened image may refuse to boot"),
-                         ranges[0].Source);
+        result = explainWrongHashV3(context, ranges);
 
     context.integrityGroups++;
     for (size_t i = 0; i < inImage.size(); i++)
         context.addIntegrity(inImage[i].Source, IntegrityMechanisms::AmiV3, TCG_HASH_ALGORITHM_ID_SHA256, result,
                              context.integrityGroups, inImage[i].Offset, inImage[i].Size);
-    if (inImage.size() == ranges.size())
+    if (result != IntegrityResults::NotVerified)
         context.addStoredHash(ranges[0].Source, context.integrityGroups, TCG_HASH_ALGORITHM_ID_SHA256,
                               ranges[0].HashOffset);
 }

@@ -383,6 +383,134 @@ TEST_CASE(
     }
 }
 
+// The first ranges of a version 3 hash file, by their offsets in the image, and what its hash is made of
+struct RangesV3 {
+    UINT32 offsets[2];
+    UINT32 sizes[2]; // 0 for one that isn't used
+    std::string hashed;
+};
+
+static std::string hashFileV3(const RangesV3 & ranges, const size_t imageSize)
+{
+    UINT8 hash[SHA256_HASH_SIZE];
+    sha256(ranges.hashed.data(), (unsigned long)ranges.hashed.size(), hash);
+    std::string file = std::string(reinterpret_cast<const char*>(hash), SHA256_HASH_SIZE)
+        + std::string(sizeof(AMI_HASH_FILE_V3) - SHA256_HASH_SIZE, '\0');
+    for (size_t i = 0; i < 2 && ranges.sizes[i] != 0; i++) {
+        put(file, offsetof(AMI_HASH_FILE_V3, SegmentAddresses) + i * sizeof(UINT32),
+            topAddress(imageSize, ranges.offsets[i]), 4);
+        put(file, offsetof(AMI_HASH_FILE_V3, SegmentSizes) + i * sizeof(UINT32), ranges.sizes[i], 4);
+    }
+    return amiHashFile(file, false);
+}
+
+TEST_CASE("A wrong hash of version 3 isn't verified if one of its ranges ends inside another volume")
+{
+    // Two volumes of 1000h bytes, and the boot volume behind them
+    const std::string volumes = ffsVolume(std::vector<std::string>(), 0x1000)
+        + ffsVolume(std::vector<std::string>(1, ffsFile(0x42, EFI_FV_FILETYPE_RAW, "data")), 0x1000);
+    const size_t imageSize = volumes.size() + 0x10000;
+    const UINT32 start = 0x100;
+    const struct {
+        UINT32 end;
+        bool isRight;
+        UINT8 result;
+    } cases[] = {
+        { 0x1800, false, IntegrityResults::NotVerified }, { 0x1800, true, IntegrityResults::Valid },
+        { 0x1001, false, IntegrityResults::NotVerified }, { 0x1FFF, false, IntegrityResults::NotVerified },
+        { 0x1000, false, IntegrityResults::Invalid },     { 0x2000, false, IntegrityResults::Invalid },
+        { 0x0800, false, IntegrityResults::Invalid },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const UINT32 size = cases[i].end - start;
+        RangesV3 ranges = { { start, 0 }, { size, 0 }, "wrong" };
+        if (cases[i].isRight)
+            ranges.hashed = volumes.substr(start, size);
+        const std::vector<std::string> files(1, hashFileV3(ranges, imageSize));
+        const UByteArray image = toBytes(volumes + topVolume(files));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        const UModelIndex section = firstItem(model, Types::Section);
+        const std::vector<INTEGRITY_RECORD> integrity = integrityOf(model, section);
+        REQUIRE(integrity.size() == 1);
+        CHECK(integrity[0].result == cases[i].result);
+        const bool isError = cases[i].result == IntegrityResults::Invalid;
+        CHECK(hasMessage(parser, "AMI v3 protected ranges hash mismatch") == isError);
+        const bool isNotVerified = cases[i].result == IntegrityResults::NotVerified;
+        const std::string line = "Range hash: not verified, a range ends inside another volume";
+        CHECK((str(model.info(section)).find(line) != std::string::npos) == isNotVerified);
+        // Nobody knows what such a hash covers, so none can be made for changed data
+        CHECK(storedHashes(model, section, image).empty() == isNotVerified);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
+TEST_CASE("A wrong hash of version 3 in the boot block's backup is no error if the one of the boot block holds")
+{
+    const std::string data = std::string(16, 'x') + std::string(16, 'y');
+    const RangesV3 first = { { 0x60, 0 }, { 0x10, 0 }, data.substr(0, 16) };
+    const RangesV3 second = { { 0x70, 0 }, { 0x10, 0 }, data.substr(16) };
+    const RangesV3 both = { { 0x60, 0x70 }, { 0x10, 0x10 }, data };
+    const RangesV3 longer = { { 0x60, 0 }, { 0x20, 0 }, data };
+    const struct {
+        const RangesV3* backup;
+        bool isBackupRight;
+        const RangesV3* bootBlock;
+        bool isBootBlockRight;
+        size_t errors;
+        bool isExplained;
+    } cases[] = {
+        { &first, false, &both, true, 0, true },   { &both, false, &both, true, 0, true },
+        { &first, false, &both, false, 2, false }, { &both, true, &first, false, 1, false },
+        { &second, false, &both, true, 1, false }, { &both, false, &first, true, 1, false },
+        { &first, true, &both, true, 0, false },   { &longer, false, &first, true, 1, false },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        RangesV3 backup = *cases[i].backup;
+        RangesV3 bootBlock = *cases[i].bootBlock;
+        if (!cases[i].isBackupRight)
+            backup.hashed = "wrong";
+        if (!cases[i].isBootBlockRight)
+            bootBlock.hashed = "wrong";
+        std::vector<std::string> files;
+        files.push_back(ffsFile(0x41, EFI_FV_FILETYPE_RAW, data));
+        files.push_back(hashFileV3(backup, 0x10000));
+        files.push_back(hashFileV3(bootBlock, 0x10000));
+        const UByteArray image = toBytes(topVolume(files));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(messageCount(parser, "AMI v3 protected ranges hash mismatch") == cases[i].errors);
+        const UModelIndex section = model.index(0, 0, model.index(1, 0, firstItem(model, Types::Volume)));
+        const std::string line = "Range hash: invalid, the one in the boot block is valid";
+        CHECK((str(model.info(section)).find(line) != std::string::npos) == cases[i].isExplained);
+        const std::vector<INTEGRITY_RECORD> integrity = integrityOf(model, section);
+        REQUIRE(!integrity.empty());
+        CHECK((integrity[0].result == IntegrityResults::Valid) == cases[i].isBackupRight);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
+TEST_CASE("A valid hash of version 3 says nothing about the other copy of the BIOS in an image")
+{
+    const std::string data(16, 'x');
+    const RangesV3 ranges = { { 0x60, 0 }, { 0x10, 0 }, data };
+    std::vector<std::string> files;
+    files.push_back(ffsFile(0x41, EFI_FV_FILETYPE_RAW, data));
+    files.push_back(hashFileV3(ranges, 0x10000));
+    const std::string bios = topVolume(files);
+    std::string changed = bios;
+    REQUIRE(changed.substr(0x60, 16) == data);
+    changed[0x60] = 'z';
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(toBytes(changed + bios)) == U_SUCCESS);
+    CHECK(messageCount(parser, "AMI v3 protected ranges hash mismatch") == 1);
+}
+
 TEST_CASE("The hashed part of a volume ends 200h bytes behind the next multiple of 200h behind its last file")
 {
     const UINT32 headerSize = 0x48;

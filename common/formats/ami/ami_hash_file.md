@@ -85,6 +85,10 @@ The numbers are listed in `../../messages.md`, as all formats with protected ran
   address. The firmware seems to keep the backup only during an update, so other data can stand there. When the hash of the
   boot block is valid, the info of the hash file says that the backup isn't in the image, or that its hash is invalid if a
   volume starts there.
+- **The same holds for the hash file in that backup, in version 3.** A wrong hash there is no error if the file of the
+  boot block has a valid one over the same ranges, or over these and more behind them. Its info says so.
+- **A wrong hash of version 3 isn't verified if one of its ranges ends amid another volume.** Some boards state a range
+  that is longer than its volume, and it isn't known what was hashed. A valid hash over such a range counts.
 - **A hash of version 2 that only a signed [hashed ROM layout](ami_hashed_rom_layout.md) in its range makes wrong is no
   error.** The layout went into the range after the hash was made, and its own hashes prove all the rest of the range. The
   info of the hash file says so, and the hash gets no record.
