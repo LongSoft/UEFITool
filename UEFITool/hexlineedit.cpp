@@ -33,48 +33,52 @@ HexLineEdit::~HexLineEdit() { }
 
 void HexLineEdit::keyPressEvent(QKeyEvent* event)
 {
-    QClipboard* clipboard;
-    QString originalText;
-
-    if (m_editAsGuid && (event == QKeySequence::Delete || event->key() == Qt::Key_Backspace)) {
-        int pos = cursorPosition();
-        if (event->key() == Qt::Key_Backspace && pos > 0) {
-            cursorBackward(false);
-            pos = cursorPosition();
-        }
-
-        QString txt = text();
-        QString selected = selectedText();
-
-        if (!selected.isEmpty()) {
-            pos = QLineEdit::selectionStart();
-            for (int i = pos; i < pos + selected.length(); i++)
-                if (txt[i] != QChar('-'))
-                    txt[i] = QChar('.');
-        }
-        else {
-            txt[pos] = QChar('.');
-        }
-
-        setCursorPosition(0);
-        insert(txt);
-        setCursorPosition(pos);
-
+    const bool isBackspace = event->key() == Qt::Key_Backspace;
+    if (m_editAsGuid && (event == QKeySequence::Delete || isBackspace)) {
+        eraseDigits(isBackspace);
         return;
     }
-
     if (event == QKeySequence::Paste) {
-        clipboard = QApplication::clipboard();
-        originalText = clipboard->text();
-        QString cleanedHex = QString(originalText).replace(QString("0x"), QString(""), Qt::CaseInsensitive);
-#if QT_VERSION_MAJOR >= 6
-        cleanedHex.remove(QRegularExpression("[^a-fA-F\\d]+"));
-#else
-        cleanedHex.remove(QRegExp("[^a-fA-F\\d]+"));
-#endif
-        clipboard->setText(cleanedHex);
+        insert(patternOf(QApplication::clipboard()->text()));
+        return;
     }
 
     // Call original event handler
     QLineEdit::keyPressEvent(event);
+}
+
+// A GUID keeps its length, so an erased digit becomes a dot, which stands for any digit
+void HexLineEdit::eraseDigits(const bool isBackspace)
+{
+    int first = selectionStart();
+    int count = selectedText().length();
+    if (count == 0) {
+        if (isBackspace && cursorPosition() == 0)
+            return;
+        if (isBackspace)
+            cursorBackward(false);
+        first = cursorPosition();
+        count = 1;
+    }
+
+    QString digits = text();
+    const int end = qMin(first + count, (int)digits.length());
+    for (int i = first; i < end; i++) {
+        if (digits[i] != QChar('-'))
+            digits[i] = QChar('.');
+    }
+    setCursorPosition(0);
+    insert(digits);
+    setCursorPosition(first);
+}
+
+// The digits of a text such as "0x12, 0x34", with the dots that stand for any digit
+QString HexLineEdit::patternOf(QString text)
+{
+    text.remove(QString("0x"), Qt::CaseInsensitive);
+#if QT_VERSION_MAJOR >= 6
+    return text.remove(QRegularExpression("[^a-fA-F\\d.]+"));
+#else
+    return text.remove(QRegExp("[^a-fA-F\\d.]+"));
+#endif
 }

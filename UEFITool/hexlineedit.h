@@ -38,6 +38,9 @@ public:
 private:
     bool m_editAsGuid;
 
+    void eraseDigits(const bool isBackspace);
+    static QString patternOf(QString text);
+
 protected:
     void keyPressEvent(QKeyEvent* event);
 };
