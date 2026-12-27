@@ -25,6 +25,7 @@ RAW_FILE, FREEFORM_FILE, PAD_FILE = 0x01, 0x02, 0xF0
 NAME = '%s%s%s%s%s%s%s%s-0000-0000-0000-000000000000'
 # How lines begin that aren't what a step has to print, but tell what the scenarios reach
 ACTION, USED, OFFERED, MADE, ASKED, REFUSED = 'has ', 'used ', 'offers ', 'made ', 'asked ', 'refused '
+NO_ROOM = 'no room: '
 ANSWERS = 'no', 'not allowed', 'yes'  # To a question: in the window, by UEFIBuild, and by both with the same image
 LENOVO_DIGEST_FILE = 'F57757FC-2603-404F-AAE2-34C6232388E8'
 
@@ -108,6 +109,12 @@ def unused(outputs, changes, risks, refusals):
                       if str(number) not in refused]
 
 
+def left_out(output):
+    """Why the rest of a scenario wasn't run, or None if it was"""
+    reasons = [line[len(NO_ROOM):] for line in told_lines(output) if line.startswith(NO_ROOM)]
+    return reasons[0] if reasons else None
+
+
 def findings(steps, output, code):
     """What is wrong in a run: its output, and its exit code, or None when it had to be stopped"""
     told, last = {}, 0
@@ -131,6 +138,8 @@ def findings(steps, output, code):
         end = 'it ended with exit code %d' % code
     elif not ended:
         end = 'it ended before it was done'
+    elif left_out(output):
+        return found
     elif last < len(steps):
         end = 'it ended with steps left to do'
     done = last if end is None else last - 1  # What the last step still had to print is no news then
@@ -2129,12 +2138,12 @@ SCENARIOS = {
         file image.bin
         tell tree
           > tree: current 0 | UEFI image | Image
-        program /usr/bin/gzip
+        program-extract
         do actionOpenImageFileInNewWindow
         tell dialog
           > dialog: Open BIOS image file in new window | BIOS image files (*.rom *.bin *.cap *.scap *.bio *.f*
-        file a.ffs
-        await a.ffs.gz
+        file image.bin
+        await image.bin.report.txt
         open other.bin
         open missing.bin
         tell tree
@@ -2651,6 +2660,7 @@ SCENARIOS = {
           > tree: current 0.0.2 | Volume free space | Free space
         '''),
     'layout of a first start and after a reset': (files_of_volume, '''
+        needs-screen 1200 800
         tell layout
           > layout: window 1200 x 800, tree 75 %, in front: Information, Parser, Structure
         picture first

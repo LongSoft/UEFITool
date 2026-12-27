@@ -2439,7 +2439,9 @@ def cmd_gui_check(a):
     for name, found, output in guicheck.check(build_probe(), tools, names, os.path.abspath(a.out), a.jobs,
                                               a.timeout):
         outputs.append(output)
-        print('%s: %s' % (name, 'ok' if not found else '%d findings' % len(found)))
+        reason = guicheck.left_out(output)
+        result = 'not checked, ' + reason if reason else 'ok'
+        print('%s: %s' % (name, result if not found else '%d findings' % len(found)))
         print(''.join('  %s\n' % line for line in found), end='')
         bad += bool(found)
     if not a.names:

@@ -36,7 +36,8 @@
 //   copy TEXT                   puts a text into the clipboard
 //   await FILE                  waits until another program has written a file
 //   tell field FIELD            prints the text of a field of the dialog in front
-//   program FILE                the program that opens an image in a new window
+//   program-extract             makes UEFIExtract the program that opens an image in a new window
+//   needs-screen WIDTH HEIGHT   ends the scenario here if the screen has less room for a window
 //   sweep [keys]                takes every action that isn't gray, from its menu or by its keys, with the same
 //                               item selected, and closes what it opens. Prints the gray ones and which keys fail
 //   compare FILE FILE           prints whether two files have the same bytes
@@ -306,8 +307,10 @@ private:
             QApplication::clipboard()->setText(rest);
         else if (step == "await")
             return await(rest);
-        else if (step == "program")
-            window.setProgramPath(rest);
+        else if (step == "program-extract")
+            window.setProgramPath(QString::fromLocal8Bit(qgetenv("UEFIEXTRACT")));
+        else if (step == "needs-screen")
+            endWithoutRoom(rest.section(' ', 0, 0).toInt(), rest.section(' ', 1).toInt());
         else if (step == "file")
             return chooseFile(rest);
         else if (step == "answer")
@@ -779,11 +782,24 @@ private:
 #endif
     }
 
-    // Nobody can read the file afterwards. Windows knows only a write protection, and Qt refuses to take more
+    static void endWithoutRoom(const int width, const int height)
+    {
+        const QSize room = QGuiApplication::primaryScreen()->availableSize();
+        if (room.width() >= width && room.height() >= height)
+            return;
+        say(QString("no room: the screen has %1 x %2").arg(room.width()).arg(room.height()));
+        say("done");
+        std::_Exit(0);
+    }
+
+    // Nobody can read the file afterwards. Qt only sets the write protection on Windows, so the system's own
+    // program takes the right to read. The file can still be deleted
     static void lock(const QString & file)
     {
 #ifdef Q_OS_WIN
         QFile::setPermissions(file, QFile::ReadOwner);
+        QProcess::execute("icacls", { QDir::toNativeSeparators(file), "/deny",
+                                      qEnvironmentVariable("USERNAME") + ":(RD)" });
 #else
         QFile::setPermissions(file, QFile::Permissions());
 #endif

@@ -111,6 +111,17 @@ class Scenarios(unittest.TestCase):
         self.assertEqual(guicheck.findings(steps, output(['step 1', 'menu: Copy', 'done']), 0),
                          ['step 1, menu: "menu: Copy" instead of "failed: no menu opens"'])
 
+    def test_a_scenario_for_a_larger_screen_has_no_findings_but_says_so(self):
+        steps = [('needs-screen 1200 800', []), ('tell layout', ['layout: window 1200 x 800'])]
+        small = output(['step 1', 'no room: the screen has 1024 x 720', 'done'])
+        self.assertEqual(guicheck.findings(steps, small, 0), [])
+        self.assertEqual(guicheck.left_out(small), 'the screen has 1024 x 720')
+        large = output(['step 1', 'step 2', 'layout: window 1200 x 800', 'done'])
+        self.assertEqual(guicheck.findings(steps, large, 0), [])
+        self.assertIsNone(guicheck.left_out(large))
+        self.assertEqual(guicheck.findings(steps, small, -11),
+                         ['step 1, needs-screen 1200 800: it ended with exit code -11'])
+
     def test_a_dialog_left_open_is_found(self):
         self.check(['a dialog was left open: About'], TOLD[:8] + ['left open: About', 'done'])
 
