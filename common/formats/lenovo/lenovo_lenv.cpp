@@ -79,15 +79,18 @@ static void addRecords(ParserContext & context, const UByteArray & decoded, cons
             break;
         }
         const UByteArray data = decoded.mid((UINT32)dataOffset, record.DataSize);
+        const UString name = lenvRecordName(record.Guid);
         ItemInfo info;
         info.text("GUID", guidToUString(record.Guid, false));
+        if (!name.isEmpty())
+            info.text("Name", name);
         info.size("Data size", record.DataSize);
         if (record.Attributes == 0)
             info.named("Attributes", record.Attributes, UString("none"), 8);
         else
             info.bitsByMask("Attributes", record.Attributes, attributeNames, 8);
         info.add(recordData(data));
-        context.model->addItem(headerSize + offset, Types::LenvEntry, 0, guidToUString(record.Guid), UString(),
+        context.model->addItem(headerSize + offset, Types::LenvEntry, 0, guidToUString(record.Guid), name,
                                info.toString(), decoded.mid(offset, sizeof(record)), data, UByteArray(), index);
         offset = (UINT32)dataOffset + record.DataSize;
         count++;
@@ -108,6 +111,68 @@ static void addRecords(ParserContext & context, const UByteArray & decoded, cons
                            UByteArray(), rest, UByteArray(), index);
 }
 
+// What tells which copy of a store is the current one
+struct LenvCopy {
+    bool isWritten;
+    bool isValid;
+    UINT32 sequence;
+};
+
+static UINT16 lenvChecksum(const UByteArray & body)
+{
+    UINT16 checksum = 0;
+    for (int i = 0; i < body.size(); i++)
+        checksum = (UINT16)(checksum + (UINT8)body.at(i));
+    return checksum;
+}
+
+// A store never written has nothing but the signature in its header, and has no checksum
+static LenvCopy lenvCopyOf(const UByteArray & header, const UByteArray & body)
+{
+    LENV_STORE_HEADER fields = { };
+    (void)ByteReader(header).read(0, fields);
+    const UINT32 emptySize = sizeof(fields) - sizeof(fields.Signature);
+    const bool isEmpty = isFilledWith(ByteReader(header), sizeof(fields.Signature), emptySize, 0)
+        && isUniformByte(body, ERASED_BYTE);
+    const LenvCopy copy = { !isEmpty, !isEmpty && lenvChecksum(body) == fields.Checksum, fields.Sequence };
+    return copy;
+}
+
+// The copy right in front of a store, unless that one is the second of two itself
+static UModelIndex firstCopyFor(const TreeModel* model, const UModelIndex & store)
+{
+    UModelIndex first;
+    for (int row = store.row() - 1; row >= 0; row--) {
+        const UModelIndex index = model->index(row, 0, model->parent(store));
+        if (model->type(index) != Types::LenvStore)
+            break;
+        first = first.isValid() ? UModelIndex() : model->index(store.row() - 1, 0, model->parent(store));
+    }
+    return first;
+}
+
+static void addCurrentLine(TreeModel* model, const UModelIndex & index, const bool isCurrent)
+{
+    ItemInfo info;
+    info.yesNo("Current copy", isCurrent);
+    model->addInfoLine(index, info.lines());
+}
+
+// The firmware reads the copy with the higher sequence number, or the other one when the checksum of that is wrong
+static void tellCurrentCopy(TreeModel* model, const UModelIndex & store)
+{
+    const UModelIndex other = firstCopyFor(model, store);
+    if (!other.isValid())
+        return;
+    const LenvCopy first = lenvCopyOf(model->header(other), model->body(other));
+    const LenvCopy second = lenvCopyOf(model->header(store), model->body(store));
+    if (!first.isValid && !second.isValid)
+        return;
+    const bool isSecond = second.isValid && (!first.isValid || second.sequence >= first.sequence);
+    addCurrentLine(model, other, !isSecond);
+    addCurrentLine(model, store, isSecond);
+}
+
 // The records are XORed with the key in the header. The decoded ones are the uncompressed data of the copy, so
 // they are items of decoded bytes, as those of decompressed data are
 USTATUS parseLenovoLenvStore(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
@@ -118,14 +183,8 @@ USTATUS parseLenovoLenvStore(ParserContext & context, const UByteArray & data, c
     if (!ByteReader(data).read(0, header))
         return U_INVALID_STORE;
     const UByteArray body = data.mid(sizeof(header));
-    UINT16 checksum = 0;
-    for (int i = 0; i < body.size(); i++)
-        checksum = (UINT16)(checksum + (UINT8)body.at(i));
-
-    // A store never written has no checksum
-    const bool isHeaderEmpty =
-        isFilledWith(ByteReader(data), sizeof(header.Signature), sizeof(header) - sizeof(header.Signature), 0);
-    const bool isEmpty = isHeaderEmpty && isUniformByte(body, ERASED_BYTE);
+    const bool isEmpty = !lenvCopyOf(data.left(sizeof(header)), body).isWritten;
+    const UINT16 checksum = lenvChecksum(body);
     ItemInfo info;
     info.hex("Sequence", header.Sequence);
     const bool isNewer = header.NewCount != 0;
@@ -142,6 +201,7 @@ USTATUS parseLenovoLenvStore(ParserContext & context, const UByteArray & data, c
     const UModelIndex index =
         model->addItem(localOffset, Types::LenvStore, 0, UString("LENV store"), UString(), info.toString(),
                        data.left(sizeof(header)), body, UByteArray(), parent);
+    tellCurrentCopy(model, index);
     if (isEmpty) {
         model->addItem(sizeof(header), Types::FreeSpace, 0, UString("Free space"), UString(), UString(),
                        UByteArray(), body, UByteArray(), index);

@@ -450,6 +450,7 @@ SOURCES += uefitool_main.cpp \
  ../common/formats/lenovo/lenovo_area_table.cpp \
  ../common/formats/lenovo/lenovo_flash_map.cpp \
  ../common/formats/lenovo/lenovo_lenv.cpp \
+ ../common/formats/lenovo/lenovo_lenv_names.cpp \
  ../common/formats/lenovo/lenovo_obb_digest.cpp \
  ../common/formats/lenovo/lenovo_tcpa_block.cpp \
  ../common/formats/lenovo/lenovo_tpm_firmware.cpp \

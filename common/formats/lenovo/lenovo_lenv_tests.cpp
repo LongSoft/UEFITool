@@ -212,6 +212,120 @@ TEST_CASE("A LENV store of the newer form has its number of records in the upper
     }
 }
 
+TEST_CASE("A LENV record with a known GUID has a name")
+{
+    // C20E5755-1169-4C56-A48A-9824AB43xxxx, where the last two bytes are the number of the record
+    const std::string family("\x55\x57\x0E\xC2\x69\x11\x56\x4C\xA4\x8A\x98\x24\xAB\x43", 14);
+    const std::string keyboard = family + std::string("\x00\x07", 2);
+    const std::string unknown = family + std::string("\x00\x11", 2);
+    const std::string recovery("\x46\x8F\x44\x64\x23\x6E\x88\x42\x93\x49\xFD\xD8\x87\xC4\x0D\xE1", 16);
+    const std::string guids[] = { keyboard, unknown, recovery,
+                                  std::string(14, '\x11') + std::string("\x00\x07", 2) };
+    const char* const names[] = { "Keyboard ID", "", "OneKey Recovery data", "" };
+    std::string records;
+    for (size_t i = 0; i < 4; i++)
+        records += lenvRecord(0, "\x01").replace(0, 16, guids[i]);
+    const UByteArray image = lenvImage(lenvCopy(1, 4, 0x21, records));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex store = firstItem(model, Types::LenvStore);
+    REQUIRE(store.isValid());
+    REQUIRE(model.rowCount(store) == 5);
+    for (int i = 0; i < 4; i++) {
+        CAPTURE(i);
+        const UModelIndex record = model.index(i, 0, store);
+        const std::string name = names[i];
+        CHECK(str(model.text(record)) == name);
+        CHECK((str(model.info(record)).find("\nName: " + name + "\nData size: ") != std::string::npos)
+              == !name.empty());
+    }
+    CHECK(str(model.name(model.index(0, 0, store))) == "C20E5755-1169-4C56-A48A-9824AB430007");
+}
+
+static std::vector<UModelIndex> storesIn(const TreeModel & model)
+{
+    std::vector<UModelIndex> stores = childrenOf(model, model.parent(firstItem(model, Types::LenvStore)));
+    for (size_t i = stores.size(); i > 0; i--) {
+        if (model.type(stores[i - 1]) != Types::LenvStore)
+            stores.erase(stores.begin() + (std::ptrdiff_t)(i - 1));
+    }
+    return stores;
+}
+
+// A copy with a wrong checksum
+static std::string damaged(std::string copy)
+{
+    copy[0xE] = (char)(copy[0xE] ^ 1);
+    return copy;
+}
+
+TEST_CASE("The current one of two LENV store copies is the last one written with a right checksum")
+{
+    const std::string records = lenvRecord(0x11, "abc");
+    const std::string older = lenvCopy(7, 1, 0x21, records);
+    const std::string newer = lenvCopy(8, 1, 0x21, records);
+    const std::string unwritten = "LENV" + std::string(12, '\0') + std::string(0xFF0, '\xFF');
+    const char* const yes = "\nCurrent copy: Yes";
+    const char* const no = "\nCurrent copy: No";
+    const struct {
+        std::string first;
+        std::string second;
+        const char* lines[2];
+    } cases[] = {
+        { older, newer, { no, yes } },          { newer, older, { yes, no } },
+        { newer, newer, { no, yes } },          { older, damaged(newer), { yes, no } },
+        { damaged(older), newer, { no, yes } }, { damaged(newer), older, { no, yes } },
+        { newer, unwritten, { yes, no } },      { unwritten, older, { no, yes } },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const UByteArray image = lenvImage(cases[i].first + cases[i].second);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        const std::vector<UModelIndex> stores = storesIn(model);
+        REQUIRE(stores.size() == 2);
+        for (size_t copy = 0; copy < 2; copy++) {
+            CAPTURE(copy);
+            CHECK(str(model.info(stores[copy])).find(cases[i].lines[copy]) != std::string::npos);
+        }
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
+TEST_CASE("Nothing says which LENV store copy is current when none of two is right, or there is one")
+{
+    const std::string copy = lenvCopy(7, 1, 0x21, lenvRecord(0x11, "abc"));
+    const std::string unwritten = "LENV" + std::string(12, '\0') + std::string(0xFF0, '\xFF');
+    const std::string twoApart = copy + std::string(0x1000, '\xFF') + copy;
+    const std::string images[] = { copy, damaged(copy) + damaged(copy), unwritten + unwritten, twoApart };
+    for (size_t i = 0; i < sizeof(images) / sizeof(images[0]); i++) {
+        CAPTURE(i);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(lenvImage(images[i])) == U_SUCCESS);
+        const std::vector<UModelIndex> stores = storesIn(model);
+        REQUIRE_FALSE(stores.empty());
+        for (size_t s = 0; s < stores.size(); s++)
+            CHECK(str(model.info(stores[s])).find("Current copy") == std::string::npos);
+    }
+}
+
+TEST_CASE("Of three LENV store copies behind each other the first two belong together")
+{
+    const std::string records = lenvRecord(0x11, "abc");
+    const std::string copies =
+        lenvCopy(1, 1, 0x21, records) + lenvCopy(2, 1, 0x21, records) + lenvCopy(3, 1, 0x21, records);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(lenvImage(copies)) == U_SUCCESS);
+    const std::vector<UModelIndex> stores = storesIn(model);
+    REQUIRE(stores.size() == 3);
+    CHECK(str(model.info(stores[1])).find("\nCurrent copy: Yes") != std::string::npos);
+    CHECK(str(model.info(stores[2])).find("Current copy") == std::string::npos);
+}
+
 TEST_CASE("A LENV record of software licensing data shows its fields and the product key")
 {
     std::string data(20, '\0');

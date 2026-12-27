@@ -3,7 +3,7 @@
 A store of settings that Lenovo's firmware keeps outside of the UEFI variables, with the tag `LENV`.
 
 - **Code:** `lenovo_lenv.h` has the structures with all their fields, `lenovo_lenv.cpp` the parser,
-  `lenovo_lenv_tests.cpp` the tests.
+  `lenovo_lenv_names.cpp` the names of the records, `lenovo_lenv_tests.cpp` the tests.
 - **Items:** one item for each copy of the store, with its records below it.
 
 | Item type | Subtype | Shown as |
@@ -37,7 +37,7 @@ XOR key: 00h
 Checksum: 0000h, the store is empty
 ```
 
-In a flash dump, each record is an item with its GUID as its name.
+In a flash dump, each record is an item with its GUID as its name, and what it holds as its text where that is known.
 
 ## Layout
 
@@ -55,6 +55,11 @@ marks a locked record, which the firmware doesn't change anymore.
 
 All bytes behind the header are XORed with `Key`. So the tree shows the records as decoded data of the store, in the same
 way as it shows what was decompressed.
+
+The firmware writes the copies in turn and gives each new one the next sequence number. The current copy is the one with the
+higher number, or the second one if both numbers are the same. If its checksum is wrong, the firmware reads the other one.
+
+Most GUIDs differ only in their last two bytes, which number the records.
 
 ## How it is found
 
@@ -81,11 +86,12 @@ By the tag at the start of a 4 KB block of a raw area. The tag anywhere else is 
 
 ## Not done yet
 
-Nothing tells which of the two copies is the current one. The higher sequence number most likely is.
+Nothing.
 
 ## Not known
 
-- What the other records mean.
+- What the records without a name hold.
+- Whether the newer form chooses the current copy by the same rule. It is shown by this rule.
 - What the 2 in the header of the newer form means. It might be a version.
 
 ## For the image builder

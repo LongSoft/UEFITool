@@ -19,6 +19,7 @@
 #include "../../messages.h"
 #include "../../treemodel.h"
 #include "../../ubytearray.h"
+#include "../../ustring.h"
 
 struct ParserContext;
 struct RawAreaSearch;
@@ -73,6 +74,9 @@ typedef struct MSDM_DATA_ {
 
 // Restore previous packing rules
 #pragma pack(pop)
+
+// What a record holds by its GUID, or an empty text when that isn't known
+UString lenvRecordName(const EFI_GUID & guid);
 
 // The size of the copy of a store at the offset, or 0 if there is none
 UINT32 lenovoLenvStoreSize(RawAreaSearch & search, const UINT32 offset);
