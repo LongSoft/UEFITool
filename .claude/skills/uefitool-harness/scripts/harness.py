@@ -2730,6 +2730,19 @@ def utef_cases(extract, work, path, image):
             refuses('missing image', [], 'cannot read', missing + '.bin')]
 
 
+def many_names_case(extract, work):
+    """unpack numbers the items of one name, however many there are: a case of cmd_cli"""
+    import make_crafted as mc
+    guid, count = '55555555-0000-0000-0000-000000000000', 1005
+    path = os.path.join(work, 'many.bin')
+    with open(path, 'wb') as f:
+        f.write(mc.volume([mc.ffs_file(guid, 0x01, b'%08d' % n) for n in range(count)], size=0x10000))
+    name = os.path.join(path + '.dump', 'File_Raw_%s' % guid)
+    return ('unpack: many of one name', [extract, path, 'unpack'], True,
+            {name + '_body.bin': b'%08d' % 0, name + '_001_body.bin': b'%08d' % 1,
+             '%s_%d_body.bin' % (name, count - 1): b'%08d' % (count - 1)}, None)
+
+
 def volume_dump_cases(extract, work):
     """Dumps of several items without output folders, and of volumes by their GUID: cases of cmd_cli. The GUID
     database of the working directory names one of the files, which its GUID must still select."""
@@ -3145,7 +3158,8 @@ def cmd_cli(a):
         shutil.copyfile(typed, os.path.join(work, 'only an image.bin'))
         cases += (usage_cases(extract, os.path.join(work, 'only an image.bin'))
                   + volume_dump_cases(extract, work) + search_cases(extract, work, typed)
-                  + long_name_cases(extract, work, dump_image) + utef_cases(extract, work, typed, dump_image))
+                  + long_name_cases(extract, work, dump_image) + utef_cases(extract, work, typed, dump_image)
+                  + [many_names_case(extract, work)])
         try:
             for name, cmd, succeeds, files, stdout in cases:
                 r = subprocess.run(cmd, cwd=work, capture_output=True, timeout=120)

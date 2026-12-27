@@ -515,23 +515,16 @@ USTATUS UEFIDumper::recursiveDump(const UModelIndex & index)
     if (!index.isValid())
         return U_INVALID_PARAMETER;
 
-    // Construct file name
-    UString orgName = dumpPath + UString("/") + uniqueItemName(index);
+    // Names that are taken get a number of three digits or more. The last one of each name is kept, as an image
+    // can have thousands of items with the same
+    const UString orgName = dumpPath + UString("/") + uniqueItemName(index);
+    int & number = lastNumbers[uToUtf8(orgName)];
     UString name = orgName;
-    // Names that are taken get a number of three digits
-    const int lastNumber = 999;
-    bool nameFound = false;
-    for (int i = 1; i <= lastNumber; ++i) {
-        if (!isExistOnFs(name + UString("_info.txt"))) {
-            nameFound = true;
-            break;
-        }
-        name = orgName + UString("_") + usprintf("%03d", i);
-    }
-
-    if (!nameFound) {
-        std::cout << "Cannot find unique name for \"" << orgName.toLocal8Bit() << "\"." << std::endl;
-        return U_ITEM_NOT_FOUND;
+    if (number > 0)
+        name += usprintf("_%03d", number);
+    while (isExistOnFs(name + UString("_info.txt"))) {
+        number++;
+        name = orgName + usprintf("_%03d", number);
     }
 
     // Add header and body only for leaf sections

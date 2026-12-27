@@ -15,7 +15,9 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #ifndef FFSDUMPER_H
 #define FFSDUMPER_H
 
+#include <map>
 #include <set>
+#include <string>
 #include <vector>
 
 #include "../common/basetypes.h"
@@ -99,6 +101,7 @@ private:
     FfsReport ffsReport;
 
     UString dumpPath;
+    std::map<std::string, int> lastNumbers; // Of the items with the same name
     UByteArray currentBuffer;
     bool initialized;
     bool dumped;
