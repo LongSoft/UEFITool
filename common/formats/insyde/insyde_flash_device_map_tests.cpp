@@ -126,11 +126,13 @@ TEST_CASE("The checksum of a map covers its header")
     CHECK(holds(model, firstItem(model, Types::InsydeFlashDeviceMapStore), "h, valid"));
 }
 
-TEST_CASE("The hash of an area is verified unless the entry says it can be modified")
+TEST_CASE("The hash of an area is verified unless the entry says that it can be modified or is ignored")
 {
     std::string changed = entryOf(BOOT_VOLUME, 0);
     changed[changed.size() - 1] = (char)(changed[changed.size() - 1] ^ 1);
-    const std::string entries = entryOf(BOOT_VOLUME, 0, 0x100) + changed + entryOf(BOOT_VOLUME, 1);
+    std::string ignored = changed;
+    put(ignored, offsetof(INSYDE_FLASH_DEVICE_MAP_ENTRY, Attributes), 2, 4);
+    const std::string entries = entryOf(BOOT_VOLUME, 0, 0x100) + changed + entryOf(BOOT_VOLUME, 1) + ignored;
     std::string map = mapOf(entries);
     const UINT32 imageAddress = 0xFFFEF000; // Of its 11000h bytes below 4 GB
     put(map, offsetof(INSYDE_FLASH_DEVICE_MAP_HEADER, FdBaseAddress), imageAddress, 8);
@@ -139,7 +141,7 @@ TEST_CASE("The hash of an area is verified unless the entry says it can be modif
     FfsParser parser(&model);
     REQUIRE(parser.parse(image) == U_SUCCESS);
     const UModelIndex index = firstItem(model, Types::InsydeFlashDeviceMapStore);
-    REQUIRE(model.rowCount(index) == 3);
+    REQUIRE(model.rowCount(index) == 4);
     const UINT8 results[] = { IntegrityResults::Valid, IntegrityResults::Invalid };
     for (int i = 0; i < 2; i++) {
         const std::vector<INTEGRITY_RECORD> integrity = integrityOf(model, model.index(i, 0, index));
@@ -148,8 +150,11 @@ TEST_CASE("The hash of an area is verified unless the entry says it can be modif
     }
     CHECK(storedHashes(model, model.index(0, 0, index), image) == "SHA-256 at 34h over 100h+80h: right\n");
     CHECK(storedHashes(model, model.index(1, 0, index), image) == "SHA-256 at 34h over 0h+80h: wrong\n");
-    CHECK(integrityOf(model, model.index(2, 0, index)).empty());
-    CHECK(storedHashes(model, model.index(2, 0, index), image).empty());
+    CHECK(holds(model, model.index(3, 0, index), "\nAttributes: 00000002h (EntryIgnored, HashIgnored)\n"));
+    for (int i = 2; i < 4; i++) {
+        CHECK(integrityOf(model, model.index(i, 0, index)).empty());
+        CHECK(storedHashes(model, model.index(i, 0, index), image).empty());
+    }
     CHECK(messageCount(parser, "hash mismatch") == 1);
     CHECK(messageCount(parser, "Insyde protected range [0h:80h] hash mismatch") == 1);
 

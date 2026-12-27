@@ -198,7 +198,8 @@ static void addEntry(ParserContext & context, const INSYDE_FLASH_DEVICE_MAP_HEAD
         & ~(UINT32)(INSYDE_FLASH_DEVICE_MAP_ENTRY_ATTRIBUTE_IGNORED
                     | INSYDE_FLASH_DEVICE_MAP_ENTRY_ATTRIBUTE_MODIFIABLE);
     const char* entryState = isIgnored ? "EntryIgnored" : "EntryValid";
-    const char* hashState = isModifiable ? "HashIgnored" : "HashVerified";
+    const bool isHashUsed = !isIgnored && !isModifiable;
+    const char* hashState = isHashUsed ? "HashVerified" : "HashIgnored";
     std::vector<UString> attributes;
     attributes.push_back(UString(entryState));
     attributes.push_back(UString(hashState));
@@ -222,7 +223,7 @@ static void addEntry(ParserContext & context, const INSYDE_FLASH_DEVICE_MAP_HEAD
     const UModelIndex index =
         context.model->addItem(offset, Types::InsydeFlashDeviceMapEntry, 0, regionName(guid), UString(),
                                info.lines(), data.mid(offset, sizeof(entry)), hash, UByteArray(), parent);
-    if (isModifiable || !isUsedRange(address, (UINT32)entry.RegionSize))
+    if (!isHashUsed || !isUsedRange(address, (UINT32)entry.RegionSize))
         return;
     if (!hasProtectedRanges) {
         context.securityInfo +=

@@ -49,7 +49,7 @@ The GUID tells what an area holds. Those that are known are the name of the entr
 ## What is verified
 
 - The checksum of the header, with the result in the info.
-- The hash of every area that has an address and a size and whose entry isn't marked as modifiable. The areas are listed
+- The hash of every area that has an address and a size and whose entry isn't marked as modifiable or ignored. The areas are listed
   in the Security tab.
 
 An image can hold the BIOS or its boot block twice, each with a map of its own, and the addresses in both are the same. An
