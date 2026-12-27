@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "../../../tests/unit/image_helpers.h"
+#include "../../../tests/unit/parsed_image.h"
 #include "../../../tests/unit/unit_tests.h"
 #include "../../ffsparser.h"
 #include "../../parserinvariants.h"
@@ -115,6 +116,101 @@ static std::string ifwi17ImageWith(const UINT16 regionNumber, const std::string 
         + padTo(dataPartition, 0x2000, '\xFF')
         + bootPartition
         + ffsVolume(std::vector<std::string>(), 0x2000);
+}
+
+// The header of an IFWI 1.7 layout with its checksum, which has the size of its temp page as given
+static std::string ifwi17Header(const UINT32 dataOffset, const UINT32 bootOffset, const UINT32 tempPageSize)
+{
+    std::string header(sizeof(IFWI_17_LAYOUT_HEADER), '\0');
+    header.replace(0, 0x10, 0x10, '\xFF');
+    put(header, offsetof(IFWI_17_LAYOUT_HEADER, HeaderSize), sizeof(IFWI_17_LAYOUT_HEADER) - 0x10, 2);
+    put(header, offsetof(IFWI_17_LAYOUT_HEADER, DataPartition.Offset), dataOffset, 4);
+    put(header, offsetof(IFWI_17_LAYOUT_HEADER, DataPartition.Size), 0x2000, 4);
+    put(header, offsetof(IFWI_17_LAYOUT_HEADER, BootPartition), bootOffset, 4);
+    put(header, offsetof(IFWI_17_LAYOUT_HEADER, BootPartition) + 4, 0x2000, 4);
+    put(header, offsetof(IFWI_17_LAYOUT_HEADER, TempPage.Size), tempPageSize, 4);
+    const UINT32 crc =
+        (UINT32)crc32(0, reinterpret_cast<const UINT8*>(header.data() + 0x10), (uInt)header.size() - 0x10);
+    put(header, offsetof(IFWI_17_LAYOUT_HEADER, Checksum), crc, 4);
+    return header;
+}
+
+TEST_CASE("A copy of the IFWI 1.7 header is an item, and both say whether they are the same")
+{
+    const std::string header = ifwi17Header(0x2000, 0x4000, 0);
+    const std::string other = ifwi17Header(0x2000, 0x4000, 0x1000);
+    std::string damaged = header;
+    damaged[0x20] ^= 1;
+    const struct {
+        std::string copy;
+        size_t offset;
+        const char* state; // Nothing for bytes that are no copy
+    } cases[] = {
+        { header, 0x1000, "identical" },
+        // Some layouts have it 6 bytes in front of its page
+        { header, 0xFFA, "identical" },
+        { other, 0x1000, "differs" },
+        { other, 0xFFA, "differs" },
+        { damaged, 0x1000, "" },
+        { header, 0x1008, "" },
+        { std::string(sizeof(IFWI_17_LAYOUT_HEADER), '\xFF'), 0x1000, "" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string layout = padTo(header, 0x2000, '\xFF');
+        layout.replace(cases[i].offset, cases[i].copy.size(), cases[i].copy);
+        std::vector<std::vector<UINT16>> regions;
+        regions.push_back(region(Subtypes::BiosRegion, 7, 8));
+        regions.push_back(region(Subtypes::MeRegion, 1, 6));
+        const UByteArray image =
+            toBytes(intelDescriptor(regions)
+                    + layout
+                    + padTo(meRegionFile(std::string(0x10, '\xFF'), 0x20).substr(0x10, 0x1000), 0x2000, '\xFF')
+                    + padTo(bpdtPartition(std::string(0x1000, 'b')), 0x2000, '\xFF')
+                    + ffsVolume(std::vector<std::string>(), 0x2000));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        const UModelIndex primary = firstItem(model, Types::IfwiHeader);
+        REQUIRE(primary.isValid());
+        CHECK(str(itemSubtypeToUString(Types::IfwiHeader, model.subtype(primary))) == "Primary");
+        const std::string state = cases[i].state;
+        const std::string inPrimary = str(usprintf("\nBackup header at %Xh: ", (UINT32)cases[i].offset));
+        CHECK((str(model.info(primary)).find(inPrimary + state) != std::string::npos) == !state.empty());
+        const size_t headers = state.empty() ? 1 : 2;
+        CHECK(countItems(model, Types::IfwiHeader) == headers);
+        CHECK(countItems(model, Types::FptStore) == 1);
+        CHECK(countItems(model, Types::BpdtStore) == 1);
+        if (state.empty())
+            continue;
+        // Behind the padding between the two
+        const UModelIndex backup = model.index(2, 0, model.parent(primary));
+        REQUIRE(model.type(backup) == Types::IfwiHeader);
+        CHECK(str(model.name(backup)) == "IFWI 1.7 header");
+        CHECK(str(itemSubtypeToUString(Types::IfwiHeader, model.subtype(backup))) == "Backup");
+        CHECK(model.offset(backup) == cases[i].offset);
+        CHECK(textOf(model.body(backup)) == cases[i].copy);
+        const std::string info = str(model.info(backup));
+        CHECK(info.find("\nPrimary header at 0h: " + state) != std::string::npos);
+        CHECK(info.find("\nHeader size: 40h\n") != std::string::npos);
+        CHECK(info.find(", valid\nData partition offset: 2000h\n") != std::string::npos);
+        const std::string tempPage = state == "identical" ? "\nTemp page size: 0h" : "\nTemp page size: 1000h";
+        CHECK(info.find(tempPage) != std::string::npos);
+    }
+}
+
+TEST_CASE("Bytes of a partition are no copy of the IFWI 1.7 header")
+{
+    const std::string header = ifwi17Header(0x1000, 0x3000, 0);
+    std::string image = ifwi17ImageWith(Subtypes::IeRegion, padTo(header, 0x2000, '\x90'));
+    image.replace(0x1000, header.size(), header);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(toBytes(image)) == U_SUCCESS);
+    CHECK(countItems(model, Types::IfwiHeader) == 1);
+    CHECK(countItems(model, Types::IfwiPartition) == 2);
+    CHECK_FALSE(hasMessage(parser, "IFWI partition"));
 }
 
 TEST_CASE("The data partition of an OSSE region has a partition table only where its signature is")

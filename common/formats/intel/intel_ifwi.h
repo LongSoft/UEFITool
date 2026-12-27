@@ -58,6 +58,9 @@ typedef struct IFWI_17_LAYOUT_HEADER_ {
 // The partition tables of the layout stand twice, the second copy FPT_BACKUP_DISTANCE behind the first
 #define IFWI_17_FLAG_REDUNDANT 0x01
 
+// Where the copy of the header lies, with the flag or without it. Some headers of 58h bytes have it 6 bytes early
+static const UINT32 Ifwi17BackupOffsets[] = { 0x1000, 0xFFA };
+
 // Restore previous packing rules
 #pragma pack(pop)
 

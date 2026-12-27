@@ -11,7 +11,8 @@ empty or holds program code.
 
 | Item type | Subtype | Shown as |
 |-----------|---------|----------|
-| `IfwiHeader` | none | IFWI header, "IFWI 1.6 header" or "IFWI 1.7 header" |
+| `IfwiHeader` | none | IFWI header, "IFWI 1.6 header" |
+| `IfwiHeader` | `PrimaryIfwiHeader`, `BackupIfwiHeader` | IFWI header, "IFWI 1.7 header" |
 | `IfwiPartition` | `DataIfwiPartition` | IFWI partition, "Data partition" |
 | `IfwiPartition` | `BootIfwiPartition` | IFWI partition, "Boot partition" |
 | `IfwiPartition` | `DataPadding` | IFWI partition, "Temp page" |
@@ -30,7 +31,9 @@ empty or holds program code.
 
 ```
 Name                     Type            Subtype
-IFWI 1.7 header          IFWI header
+IFWI 1.7 header          IFWI header     Primary
+Padding                  Padding         Empty (FFh)
+IFWI 1.7 header          IFWI header     Backup
 Padding                  Padding         Empty (FFh)
 Boot partition           IFWI partition  Boot
   BPDT partition table   BPDT store
@@ -44,14 +47,15 @@ Padding                  Padding         Empty (FFh)
 The info of the header:
 
 ```
+Backup header at 1000h: identical
 Header size: 48h
 Flags: 00h
 Reserved: 00h
 Checksum: 46326651h, valid
 Data partition offset: 216000h
 Data partition size: 8B000h
-Boot1 partition offset: 1000h
-Boot1 partition size: 215000h
+Boot1 partition offset: 2000h
+Boot1 partition size: 214000h
 ...
 Temp page offset: 0h
 Temp page size: 0h
@@ -93,6 +97,8 @@ IFWI 1.7:
 - **Header size:** 40h is the usual size; 48h adds the error log, which is also the ELOG partition of the data
   partition and gets no item of its own.
 - **Flags:** bit 0 of IFWI 1.7 says the partition tables stand twice, the copy 1000h bytes behind the first.
+- **Backup header:** many IFWI 1.7 layouts whose first partition begins at 2000h have a copy of the header at 1000h,
+  with bit 0 of the flags or without it. Some with a header size of 58h have it at FFAh, 6 bytes early.
 - **Unused entries:** a boot partition or temp page with an offset of 0 or FFFFFFFFh is unused.
 
 ## Messages
@@ -121,6 +127,9 @@ Looking for the layout of an ME region adds ME-003 to ME-006, which are listed w
   the region only means the region doesn't have that layout.
 - The header of IFWI 1.7 takes the declared size only when it ends before the data partition and inside the
   region, so a broken field can't push every partition out.
+- A backup header is looked for only where no partition lies. It has to be the same as the first one, or have its
+  size and a checksum that holds, so that a copy still shows when one of the two was changed. Each says in its info
+  whether the other one is the same.
 - Partitions are placed in offset order. One that overlaps the header is skipped, one that runs past the region is
   cut at its end, and the gaps between them are paddings.
 - A boot partition of IFWI 1.7 that starts with a partition table is parsed as one. A data partition of IFWI 1.7

@@ -73,6 +73,9 @@ bool isOsseRegion(const UByteArray & region)
         && (signature == BPDT_GREEN_SIGNATURE || signature == BPDT_YELLOW_SIGNATURE);
 }
 
+static void addIfwi17Backup(ParserContext & context, const UByteArray & region, const IFWI_HEADER_ENTRY & place,
+                            const UModelIndex & parent);
+
 struct IfwiPartitionInfo {
     IFWI_HEADER_ENTRY ptEntry;
     UINT8 type;
@@ -241,6 +244,10 @@ static void addIfwiPartitions(ParserContext & context, const UByteArray & region
             addPadding(context.model, entry.ptEntry.Offset, partition, parent);
             continue;
         }
+        if (entry.type == Types::IfwiHeader) {
+            addIfwi17Backup(context, region, entry.ptEntry, parent);
+            continue;
+        }
 
         UString name("Temp page");
         if (entry.subtype == Subtypes::DataIfwiPartition)
@@ -299,22 +306,108 @@ static USTATUS parseIfwi16Region(ParserContext & context, const UByteArray & reg
 }
 
 // The checksum is a CRC32 of HeaderSize bytes from the end of the ROM bypass vector, with the checksum zeroed. A
-// size that leaves the checksum out or runs past the region can't be verified
-static void addIfwi17Checksum(ItemInfo & info, const UByteArray & region, const IFWI_17_LAYOUT_HEADER & header)
+// size that leaves the checksum out or runs past the data gives none
+static bool calculateIfwi17Checksum(const UByteArray & data, const IFWI_17_LAYOUT_HEADER & header,
+                                    UINT32 & checksum)
 {
     const UINT32 start = sizeof(header.RomBypassVector);
     const UINT32 checksumEnd = offsetof(IFWI_17_LAYOUT_HEADER, Checksum) + sizeof(header.Checksum);
     const UINT64 end = (UINT64)start + header.HeaderSize;
-    if (end < checksumEnd || end > (UINT64)region.size()) {
-        info.text("Checksum", usprintf("%08Xh, not verified, header size is invalid", header.Checksum));
-        return;
-    }
-
+    if (end < checksumEnd || end > (UINT64)data.size())
+        return false;
     const UByteArray covered =
-        withZeroedField(region.mid(start, header.HeaderSize), offsetof(IFWI_17_LAYOUT_HEADER, Checksum) - start,
+        withZeroedField(data.mid(start, header.HeaderSize), offsetof(IFWI_17_LAYOUT_HEADER, Checksum) - start,
                         sizeof(header.Checksum));
     const UINT8* bytes = reinterpret_cast<const UINT8*>(covered.constData());
-    info.checksum("Checksum", header.Checksum, (UINT32)crc32(0, bytes, (UINT32)covered.size()), 8);
+    checksum = (UINT32)crc32(0, bytes, (UINT32)covered.size());
+    return true;
+}
+
+static void addIfwi17Checksum(ItemInfo & info, const UByteArray & data, const IFWI_17_LAYOUT_HEADER & header)
+{
+    UINT32 computed = 0;
+    if (calculateIfwi17Checksum(data, header, computed))
+        info.checksum("Checksum", header.Checksum, computed, 8);
+    else
+        info.text("Checksum", usprintf("%08Xh, not verified, header size is invalid", header.Checksum));
+}
+
+// What the fields of an IFWI 1.7 header at the start of the data say, with all its bytes behind it
+static void addIfwi17Fields(ItemInfo & info, const UByteArray & data, const IFWI_17_LAYOUT_HEADER & header,
+                            const UINT32 headerSize)
+{
+    info.hex("Header size", header.HeaderSize);
+    info.hex("Flags", header.Flags, 2);
+    info.hex("Reserved", header.Reserved, 2);
+    addIfwi17Checksum(info, data, header);
+    addIfwiPartitionEntries(info, header.DataPartition, header.BootPartition);
+    info.hex("Temp page offset", header.TempPage.Offset);
+    info.hex("Temp page size", header.TempPage.Size);
+    IFWI_HEADER_ENTRY errorLog;
+    const bool hasErrorLog = headerSize >= sizeof(IFWI_17_LAYOUT_HEADER) + sizeof(IFWI_HEADER_ENTRY)
+        && ByteReader(data).read(sizeof(IFWI_17_LAYOUT_HEADER), errorLog);
+    if (hasErrorLog) {
+        info.hex("Error log offset", errorLog.Offset);
+        info.hex("Error log size", errorLog.Size);
+    }
+}
+
+// Whether the bytes are a header like the first one: the same, or one of its size with a checksum that holds
+static bool isIfwi17Backup(const UByteArray & data, const UByteArray & primary)
+{
+    if (data == primary)
+        return true;
+    IFWI_17_LAYOUT_HEADER header;
+    IFWI_17_LAYOUT_HEADER first;
+    const bool isOfItsSize = ByteReader(data).read(0, header)
+        && ByteReader(primary).read(0, first)
+        && header.HeaderSize == first.HeaderSize;
+    UINT32 checksum = 0;
+    return isOfItsSize && calculateIfwi17Checksum(data, header, checksum) && header.Checksum == checksum;
+}
+
+// The place of the copy of the header, in the gap between the header and the partitions, or 0 without one
+static UINT32 findIfwi17Backup(const UByteArray & region, const UByteArray & primary,
+                               const std::vector<IfwiPartitionInfo> & partitions)
+{
+    const UINT32 size = (UINT32)primary.size();
+    for (size_t i = 0; i < sizeof(Ifwi17BackupOffsets) / sizeof(Ifwi17BackupOffsets[0]); i++) {
+        const UINT32 offset = Ifwi17BackupOffsets[i];
+        bool isFree = offset >= size;
+        for (size_t j = 0; j < partitions.size(); j++) {
+            const IFWI_HEADER_ENTRY & entry = partitions[j].ptEntry;
+            const bool isApart = entry.Offset >= offset + size || (UINT64)entry.Offset + entry.Size <= offset;
+            isFree = isFree && isApart;
+        }
+        if (isFree && isIfwi17Backup(region.mid(offset, size), primary))
+            return offset;
+    }
+    return 0;
+}
+
+// Says in the info of one header whether the other one is the same
+static void addComparison(ItemInfo & info, const char* other, const UINT32 offset, const bool identical)
+{
+    const UString label = UString(other) + usprintf(" header at %Xh", offset);
+    UString value("differs");
+    if (identical)
+        value = UString("identical");
+    info.text(label.toLocal8Bit(), value);
+}
+
+static void addIfwi17Backup(ParserContext & context, const UByteArray & region, const IFWI_HEADER_ENTRY & place,
+                            const UModelIndex & parent)
+{
+    const UByteArray data = region.mid(place.Offset, place.Size);
+    IFWI_17_LAYOUT_HEADER header;
+    if (!ByteReader(data).read(0, header))
+        return;
+    ItemInfo info;
+    addComparison(info, "Primary", 0, data == region.left(place.Size));
+    addIfwi17Fields(info, data, header, place.Size);
+    (void)context.model->addItem(place.Offset, Types::IfwiHeader, Subtypes::BackupIfwiHeader,
+                                 UString("IFWI 1.7 header"), UString(), info.lines(), UByteArray(), data,
+                                 UByteArray(), parent);
 }
 
 static USTATUS parseIfwi17Region(ParserContext & context, const UByteArray & region, const UModelIndex & parent,
@@ -339,28 +432,22 @@ static USTATUS parseIfwi17Region(ParserContext & context, const UByteArray & reg
     if (declaredSizeFits)
         headerSize = declaredSize;
 
-    ItemInfo info;
-    info.hex("Header size", header.HeaderSize);
-    info.hex("Flags", header.Flags, 2);
-    info.hex("Reserved", header.Reserved, 2);
-    addIfwi17Checksum(info, region, header);
-    addIfwiPartitionEntries(info, header.DataPartition, header.BootPartition);
-    info.hex("Temp page offset", header.TempPage.Offset);
-    info.hex("Temp page size", header.TempPage.Size);
-    IFWI_HEADER_ENTRY errorLog;
-    const bool hasErrorLog = headerSize >= sizeof(IFWI_17_LAYOUT_HEADER) + sizeof(IFWI_HEADER_ENTRY)
-        && reader.read(sizeof(IFWI_17_LAYOUT_HEADER), errorLog);
-    if (hasErrorLog) {
-        info.hex("Error log offset", errorLog.Offset);
-        info.hex("Error log size", errorLog.Size);
-    }
-    index = context.model->addItem(0, Types::IfwiHeader, 0, UString("IFWI 1.7 header"), UString(), info.lines(),
-                                   UByteArray(), region.left(headerSize), UByteArray(), parent);
-
     std::vector<IfwiPartitionInfo> partitions = ifwiPartitions(header.DataPartition, header.BootPartition);
     if (ifwiEntryUsed(header.TempPage))
         partitions.push_back(ifwiPartition(Types::IfwiPartition, Subtypes::DataPadding, header.TempPage.Offset,
                                            header.TempPage.Size));
+    const UByteArray primary = region.left(headerSize);
+    const UINT32 backupOffset = findIfwi17Backup(region, primary, partitions);
+
+    ItemInfo info;
+    if (backupOffset > 0) {
+        addComparison(info, "Backup", backupOffset, region.mid(backupOffset, headerSize) == primary);
+        partitions.push_back(ifwiPartition(Types::IfwiHeader, 0, backupOffset, headerSize));
+    }
+    addIfwi17Fields(info, region, header, headerSize);
+    index = context.model->addItem(0, Types::IfwiHeader, Subtypes::PrimaryIfwiHeader, UString("IFWI 1.7 header"),
+                                   UString(), info.lines(), UByteArray(), primary, UByteArray(), parent);
+
     const std::vector<IfwiPartitionInfo> map =
         ifwiPartitionMap(context, partitions, headerSize, (UINT32)region.size(), ifwi17Messages, index);
     const bool redundant = (header.Flags & IFWI_17_FLAG_REDUNDANT) != 0;

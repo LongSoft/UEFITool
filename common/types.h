@@ -479,6 +479,12 @@ enum IfwiPartitionSubtypes {
     BootIfwiPartition,
 };
 
+// Of IFWI 1.7. The header of IFWI 1.6 has no copy
+enum IfwiHeaderSubtypes {
+    PrimaryIfwiHeader = 226,
+    BackupIfwiHeader,
+};
+
 enum FptEntrySubtypes {
     ValidFptEntry = 220,
     InvalidFptEntry,

@@ -378,6 +378,12 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
             if (subtype == Subtypes::InvalidFptEntry)
                 return UString("Invalid");
             break;
+        case Types::IfwiHeader:
+            if (subtype == Subtypes::PrimaryIfwiHeader)
+                return UString("Primary");
+            if (subtype == Subtypes::BackupIfwiHeader)
+                return UString("Backup");
+            break;
         case Types::FptStore:
             if (subtype == Subtypes::PrimaryFptStore)
                 return UString("Primary");
