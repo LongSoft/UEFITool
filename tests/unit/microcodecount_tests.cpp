@@ -411,6 +411,27 @@ TEST_CASE("The new tree has the new updates and entries, and each leads to its u
     CHECK(differencesTo(removed, imageOf({ first }, 0xC00, fitOf({ 0, UNUSED }, 0x50))) != "");
 }
 
+TEST_CASE("The FIT follows an update that stays between one that comes and one that goes")
+{
+    // All have the same size, so the FIT has the same bytes as before, and its entries lead to other updates
+    const std::string fit = fitOf({ 0, 0x400, 0x800 }, 0x50);
+    const std::string image = imageOf({ first, second, third }, 0x400, fit);
+    Recounted later(image);
+    later.remove(0x800).insert(0x400, InsertPlaces::Before, added);
+    const std::string laterImage = imageOf({ first, added, second }, 0x400, fit);
+    later.check(laterImage);
+    CHECK(differencesTo(later, laterImage) == "");
+
+    Recounted earlier(image);
+    earlier.remove(0).insert(0x800, InsertPlaces::Behind, added);
+    const std::string earlierImage = imageOf({ second, third, added }, 0x400, fit);
+    earlier.check(earlierImage);
+    CHECK(differencesTo(earlier, earlierImage) == "");
+    CHECK(differencesTo(earlier, imageOf({ third, second, added }, 0x400, fit)) != "");
+    CHECK(differencesTo(earlier, imageOf({ second, third, added }, 0x400, fitOf({ 0x400, 0, 0x800 }, 0x50)))
+          != "");
+}
+
 TEST_CASE("A new update can be at an empty place that the FIT lists, and at no other one")
 {
     const std::string empty(0x400, '\xFF');

@@ -122,6 +122,7 @@ private:
     void addContent(const TreeModel & model, const UModelIndex & parent, const bool withRoom,
                     std::vector<UModelIndex> & items) const;
     void markHolders(const UModelIndex & index);
+    void markFits(const UModelIndex & index);
     void addDifference(const UModelIndex & oldItem, const UModelIndex & newItem, const UString & text);
     void addInsertions(const UModelIndex & index, const UINT8 place, std::vector<ExpectedItem> & items) const;
     bool isAtListedPlace(const UModelIndex & fit, const ItemInsertion & insertion);

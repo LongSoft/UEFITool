@@ -109,6 +109,8 @@ TreeComparison::TreeComparison(const TreeModel & before, const TreeModel & after
             holders.insert(index.internalPointer());
         markHolders(index);
     }
+    if (hasOtherUpdates)
+        markFits(oldModel.index(0, 0));
     for (size_t i = 0; i < changes.kept.size(); i++)
         keptItems.insert(changes.kept[i].internalPointer());
     oldPlaces.keep(changes.kept);
@@ -120,6 +122,18 @@ TreeComparison::TreeComparison(const TreeModel & before, const TreeModel & after
         otherHeaders.insert(logged.otherHeaders[i].internalPointer());
     for (size_t i = 0; i < logged.newVersions.size(); i++)
         newVersions.insert(logged.newVersions[i].internalPointer());
+}
+
+// With updates of the same size, a FIT can keep its bytes while its entries lead to other updates. So its entries
+// are always compared by what they lead to, and never taken for the same by their rows
+void TreeComparison::markFits(const UModelIndex & index)
+{
+    if (oldModel.type(index) == Types::IntelFit) {
+        holders.insert(index.internalPointer());
+        markHolders(index);
+    }
+    for (int i = 0; i < oldModel.rowCount(index); i++)
+        markFits(oldModel.index(i, 0, index));
 }
 
 void TreeComparison::collectSplitRests(const UModelIndex & index)
