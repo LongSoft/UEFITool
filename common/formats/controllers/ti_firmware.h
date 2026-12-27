@@ -31,6 +31,7 @@ struct RawAreaSearch;
 #define TI_FIRMWARE_MAX_CODE_OFFSET 0x10000
 #define TI_FIRMWARE_MIN_CODE_SIZE   0x100
 #define TI_FIRMWARE_MAX_CODE_SIZE   0x100000
+#define TI_FIRMWARE_NO_VERSION      0xFFFFFFFFUL // Erased
 
 typedef struct TI_FIRMWARE_HEADER_ {
     LE_UINT32 Signature;

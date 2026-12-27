@@ -48,9 +48,14 @@ USTATUS parseTiFirmware(ParserContext & context, const UByteArray & data, const 
         return U_INVALID_PARAMETER;
     ControllerFirmwareInfo item("TI USB-C controller firmware", Types::UsbcControllerFirmware,
                                 Subtypes::TiControllerFirmware);
-    item.text =
-        usprintf("%04X.%02X.%02X", header.Version >> 16, (UINT8)(header.Version >> 8), (UINT8)header.Version);
-    item.info.text("Version", item.text);
+    if (header.Version == TI_FIRMWARE_NO_VERSION) {
+        item.info.text("Version", "not set");
+    }
+    else {
+        item.text =
+            usprintf("%04X.%02X.%02X", header.Version >> 16, (UINT8)(header.Version >> 8), (UINT8)header.Version);
+        item.info.text("Version", item.text);
+    }
     item.info.hex("Code offset", header.CodeOffset);
     item.info.size("Code size", header.CodeSize);
     addControllerFirmware(context, data, localOffset, parent, item);

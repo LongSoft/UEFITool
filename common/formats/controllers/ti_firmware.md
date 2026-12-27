@@ -80,6 +80,7 @@ CTRL-011 to CTRL-013, listed in `messages.md`.
 ## Decisions
 
 - **The hash behind a chain counts only when it is valid.** Nothing else tells it from the data that follows some firmware.
+- **An erased version is said to be not set.** The firmware next to that of a Thunderbolt controller has none.
 - **The blocks of a chain are no items**, because they are cut for the transfer to the controller, not by what they hold.
 
 ## Not done yet

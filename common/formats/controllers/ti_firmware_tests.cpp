@@ -61,6 +61,23 @@ TEST_CASE("TI USB-C controller firmware ends behind its code")
     }
 }
 
+TEST_CASE("An erased version of TI USB-C controller firmware is said to be not set")
+{
+    std::string firmware(0x480 + 0x300, '\x5A');
+    put(firmware, 0, 0xACE00001, 4);
+    put(firmware, 4, 0xFFFFFFFE, 4);
+    put(firmware, 8, 0x480, 4);
+    put(firmware, 12, 0x300, 4);
+    put(firmware, 0x34, 0xFFFFFFFF, 4);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(imageWithControllerFirmware(firmware)) == U_SUCCESS);
+    const UModelIndex item = firstItem(model, Types::UsbcControllerFirmware);
+    REQUIRE(item.isValid());
+    CHECK(str(model.text(item)).empty());
+    CHECK(str(model.info(item)).find("Version: not set\nCode offset: 480h\n") != std::string::npos);
+}
+
 TEST_CASE("A configuration of TI USB-C controllers is an item, and its hashes are checked")
 {
     for (int i = 0; i < 4; i++) {
