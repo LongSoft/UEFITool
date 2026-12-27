@@ -90,8 +90,8 @@ The policy's info says what came out:
 |------|---------|
 | `IBB hash after a top swap: valid` | the backup is there, and it is protected |
 | `IBB hash after a top swap: invalid` | a volume is where the backup belongs, but the hash is that of other bytes |
-| `IBB hash after a top swap: not verified, no backup at ...` | erased bytes or other data are there |
-| `IBB hash after a top swap: not verified, the segment at ... isn't whole in the image` | the place is outside of the image, or the swap would take the segment apart |
+| `IBB hash after a top swap: not verified`, `no backup at ...` | erased bytes or other data are there |
+| `IBB hash after a top swap: not verified`, `the segment at ... isn't whole in the image` | the place is outside of the image, or the swap would take the segment apart |
 
 ### The ranges of the manufacturer
 

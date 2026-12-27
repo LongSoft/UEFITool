@@ -322,14 +322,14 @@ TEST_CASE("Without a backup, the boot policy of the second boot block protects n
         const char* info;
     } cases[] = {
         { std::string(0x10000, '\xFF'), std::make_pair(topAddress(0x30000, 0), 0x10000U),
-          "\nIBB hash after a top swap: not verified, no backup at FFFD0000h" },
+          "\nIBB hash after a top swap: not verified\n  no backup at FFFD0000h" },
         { std::string(0x10000, '\x5E'), std::make_pair(topAddress(0x30000, 0), 0x10000U),
-          "\nIBB hash after a top swap: not verified, no backup at FFFD0000h" },
+          "\nIBB hash after a top swap: not verified\n  no backup at FFFD0000h" },
         // Outside of the image, and across the start of the second boot block, which the swap moves away
         { "", std::make_pair(topAddress(0x100000, 0), 0x10000U),
-          "\nIBB hash after a top swap: not verified, the segment at FFF00000h isn't whole in the image" },
+          "\nIBB hash after a top swap: not verified\n  the segment at FFF00000h isn't whole in the image" },
         { "", std::make_pair(topAddress(0x30000, 0x8000), 0x10000U),
-          "\nIBB hash after a top swap: not verified, the segment at FFFD8000h isn't whole in the image" },
+          "\nIBB hash after a top swap: not verified\n  the segment at FFFD8000h isn't whole in the image" },
     };
     for (const auto & test : cases) {
         CAPTURE(test.info);

@@ -936,14 +936,16 @@ static bool startsWithVolume(const ParserContext & context, const UINT32 offset)
 static void verifySecondIbb(ParserContext & context, const UModelIndex & item, const IbbElement & ibb,
                             const UINT32 blockSize)
 {
-    const char label[] = "IBB hash after a top swap: ";
+    const char* const label = "IBB hash after a top swap";
+    ItemInfo line;
     const std::vector<PROTECTED_RANGE> segments = segmentsAfterSwap(context, item, ibb, blockSize);
     UByteArray bytes;
     for (size_t i = 0; i < segments.size(); i++) {
         if (segments[i].Size == 0) {
-            const UString text =
-                usprintf("not verified, the segment at %08Xh isn't whole in the image", segments[i].Offset);
-            context.model->addInfoLine(item, label + text);
+            line.phrases(
+                label,
+                usprintf("not verified, the segment at %08Xh isn't whole in the image", segments[i].Offset));
+            context.model->addInfoLine(item, line.lines());
             return;
         }
         bytes += context.openedImage.mid(segments[i].Offset, segments[i].Size);
@@ -954,16 +956,15 @@ static void verifySecondIbb(ParserContext & context, const UModelIndex & item, c
         return;
     if (result == IntegrityResults::Invalid && !startsWithVolume(context, segments[0].Offset)) {
         const UINT32 address = segments[0].Offset + (UINT32)context.imageState.addressDiff;
-        context.model->addInfoLine(item, label + usprintf("not verified, no backup at %08Xh", address));
+        line.phrases(label, usprintf("not verified, no backup at %08Xh", address));
+        context.model->addInfoLine(item, line.lines());
         return;
     }
 
     const bool matches = result == IntegrityResults::Valid;
-    if (matches) {
-        context.model->addInfoLine(item, label + UString("valid"));
-    }
-    else {
-        context.model->addInfoLine(item, label + UString("invalid"));
+    line.result(label, matches);
+    context.model->addInfoLine(item, line.lines());
+    if (!matches) {
         context.msgWarning(
             ProtectedRangeMessages::SecondIbbHashInvalid,
             UString("Boot Guard IBB hash of the second boot block mismatch, opened image may refuse "
