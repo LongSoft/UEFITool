@@ -36,6 +36,7 @@ SET(COMMON_SOURCES
  formats/amd/amd_psp_directory.cpp
  formats/amd/amd_psp_file.cpp
  formats/amd/amd_psp_signature.cpp
+ formats/ami/ami_boot_guard_settings.cpp
  formats/ami/ami_capsule_header.cpp
  formats/ami/ami_dmi_store.cpp
  formats/ami/ami_firmware_id.cpp

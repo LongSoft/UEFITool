@@ -169,6 +169,7 @@ UString itemTypeToUString(const UINT8 type)
         case Types::PpamModule:                 return UString("PPAM module");
         case Types::PpamManifest:               return UString("PPAM manifest");
         case Types::AmiSignOn:                  return UString("AMI sign-on");
+        case Types::AmiBootGuardSettings:       return UString("AMI Boot Guard settings");
         case Types::DellComponent:              return UString("Dell component");
         case Types::VolumeTemplate:             return UString("Volume template");
         case Types::CorebootFlashMap:           return UString("Flash map");
@@ -382,6 +383,12 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
             if (subtype == Subtypes::PrimaryIfwiHeader)
                 return UString("Primary");
             if (subtype == Subtypes::BackupIfwiHeader)
+                return UString("Backup");
+            break;
+        case Types::AmiBootGuardSettings:
+            if (subtype == Subtypes::PrimaryAmiBootGuardSettings)
+                return UString("Primary");
+            if (subtype == Subtypes::BackupAmiBootGuardSettings)
                 return UString("Backup");
             break;
         case Types::FptStore:

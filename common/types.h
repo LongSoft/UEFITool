@@ -307,6 +307,8 @@ enum ItemTypes : UINT8 {
     GpnvStore,
     GpnvBlock,
     HpBootCopyMark,
+    // The settings from which the build of AMI firmware makes the manifests of Boot Guard
+    AmiBootGuardSettings,
 };
 }
 
@@ -483,6 +485,11 @@ enum IfwiPartitionSubtypes {
 enum IfwiHeaderSubtypes {
     PrimaryIfwiHeader = 226,
     BackupIfwiHeader,
+};
+
+enum AmiBootGuardSettingsSubtypes {
+    PrimaryAmiBootGuardSettings = 207,
+    BackupAmiBootGuardSettings,
 };
 
 enum FptEntrySubtypes {

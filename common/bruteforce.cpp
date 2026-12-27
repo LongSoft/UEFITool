@@ -681,6 +681,7 @@ static bool cutsRawArea(const UINT8 type)
         case Types::BiosGuardScript:
         case Types::ImageDescriptor:
         case Types::AmiFirmwareId:
+        case Types::AmiBootGuardSettings:
         case Types::AmiDmiStore:
         case Types::BiosId:
         case Types::VssStore:

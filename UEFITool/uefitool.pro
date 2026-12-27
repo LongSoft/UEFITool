@@ -96,6 +96,7 @@ HEADERS += uefitool.h \
  ../common/formats/amd/amd_psp_directory.h \
  ../common/formats/amd/amd_psp_file.h \
  ../common/formats/amd/amd_psp_signature.h \
+ ../common/formats/ami/ami_boot_guard_settings.h \
  ../common/formats/ami/ami_capsule_header.h \
  ../common/formats/ami/ami_dmi_store.h \
  ../common/formats/ami/ami_firmware_id.h \
@@ -366,6 +367,7 @@ SOURCES += uefitool_main.cpp \
  ../common/formats/amd/amd_psp_directory.cpp \
  ../common/formats/amd/amd_psp_file.cpp \
  ../common/formats/amd/amd_psp_signature.cpp \
+ ../common/formats/ami/ami_boot_guard_settings.cpp \
  ../common/formats/ami/ami_capsule_header.cpp \
  ../common/formats/ami/ami_dmi_store.cpp \
  ../common/formats/ami/ami_firmware_id.cpp \
