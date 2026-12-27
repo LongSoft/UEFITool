@@ -21,6 +21,9 @@ the PSP and BIOS directories of each processor family the flash serves, and to f
   one must lead to a directory's cookie. Without it, data of the signature repeated made the search quadratic.
 - **Pointers of 0, FFFFFFFFh and 00FFFFFFh are unused.** The backup PSP directory pointer can lead to the ISH table
   of slot A, which is taken only with a valid checksum.
+- **It ends where xHCI firmware begins.** In some images this firmware lies right behind the first 20h bytes of the
+  structure, so the later pointers and the generation aren't there. The bytes AA 55 at 20h tell this, as a pointer
+  never ends in them: directories are aligned to 10h bytes.
 - **A backup file without its BIOS directories is no error.** The pointers in the copy are AMD's own, the same in all
   images, and those for the BIOS lead out of the file.
 - **The entry table and its first-level directories are recovery paths:** the PSP finds them at fixed places.

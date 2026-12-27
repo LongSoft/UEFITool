@@ -28,6 +28,7 @@
 #include "../../types.h"
 #include "../../utility.h"
 #include "../formats.h"
+#include "amd_chipset_firmware.h"
 #include "amd_image.h"
 #include "amd_psp_directory.h"
 #include "amd_psp_file.h"
@@ -69,6 +70,14 @@ static void addEfsPointer(ItemInfo & info, const UString & name, const UINT32 po
     info.phrases(label.toLocal8Bit(), value);
 }
 
+// Some images have the xHCI firmware right behind the first 20h bytes of the structure, so the later pointers and
+// the generation aren't there. Its first two bytes can't be those of a pointer, as directories are aligned
+static bool endsAtXhciFirmware(const ByteReader & reader, const UINT64 structure)
+{
+    LE_UINT16 magic = { };
+    return reader.read(structure + offsetof(AMD_EMBEDDED_FIRMWARE, BIOS2_Entry), magic) && magic == AMD_XHCI_MAGIC;
+}
+
 // The probe of an embedded firmware structure at efsOffset of a ROM of span bytes at start succeeds only when one
 // of its PSP directory pointers leads to a directory header, which this checks in place. Copying the ROM to probe
 // each structure made data that repeats the structure's signature take time growing with the square of its size.
@@ -80,9 +89,11 @@ bool amdEfsMayPointToDirectory(const UByteArray & image, const UINT32 start, con
         return false;
     const ByteReader reader(image);
     const UINT32 romSize = amdRomSize(span);
-    const UINT64 fetEnd = efsOffset
+    UINT64 fetEnd = efsOffset
         + (std::min((UINT64)sizeof(AMD_EMBEDDED_FIRMWARE), (UINT64)span - efsOffset)
            & ~(UINT64)(sizeof(UINT32) - 1));
+    if (endsAtXhciFirmware(reader, (UINT64)start + efsOffset))
+        fetEnd = std::min(fetEnd, (UINT64)efsOffset + offsetof(AMD_EMBEDDED_FIRMWARE, BIOS2_Entry));
     const UINT32 pointers[] = { offsetof(AMD_EMBEDDED_FIRMWARE, PSP_Directory),
                                 offsetof(AMD_EMBEDDED_FIRMWARE, NewPSP_Directory),
                                 offsetof(AMD_EMBEDDED_FIRMWARE, BackupPSP_Directory) };
@@ -134,6 +145,11 @@ USTATUS pspParseEFSDirectories(ParserContext & context, const UByteArray & amdIm
         return U_INVALID_FLASH_DESCRIPTOR;
     }
     UINT32 endOffset = offset + fetSize;
+    UString fetStrippedBy;
+    if (endsAtXhciFirmware(reader, offset)) {
+        endOffset = offset + (UINT32)offsetof(AMD_EMBEDDED_FIRMWARE, BIOS2_Entry);
+        fetStrippedBy = usprintf("xHCI firmware at offset %Xh", endOffset);
+    }
     if (probe)
         context.imageState.amd.probedRanges.push_back(std::make_pair(offset, endOffset));
 
@@ -185,7 +201,6 @@ USTATUS pspParseEFSDirectories(ParserContext & context, const UByteArray & amdIm
     // The specification between SoCs changed a lot, and at this point the
     // SoC/PSP ID isn't known. Attempt to decode all tables without assuming
     // to find a specific type
-    UString fetStrippedBy;
     int foundDirs = 0;
     USTATUS overall = U_INVALID_STORE;
     UModelIndex childIndex;

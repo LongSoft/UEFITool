@@ -99,6 +99,34 @@ TEST_CASE("A BIOS directory missing in a backup of the structure is no error, an
     }
 }
 
+TEST_CASE("An embedded firmware structure ends where xHCI firmware begins behind its first 20h bytes")
+{
+    std::string image = amdImageWithPspFile(std::string(0x100, 'f'), 0x100);
+    const UINT32 efs = AMD_EMBEDDED_FIRMWARE_OFFSET;
+    put(image, efs + 0x1C, 0, 4);
+    // Read as pointers and as the generation, these bytes would lead to three directories
+    const std::string xhci("\xAA\x55\x0E\x00\x06\x00\x1C\x00\x10\x00\xFD\xFF\x20\x00\xFD\xFF", 16);
+    image.replace(efs + 0x20, xhci.size(), xhci);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(toBytes(image)) == U_SUCCESS);
+    const UModelIndex fet = firstOfSubtype(model, Types::DirectoryTable, Subtypes::FirmwareEntryTable);
+    REQUIRE(fet.isValid());
+    CHECK(model.fullSize(fet) == 0x20);
+    CHECK(str(model.info(fet)).find("EFS generation: not present") != std::string::npos);
+    CHECK(str(model.info(fet)).find("Stripped by: xHCI firmware at offset 20020h") != std::string::npos);
+    CHECK_FALSE(hasMessage(parser, "directory table is invalid"));
+    CHECK_FALSE(hasMessage(parser, "of a directory table"));
+    CHECK(ParserInvariants(&model).verify(toBytes(image)).empty());
+
+    // Any other bytes there are pointers
+    put(image, efs + 0x20, 0xFFFD0008, 4);
+    TreeModel otherModel;
+    FfsParser otherParser(&otherModel);
+    REQUIRE(otherParser.parse(toBytes(image)) == U_SUCCESS);
+    CHECK(hasMessage(otherParser, "Invalid offset 10008h of a directory table"));
+}
+
 TEST_CASE("A 16 MB AMD image with its only structure at 820000h is one ROM, not an 8 MB bank")
 {
     // The directories lie in the second half, and an APCB entry names physical address FF100000h, in the first
