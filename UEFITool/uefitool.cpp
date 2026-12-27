@@ -33,9 +33,8 @@
 #include <QLabel>
 #include <QPushButton>
 #include <QScreen>
+#include <QScrollArea>
 #include <QStyledItemDelegate>
-#include <QTextBrowser>
-#include <QtMath>
 
 static const int MAX_VISITED_ITEMS = 100;  // To go back to
 static const int DOCKS_LAYOUT_VERSION = 5; // Raised with each dock that comes or goes, as an older layout lacks it
@@ -996,21 +995,21 @@ static void showAboutText(QWidget* parent, const QString & title, const QString 
     static const int ICON_SIZE = 64;
     QDialog dialog(parent);
     dialog.setWindowTitle(title);
-    QTextBrowser* text = new QTextBrowser(&dialog);
-    text->setFrameShape(QFrame::NoFrame);
-    text->viewport()->setAutoFillBackground(false);
+    QLabel* text = new QLabel(html);
+    text->setTextFormat(Qt::RichText);
+    text->setTextInteractionFlags(Qt::TextBrowserInteraction);
     text->setOpenExternalLinks(true);
-    text->setHtml(html);
+    text->setWordWrap(true);
+    text->setAlignment(Qt::AlignTop);
+    QScrollArea* area = new QScrollArea(&dialog);
+    area->setFrameShape(QFrame::NoFrame);
+    area->setWidgetResizable(true);
+    area->setWidget(text);
 
-    // The document of the browser has the width of its window only once that is shown
-    QTextDocument measured;
-    measured.setDefaultFont(text->font());
-    measured.setHtml(html);
     const int width = text->fontMetrics().averageCharWidth() * WIDTH_IN_CHARACTERS;
-    measured.setTextWidth(width);
-    const QSize whole(width, qCeil(measured.size().height()));
+    const QSize whole(width, text->heightForWidth(width));
     const QSize screen = QGuiApplication::primaryScreen()->availableSize() * PERCENT_OF_SCREEN / 100;
-    text->setMinimumSize(whole.boundedTo(screen));
+    area->setMinimumSize(whole.boundedTo(screen));
 
     QLabel* icon = new QLabel(&dialog);
     icon->setPixmap(QIcon(":/uefitool.png").pixmap(ICON_SIZE, ICON_SIZE));
@@ -1018,7 +1017,7 @@ static void showAboutText(QWidget* parent, const QString & title, const QString 
     QObject::connect(buttons, SIGNAL(accepted()), &dialog, SLOT(accept()));
     QGridLayout* layout = new QGridLayout(&dialog);
     layout->addWidget(icon, 0, 0, Qt::AlignTop);
-    layout->addWidget(text, 0, 1);
+    layout->addWidget(area, 0, 1);
     layout->addWidget(buttons, 1, 0, 1, 2);
     buttons->button(QDialogButtonBox::Ok)->setFocus();
     dialog.exec();

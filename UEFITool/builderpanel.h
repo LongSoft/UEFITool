@@ -17,7 +17,8 @@ What changes to the image lead to, for the Builder tab.
 
 #include <QLabel>
 #include <QPushButton>
-#include <QTreeWidget>
+#include <QStandardItemModel>
+#include <QTreeView>
 #include <QWidget>
 
 #include <vector>
@@ -43,16 +44,17 @@ signals:
 
 private slots:
     void showMenu(const QPoint & place);
-    void askForItem(const QTreeWidgetItem* line);
+    void askForItem(const QModelIndex & line);
 
 private:
     QLabel* verdict;
     QPushButton* saveButton;
     QPushButton* logButton;
-    QTreeWidget* view;
+    QTreeView* view;
+    QStandardItemModel* model;
     std::vector<ReportLine> lines; // Every line of the view knows its place in them
 
-    const ReportLine & reportLineOf(const QTreeWidgetItem* line) const;
+    const ReportLine & reportLineOf(const QModelIndex & line) const;
     QString allText() const;
 };
 

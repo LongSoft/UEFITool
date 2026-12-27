@@ -28,7 +28,8 @@ BuilderPanel::BuilderPanel(QWidget* parent)
       verdict(new QLabel),
       saveButton(new QPushButton(tr("Save image..."))),
       logButton(new QPushButton(tr("Log"))),
-      view(new QTreeWidget)
+      view(new QTreeView),
+      model(new QStandardItemModel(this))
 {
     QHBoxLayout* const top = new QHBoxLayout;
     top->addWidget(verdict, 1);
@@ -45,7 +46,8 @@ BuilderPanel::BuilderPanel(QWidget* parent)
     verdict->setWordWrap(true);
     verdict->setTextFormat(Qt::PlainText); // It can hold names from the image
     view->setHeaderHidden(true);
-    view->setColumnCount(TextColumn + 1);
+    view->setModel(model);
+    view->setEditTriggers(QAbstractItemView::NoEditTriggers);
     // Texts are as long as names in images are, so the view scrolls to their ends instead of cutting them
     view->header()->setStretchLastSection(false);
     view->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
@@ -54,18 +56,18 @@ BuilderPanel::BuilderPanel(QWidget* parent)
     view->setExpandsOnDoubleClick(false); // It goes to an item
     view->setContextMenuPolicy(Qt::CustomContextMenu);
 
-    connect(view, &QTreeWidget::customContextMenuRequested, this, &BuilderPanel::showMenu);
-    connect(view, &QTreeWidget::itemDoubleClicked, this, [this](QTreeWidgetItem* line) { askForItem(line); });
+    connect(view, &QTreeView::customContextMenuRequested, this, &BuilderPanel::showMenu);
+    connect(view, &QTreeView::doubleClicked, this, &BuilderPanel::askForItem);
     for (const int key : { Qt::Key_Return, Qt::Key_Enter }) {
         QShortcut* const shortcut = new QShortcut(QKeySequence(key), view);
         shortcut->setContext(Qt::WidgetShortcut);
-        connect(shortcut, &QShortcut::activated, this, [this]() { askForItem(view->currentItem()); });
+        connect(shortcut, &QShortcut::activated, this, [this]() { askForItem(view->currentIndex()); });
     }
 }
 
-const ReportLine & BuilderPanel::reportLineOf(const QTreeWidgetItem* line) const
+const ReportLine & BuilderPanel::reportLineOf(const QModelIndex & line) const
 {
-    return lines[line->data(WordColumn, Qt::UserRole).toUInt()];
+    return lines[line.sibling(line.row(), WordColumn).data(Qt::UserRole).toUInt()];
 }
 
 // A line for the clipboard, with its cells separated by tabs like the rows of tables
@@ -85,31 +87,30 @@ QString BuilderPanel::allText() const
 void BuilderPanel::setReport(const QString & topLine, const std::vector<ReportLine> & reportLines)
 {
     // The report comes anew when the changes are checked, which shouldn't take away the line a user is at
-    const QTreeWidgetItem* const current = view->currentItem();
-    const QString currentText = current ? textOf(reportLineOf(current)) : QString();
+    const QModelIndex current = view->currentIndex();
+    const QString currentText = current.isValid() ? textOf(reportLineOf(current)) : QString();
 
     verdict->setText(topLine);
-    view->clear();
+    model->clear();
+    model->setColumnCount(TextColumn + 1);
     lines = reportLines;
-    QList<QTreeWidgetItem*> above; // The newest line of each level
+    QList<QStandardItem*> above; // The newest line of each level
     for (size_t i = 0; i < lines.size(); i++) {
         while (above.size() > lines[i].level)
             above.removeLast();
-        QTreeWidgetItem* const line = new QTreeWidgetItem(QStringList() << lines[i].word << lines[i].text);
-        line->setData(WordColumn, Qt::UserRole, (uint)i);
-        if (above.isEmpty())
-            view->addTopLevelItem(line);
-        else
-            above.last()->addChild(line);
+        QStandardItem* const line = new QStandardItem(QString(lines[i].word));
+        line->setData((uint)i, Qt::UserRole);
+        QStandardItem* const parent = above.isEmpty() ? model->invisibleRootItem() : above.last();
+        parent->appendRow(QList<QStandardItem*>() << line << new QStandardItem(QString(lines[i].text)));
         above.append(line);
         if (lines[i].level == 0) {
             QFont bold = view->font();
             bold.setBold(true);
-            line->setFont(WordColumn, bold);
-            line->setFirstColumnSpanned(true);
+            line->setFont(bold);
+            view->setFirstColumnSpanned(line->row(), QModelIndex(), true);
         }
         if (textOf(lines[i]) == currentText)
-            view->setCurrentItem(line);
+            view->setCurrentIndex(line->index());
     }
     view->expandAll();
 }
@@ -123,10 +124,10 @@ void BuilderPanel::enableButtons(const bool canSave, const bool hasLog)
 // The report can come anew while the menu is open, so nothing is asked from its lines after that
 void BuilderPanel::showMenu(const QPoint & place)
 {
-    const QTreeWidgetItem* const line = view->itemAt(place);
+    const QModelIndex line = view->indexAt(place);
     const QString all = allText();
     QMenu menu;
-    if (line) {
+    if (line.isValid()) {
         const QString text = textOf(reportLineOf(line));
         const UINT32 change = reportLineOf(line).change;
         if (change != 0) {
@@ -142,8 +143,8 @@ void BuilderPanel::showMenu(const QPoint & place)
     menu.exec(view->viewport()->mapToGlobal(place));
 }
 
-void BuilderPanel::askForItem(const QTreeWidgetItem* line)
+void BuilderPanel::askForItem(const QModelIndex & line)
 {
-    if (line && reportLineOf(line).index.isValid())
+    if (line.isValid() && reportLineOf(line).index.isValid())
         emit itemAsked(reportLineOf(line).index, reportLineOf(line).change);
 }
