@@ -514,8 +514,9 @@ USTATUS parseCpdRegion(ParserContext & context, const UByteArray & region, const
             .endsWith(".man"))
         (void)reader.read(partitions[0].ptEntry.Offset.Offset, manifest);
 
-    // The lengths of Huffman compressed partitions mean nothing, so the metadata entries that follow the manifest
-    // give them. Code partitions are looked up by name, the first one in offset order after the manifest wins
+    // The lengths of Huffman compressed partitions are those of their unpacked data, so the metadata entries that
+    // follow the manifest give the ones in the image. Code partitions are looked up by name, the first one in
+    // offset order after the manifest wins
     std::map<UString, size_t> partitionsByName;
     for (size_t j = 1; j < partitions.size(); j++) {
         const UString partitionName = uFromLatin1(reinterpret_cast<const char*>(partitions[j].ptEntry.EntryName),
@@ -600,11 +601,11 @@ USTATUS parseCpdRegion(ParserContext & context, const UByteArray & region, const
                 continue;
             }
             if (!partition.hasMetaData && partition.ptEntry.Offset.HuffmanCompressed) {
-                context.msgError(
-                    CpdMessages::CompressedWithoutMetadata,
-                    UString("CPD partition is compressed but doesn't have metadata and can't fit into its "
-                            "region, length adjusted"),
-                    partition.index);
+                context.msgInfo(CpdMessages::CompressedWithoutMetadata,
+                                usprintf("CPD partition is compressed and has no metadata, so only its unpacked "
+                                         "length %Xh is known, which doesn't fit into its region",
+                                         (UINT32)partition.ptEntry.Length),
+                                partition.index);
             }
             else {
                 context.msgError(CpdMessages::PartitionTooBig,
@@ -618,7 +619,7 @@ USTATUS parseCpdRegion(ParserContext & context, const UByteArray & region, const
         if (!consistent.empty())
             previousPartitionEnd = consistent.back().ptEntry.Offset.Offset + consistent.back().ptEntry.Length;
         if (partition.ptEntry.Offset.Offset < previousPartitionEnd) {
-            // A compressed partition without metadata has no real length, it ends where this one starts. Every
+            // A compressed partition without metadata has no known length, it ends where this one starts. Every
             // such partition does, so this is no news worth a message
             CPD_PARTITION_INFO & previous = consistent.back();
             if (!previous.hasMetaData && previous.ptEntry.Offset.HuffmanCompressed) {

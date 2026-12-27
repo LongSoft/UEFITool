@@ -169,6 +169,60 @@ static std::string cpdFileWithVersion(const UINT32 checksumChange)
     return file.replace(start + sizeof(version), entry.size(), entry);
 }
 
+TEST_CASE("The unpacked length of a compressed module that doesn't fit is an info, and any other length an error")
+{
+    // The module has E00h bytes up to the end of the file
+    const UINT32 huffman = 1U << 25;
+    const std::string info = "has no metadata, so only its unpacked length 2E000h is known, which doesn't fit";
+    const std::string error = "CPD partition can't fit into its region, truncated";
+    const struct {
+        UINT32 flags;
+        UINT32 length;
+        UINT32 packedLength; // In the metadata, 0 without it
+        bool isInfo;
+        bool isError;
+    } cases[] = {
+        { huffman, 0x2E000, 0, true, false },     { huffman, 0xE00, 0, false, false },
+        { 0, 0x2E000, 0, false, true },           { huffman, 0x2E000, 0xE00, false, false },
+        { huffman, 0x2E000, 0xE01, false, true },
+    };
+    const size_t metadataSize = sizeof(CPD_EXT_MODULE_ATTRIBUTES);
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const bool hasMetadata = cases[i].packedLength != 0;
+        const UINT32 entries = hasMetadata ? 3 : 2;
+        std::string file = cpdFile(2, entries);
+        const size_t first = sizeof(CPD_REV2_HEADER);
+        file.replace(0x40, 0x100, std::string(0x100, '\0'));
+        put(file, first + offsetof(CPD_ENTRY, Offset), 0x80, 4);
+        put(file, first + offsetof(CPD_ENTRY, Length), 0x80, 4);
+        const size_t module = first + sizeof(CPD_ENTRY);
+        file.replace(module, 3, "ptt");
+        put(file, module + offsetof(CPD_ENTRY, Offset), 0x200 | cases[i].flags, 4);
+        put(file, module + offsetof(CPD_ENTRY, Length), cases[i].length, 4);
+        if (hasMetadata) {
+            const size_t metadata = module + sizeof(CPD_ENTRY);
+            file.replace(metadata, 7, "ptt.met");
+            put(file, metadata + offsetof(CPD_ENTRY, Offset), 0x100, 4);
+            put(file, metadata + offsetof(CPD_ENTRY, Length), metadataSize, 4);
+            file.replace(0x100, metadataSize, std::string(metadataSize, '\0'));
+            put(file, 0x100, CPD_EXT_TYPE_MODULE_ATTRIBUTES, 4);
+            put(file, 0x100 + 4, metadataSize, 4);
+            put(file, 0x100 + offsetof(CPD_EXT_MODULE_ATTRIBUTES, UncompressedSize), cases[i].length, 4);
+            put(file, 0x100 + offsetof(CPD_EXT_MODULE_ATTRIBUTES, CompressedSize), cases[i].packedLength, 4);
+        }
+        TreeModel model;
+        FfsParser parser(&model);
+        (void)parser.parse(toBytes(file));
+        CHECK(countItems(model, Types::CpdPartition) == (int)entries);
+        const int level = messageLevel(parser, info);
+        const int expected = cases[i].isInfo ? (int)MessageLevels::Info : -1;
+        CHECK(level == expected);
+        CHECK(hasMessage(parser, error) == cases[i].isError);
+        CHECK(ParserInvariants(&model).verify(toBytes(file)).empty());
+    }
+}
+
 TEST_CASE("The version information of a CSE partition is an item with its checksum verified")
 {
     for (UINT32 change = 0; change < 2; change++) {

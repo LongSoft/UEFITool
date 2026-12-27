@@ -83,8 +83,8 @@ for each entry:
 
 ## Version information
 
-Newer partitions have a block of C0h bytes between the table and their first entry, the manifest. No entry leads to it.
-It repeats what the manifest says, so that the version can be read without the manifest:
+Newer partitions have a block of C0h bytes between the table and their first entry, the manifest. No entry leads to
+it. It repeats what the manifest says, so that the version can be read without the manifest:
 
 | Offset | Size | Field | Meaning |
 |--------|------|-------|---------|
@@ -103,19 +103,20 @@ It repeats what the manifest says, so that the version can be read without the m
 ## Modules
 
 - **Huffman modules** start with a chunk table: one dword per 4 KB of unpacked data, the low 25 bits the chunk's
-  offset from the end of the table, the top bits flags (C0h, 40h). The length in the entry means nothing, so a
-  module's size comes:
+  offset from the end of the table, the top bits flags (C0h, 40h). The length in the entry is that of the unpacked
+  data, the same as the uncompressed size in the metadata, so a module's size comes:
   - with a `.met` metadata entry: from the compressed size its Module Attributes extension gives, exactly;
   - without one (ME 11): up to the next module, which leaves an FFh alignment tail of up to FF4h bytes;
   - for the last module without one: from the table's length.
 
-  A module without metadata gets the message "length adjusted" only when it runs past the data; ending where the
-  next module starts is normal.
+  A module without metadata gets an info, CPD-009, only when its unpacked length runs past the data, as that of
+  `ptt` at the end of ME 11 does; ending where the next module starts is normal. A length from the metadata that
+  runs past the data is an error, CPD-010.
 - All versions but ME 11, SPS 4 and ME 14.5 use the second set of Huffman codes, which the version of the manifest
   tells.
 - **LZMA modules** have three zero bytes behind the 13-byte header.
-- **The hash of a module** in its metadata covers its packed or its unpacked data, and no field says which. The other
-  hashes of a partition are in [Hashes of CSE partitions](intel_cpd_hashes.md).
+- **The hash of a module** in its metadata covers its packed or its unpacked data, and no field says which. The
+  other hashes of a partition are in [Hashes of CSE partitions](intel_cpd_hashes.md).
 - A directory can list the same bytes under two names, so an entry inside another one isn't always a fault.
 
 ## Split partitions
@@ -136,8 +137,8 @@ rest is an item of its own in the second part (`SPLIT_ITEM_REST_RECORD`).
   keeps a checksum8 of the same bytes, which makes their sum zero; some directories cover the header alone, and
   that checksum is valid too. The result is in the directory's info.
 - **Checksum of the version information,** a CRC32.
-- **Hashes** of the partition, its metadata and its modules, see [Hashes of CSE partitions](intel_cpd_hashes.md), which
-  has the messages CPD-023 to CPD-026 too.
+- **Hashes** of the partition, its metadata and its modules, see [Hashes of CSE partitions](intel_cpd_hashes.md),
+  which has the messages CPD-023 to CPD-026 too.
 
 ## Messages
 
@@ -151,7 +152,7 @@ rest is an item of its own in the second part (`SPLIT_ITEM_REST_RECORD`).
 | CPD-006 | warning | CPD metadata without a code partition | metadata with the attributes of a module |
 | CPD-007 | error | CPD partition has intersection with CPD partition table, skipped |  |
 | CPD-008 | error | CPD partition is located outside of the opened image, skipped |  |
-| CPD-009 | error | CPD partition is compressed but doesn't have metadata and can't fit into its region, length adjusted |  |
+| CPD-009 | info | CPD partition is compressed and has no metadata, so only its unpacked length ... is known, which doesn't fit into its region |  |
 | CPD-010 | error | CPD partition can't fit into its region, truncated |  |
 | CPD-011 | warning | CPD partition is located inside another CPD partition, skipped |  |
 | CPD-012 | error | CPD partition intersects with previous one, skipped |  |
@@ -177,13 +178,13 @@ partition's own manifest is ME-002 in [messages.md](../../messages.md). CPD-021 
   gets no item and no message.
 - A module that is a directory of its own is parsed as one, within the nesting limit.
 
-- What the version information repeats isn't compared with the manifest: a few partitions as they are released differ
-  in it.
+- What the version information repeats isn't compared with the manifest: a few partitions as they are released
+  differ in it.
 
 ## Not known
 
-- The bytes from 30h on of the version information. A few partitions, those of the power controllers above all, have pairs
-  of numbers there, and the names of the first fields are guesses from their values.
+- The bytes from 30h on of the version information. A few partitions, those of the power controllers above all,
+  have pairs of numbers there, and the names of the first fields are guesses from their values.
 
 ## Not done yet
 
