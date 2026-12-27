@@ -18,15 +18,11 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
 #include "../common/console.h"
 #include "../common/filesystem.h"
+#include "../common/utef/lines.h"
 #include "../common/utef/treewriter.h"
 #include "../version.h"
 
-// Without the date behind it, so that the same image always gives the same text
-static std::string versionNumber()
-{
-    const std::string version = PROGRAM_VERSION;
-    return version.substr(0, version.find(' '));
-}
+static const char programName[] = "UEFIExtract";
 
 USTATUS UtefCommand::readArguments(const std::vector<UString> & arguments, UString & problem)
 {
@@ -56,7 +52,7 @@ USTATUS UtefCommand::readArguments(const std::vector<UString> & arguments, UStri
 
 USTATUS UtefCommand::run(const ParsedImage & image, UString & problem) const
 {
-    const UtefTreeWriter writer(image, versionNumber());
+    const UtefTreeWriter writer(image, programName, utefVersion(PROGRAM_VERSION));
     UByteArray data;
     const UByteArray* writtenData = NULL;
     if (!dataPath.isEmpty()) {
@@ -90,6 +86,10 @@ void UtefCommand::printProblem(const USTATUS status, const UString & problem, co
     else if (status == U_OUT_OF_RESOURCES)
         exit = "no-memory";
     keepLineFeeds();
-    writeUtefProblem(std::cout, versionNumber(), image, std::string(problem.toLocal8Bit()), exit, status);
+    JsonObject start = utefStart("tree", programName, utefVersion(PROGRAM_VERSION));
+    if (image)
+        start.object("image", utefFile(*image));
+    std::cout << start.str() << "\n" << utefProblem(std::string(problem.toLocal8Bit())).str() << "\n";
+    std::cout << utefEnd(exit, status).str() << "\n";
     std::cout.flush();
 }

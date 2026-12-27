@@ -62,6 +62,11 @@ JsonObject utefPointer(const TreeModel & model, const UModelIndex & index)
     return utefPointer(pointerTo(model, index), uToUtf8(pathOf(index)));
 }
 
+std::string utefVersion(const std::string & programVersion)
+{
+    return programVersion.substr(0, programVersion.find(' '));
+}
+
 JsonObject utefFile(const UByteArray & bytes)
 {
     const UByteArray digits = hashOf(TCG_HASH_ALGORITHM_ID_SHA256, bytes).toHex();

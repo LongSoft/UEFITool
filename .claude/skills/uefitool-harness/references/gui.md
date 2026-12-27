@@ -50,6 +50,8 @@ Read this before changing `UEFITool/`.
   - What the window saves is proven with `same-as-list`: UEFIBuild has to make the same image, byte for byte, of
     the list of changes that the window saved. The step comes before the new image is opened, as that ends the
     list. `saved()` in `scripts/guicheck.py` has the steps around a change.
+  - An exported tree is proven with `same-as-extract`: UEFIExtract has to print the same lines, but for the name of
+    the program, and write the same data file.
   - A question needs each answer: `asked()` says no in the window, lets UEFIBuild ask the same, and says yes.
     `refused()` has the steps for a refusal. `refused-as-list` compares the words of the Builder tab with
     UEFIBuild's.

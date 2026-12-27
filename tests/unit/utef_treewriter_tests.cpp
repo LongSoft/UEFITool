@@ -21,6 +21,7 @@
 
 #include "../../common/types.h"
 #include "../../common/utef/json.h"
+#include "../../common/utef/lines.h"
 #include "../../common/utef/treewriter.h"
 #include "parsed_image.h"
 #include "unit_tests.h"
@@ -87,7 +88,7 @@ struct Written {
     std::vector<JsonValue> lines;
     explicit Written(const Parsed & parsed, const bool hasInfo = false)
         : image(parsed.image()),
-          writer(image, "0.42.0"),
+          writer(image, "UEFIExtract", "0.42.0"),
           data(writer.data())
     {
         std::ostringstream out;
@@ -175,7 +176,7 @@ TEST_CASE("without a data file the stream names none")
     const Parsed parsed(volumeOf(fileWith('A', driverSize), fileWith('B', driverSize)));
     const ParsedImage image = parsed.image();
     std::ostringstream out;
-    UtefTreeWriter(image, "0.42.0").write(out, NULL, false);
+    UtefTreeWriter(image, "UEFIExtract", "0.42.0").write(out, NULL, false);
     const std::vector<JsonValue> lines = linesOf(out.str());
     CHECK_FALSE(lines.front().field("data"));
     CHECK(lines.front().field("image"));
@@ -206,7 +207,7 @@ TEST_CASE("items of joined data say where in the image they are")
     const UByteArray bytes = model.body(root);
     const ParsedImage image = { bytes, model, messages };
     std::ostringstream out;
-    UtefTreeWriter(image, "0.42.0").write(out, NULL, false);
+    UtefTreeWriter(image, "UEFIExtract", "0.42.0").write(out, NULL, false);
     const std::vector<JsonValue> items = ofKind(linesOf(out.str()), "item");
     REQUIRE(items.size() == 3);
     CHECK(items[1].field("inner"));
@@ -248,27 +249,23 @@ TEST_CASE("addresses and coverage are told in fixed words")
         CAPTURE(i);
         model.setCoverage(root, cases[i].amount, cases[i].result, cases[i].kind);
         std::ostringstream out;
-        UtefTreeWriter(image, "0.42.0").write(out, NULL, false);
+        UtefTreeWriter(image, "UEFIExtract", "0.42.0").write(out, NULL, false);
         CHECK(out.str().find(cases[i].text) != std::string::npos);
         CHECK(out.str().find("\"address\":\"0xfff0b760\"") != std::string::npos);
     }
 }
 
-TEST_CASE("a tree that couldn't be made says why")
+TEST_CASE("a stream says who wrote it, by a version without its date")
 {
+    CHECK(utefVersion("0.42.0 (Jan 01 2026)") == "0.42.0");
+    CHECK(utefVersion("0.42.0") == "0.42.0");
+    const Parsed parsed(volumeOf(fileWith('A', 0x20), fileWith('B', 0x20), padFile(0x200)));
+    const ParsedImage image = parsed.image();
     std::ostringstream out;
-    writeUtefProblem(out, "0.42.0", NULL, "The file can't be read", "wrong-file", 38);
-    const std::vector<JsonValue> lines = linesOf(out.str());
-    REQUIRE(lines.size() == 3);
-    CHECK_FALSE(lines[0].field("image"));
-    CHECK(textIn(lines[1], "kind") == "problem");
-    CHECK(textIn(lines[1], "text") == "The file can't be read");
-    CHECK(textIn(lines[2], "exit") == "wrong-file");
-    CHECK(numberIn(lines[2], "exit_code") == 38);
-    const UByteArray bytes("abc", 3);
-    out.str("");
-    writeUtefProblem(out, "0.42.0", &bytes, "It is no image", "wrong-file", 1);
-    CHECK(linesOf(out.str())[0].field("image"));
+    UtefTreeWriter(image, "UEFITool", "0.42.0").write(out, NULL, false);
+    const JsonValue start = linesOf(out.str())[0];
+    CHECK(textIn(start, "program") == "UEFITool");
+    CHECK(textIn(start, "program_version") == "0.42.0");
 }
 
 TEST_SUITE_END();

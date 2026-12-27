@@ -176,6 +176,32 @@ TEST_CASE("A name that no line can hold isn't lost")
     CHECK(areSame(loaded(image, list), changes));
 }
 
+TEST_CASE("A list whose name ends with .utef is one in the exchange format, and means the same")
+{
+    TestFolder folder(FOLDER);
+    const Parsed image(volumeOf(fileWith('A', 0x20), fileWith('B', 0x20), padFile(0x200)));
+    const std::string near = folder.file("c \xD0\x96.ffs", fileWith('C', 0x20));
+    std::vector<ImageChange> changes;
+    changes.push_back(changeOf(ChangeKinds::InsertBehind, image.file('A'), fileWith('C', 0x20), near));
+    changes.push_back(changeOf(ChangeKinds::ReplaceBody, image.raw('B'), "patched"));
+    for (const std::string & name : { std::string("changes.utef"), std::string("OTHER.UTEF") }) {
+        CAPTURE(name);
+        const std::string list = folder.file(name);
+        const std::vector<NewFile> files = listToFiles(image.image(), changes, list, "0.42.0");
+        REQUIRE(files.size() == 2);
+        CHECK(files[0].name == list + ".1.bin");
+        const std::string start = "{\"kind\":\"start\",\"format\":\"utef\",\"version\":1,\"content\":\"changes\","
+                                  "\"program\":\"UEFITool\",\"program_version\":\"0.42.0\"";
+        CHECK(listText(files).compare(0, start.size(), start) == 0);
+        REQUIRE(writeFiles(files));
+        folder.file(name + ".1.bin", "patched");
+        CHECK(areSame(loaded(image, list), changes));
+    }
+    // The ending counts, and not a part of the name
+    const std::vector<NewFile> files = listToFiles(image.image(), changes, folder.file("a.utef.txt"));
+    CHECK(listText(files).compare(0, 6, "insert") == 0);
+}
+
 TEST_CASE("The lines of a list get the files they name, and those that can't be read are named")
 {
     TestFolder folder(FOLDER);

@@ -42,6 +42,8 @@
 //                               runs UEFIBuild on an image with a list of changes and these risks allowed, and
 //                               prints whether a saved image is the same, or the first offset where it isn't. A
 //                               name with spaces is in quotes, here and below
+//   same-as-extract IMAGE TREE  runs UEFIExtract on an image, and prints whether an exported tree and its data
+//                               file are the same but for the name of the program, or the first line that isn't
 //   refused-as-list IMAGE LIST [RISK...]
 //                               the same where UEFIBuild has to make no image, and prints whether it refuses or
 //                               asks, and whether it says the same as the Builder tab
@@ -310,6 +312,8 @@ private:
             return damage(rest.section(' ', 0, 0), rest.section(' ', 1).toLongLong(nullptr, 16));
         else if (step == "same-as-list")
             return sameAsList(wordsOf(rest));
+        else if (step == "same-as-extract")
+            return sameAsExtract(wordsOf(rest));
         else if (step == "refused-as-list")
             return refusedAsList(wordsOf(rest));
         else if (step == "press")
@@ -693,19 +697,25 @@ private:
         QString errors;
     };
 
-    // Runs UEFIBuild on an image with a list, and allows risks. The files of a list are relative to its own
-    // folder, so the program runs in another one. It reads the names of GUIDs from there, and gets the window's
-    static BuilderRun buildFromList(const QString & image, const QString & list, const QStringList & risks)
+    // A console program runs in another folder, and reads the names of GUIDs from there. It gets the window's
+    static void useNamesOfWindow(QProcess & process)
     {
         QDir().mkpath(ELSEWHERE);
         QFile::copy(":/guids.csv", QString(ELSEWHERE) + "/guids.csv");
+        process.setWorkingDirectory(ELSEWHERE);
+    }
+
+    // Runs UEFIBuild on an image with a list, and allows risks. The files of a list are relative to its own
+    // folder, wherever the program runs
+    static BuilderRun buildFromList(const QString & image, const QString & list, const QStringList & risks)
+    {
         QFile::remove(BUILT);
         QStringList arguments = { QFileInfo(image).absoluteFilePath(), QFileInfo(list).absoluteFilePath(), "-o",
                                   QFileInfo(BUILT).absoluteFilePath() };
         for (const QString & risk : risks)
             arguments << "--allow" << risk;
         QProcess process;
-        process.setWorkingDirectory(ELSEWHERE);
+        useNamesOfWindow(process);
         process.start(QString::fromLocal8Bit(qgetenv("UEFIBUILD")), arguments);
         if (!process.waitForFinished(CHECK_LIMIT_MS))
             return { -1, QString(), "it doesn't run" };
@@ -740,6 +750,33 @@ private:
         say("same-as-list: " + result);
         if (offset < 0 && built == changer().outcome().image)
             tellMade();
+        return QString();
+    }
+
+    QString sameAsExtract(const QStringList & words)
+    {
+        if (words.size() != 2)
+            return "it needs an image and an exported tree";
+        const QString data = words[1] + ".extracted";
+        QProcess process;
+        useNamesOfWindow(process);
+        process.start(QString::fromLocal8Bit(qgetenv("UEFIEXTRACT")),
+                      { QFileInfo(words[0]).absoluteFilePath(), "utef", "--data",
+                        QFileInfo(data).absoluteFilePath() });
+        if (!process.waitForFinished(CHECK_LIMIT_MS) || process.exitCode() != 0)
+            return "UEFIExtract doesn't write the tree";
+        const QByteArray printed = process.readAllStandardOutput().replace("\"UEFIExtract\"", "\"UEFITool\"");
+        const QList<QByteArray> wanted = printed.split('\n');
+        const QList<QByteArray> found = bytesOf(words[1]).split('\n');
+        int line = 0;
+        while (line < std::min(wanted.size(), found.size()) && wanted[line] == found[line])
+            line++;
+        QString result("same");
+        if (wanted != found)
+            result = QString("differs in line %1").arg(line + 1);
+        else if (bytesOf(data) != bytesOf(words[1] + ".data"))
+            result = "another data file";
+        say("same-as-extract: " + result);
         return QString();
     }
 

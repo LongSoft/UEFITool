@@ -309,6 +309,7 @@
     <addaction name="actionSaveChanges"/>
     <addaction name="separator"/>
     <addaction name="actionGenerateReport"/>
+    <addaction name="actionExportTree"/>
     <addaction name="separator"/>
     <addaction name="menuDatabases"/>
     <addaction name="separator"/>
@@ -776,6 +777,17 @@
    </property>
    <property name="shortcut">
     <string>Ctrl+Alt+R</string>
+   </property>
+  </action>
+  <action name="actionExportTree">
+   <property name="enabled">
+    <bool>false</bool>
+   </property>
+   <property name="text">
+    <string>E&amp;xport tree...</string>
+   </property>
+   <property name="toolTip">
+    <string>Write the items and messages, and all unpacked data, for other programs</string>
    </property>
   </action>
   <action name="actionUnloadGuidDatabase">

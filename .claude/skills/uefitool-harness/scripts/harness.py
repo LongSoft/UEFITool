@@ -2430,8 +2430,8 @@ def cmd_gui_check(a):
         sys.exit('no such scenario: %s. There are: %s' % (', '.join(unknown), ', '.join(guicheck.SCENARIOS)))
     require_current([], a.as_built, ['root'])
     bad, outputs = 0, []
-    builder = console_tool('root', 'UEFIBuild')
-    for name, found, output in guicheck.check(build_probe(), builder, names, os.path.abspath(a.out), a.jobs,
+    tools = {'UEFIBUILD': console_tool('root', 'UEFIBuild'), 'UEFIEXTRACT': console_tool('root', 'UEFIExtract')}
+    for name, found, output in guicheck.check(build_probe(), tools, names, os.path.abspath(a.out), a.jobs,
                                               a.timeout):
         outputs.append(output)
         print('%s: %s' % (name, 'ok' if not found else '%d findings' % len(found)))

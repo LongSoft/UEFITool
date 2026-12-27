@@ -19,6 +19,7 @@
 #include "../common/itemcopies.h"
 #include "../common/listfiles.h"
 #include "../common/listresolver.h"
+#include "../common/utef/lines.h"
 #include "../version.h"
 #include "../common/formats/uefi/uefi_file.h"
 #include "../common/formats/uefi/uefi_section.h"
@@ -392,7 +393,13 @@ void UEFITool::changeItem(const UINT8 kind)
 
 static QString filterOfLists()
 {
-    return UEFITool::tr("Lists of changes (*.txt);;All files (*)");
+    return UEFITool::tr("Lists of changes (*.txt *.utef);;All files (*)");
+}
+
+// The name decides about the format
+static QString filterOfNewLists()
+{
+    return UEFITool::tr("Lists of changes (*.txt);;UEFITool Exchange Format (*.utef);;All files (*)");
 }
 
 static bool isEarlier(const ListRemark & first, const ListRemark & second)
@@ -504,12 +511,13 @@ std::string UEFITool::problemWithOutput(const QString & path, const bool isList)
 void UEFITool::saveChanges()
 {
     const QString path = QFileDialog::getSaveFileName(this, tr("Save list of changes"),
-                                                      currentPath + ".changes.txt", filterOfLists());
+                                                      currentPath + ".changes.txt", filterOfNewLists());
     if (path.trimmed().isEmpty())
         return;
     const std::vector<ImageChange> changes = withoutNumbers(changer->list());
     QString problem = uFromUtf8(problemWithOutput(path, true));
-    if (problem.isEmpty() && !writeFiles(listToFiles(changer->image(), changes, uToUtf8(path))))
+    const std::string listVersion = utefVersion(PROGRAM_VERSION);
+    if (problem.isEmpty() && !writeFiles(listToFiles(changer->image(), changes, uToUtf8(path), listVersion)))
         problem = cantBeWritten(path);
     if (!problem.isEmpty()) {
         showMessage(QMessageBox::Critical, tr("The list can't be saved"), problem);

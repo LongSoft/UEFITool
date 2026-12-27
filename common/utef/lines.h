@@ -37,6 +37,9 @@ std::vector<JsonObject> utefRanges(const ItemPlace & place);
 JsonObject utefPointer(const ItemPointer & pointer, const std::string & path);
 JsonObject utefPointer(const TreeModel & model, const UModelIndex & index);
 
+// The version of a program without the date behind it, so that the same input always gives the same text
+std::string utefVersion(const std::string & programVersion);
+
 // What a stream is about, for its first line
 JsonObject utefFile(const UByteArray & bytes);
 JsonObject utefStart(const std::string & content, const std::string & program, const std::string & version);

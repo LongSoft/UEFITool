@@ -147,6 +147,7 @@ private slots:
     void exportDiscoveredKeys();
 
     void generateReport();
+    void exportTree();
 
 #if QT_VERSION_MAJOR >= 6 && QT_VERSION_MINOR >= 5
     void updateUiForNewColorScheme(Qt::ColorScheme scheme);
@@ -258,6 +259,7 @@ private:
     void saveLog(const QString & text);
     bool mayLoseChanges();
     void tellExportFailed(const QString & path);
+    QString writeTree(const QString & path, const QString & dataPath) const;
     void refuseChanges(const QString & reason);
     bool isDatabase(const UINT32 entryCount, const QString & problem);
     bool prepareForDatabase();

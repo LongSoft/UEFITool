@@ -1384,7 +1384,7 @@ SCENARIOS = {
         do actionKeepInPlace
         do actionSaveChanges
         tell dialog
-          > dialog: Save list of changes | Lists of changes (*.txt);;All files (*)
+          > dialog: Save list of changes | Lists of changes (*.txt);;UEFITool Exchange Format (*.utef);;*
         file d.ffs
         answer Yes
         tell dialog
@@ -1399,7 +1399,7 @@ SCENARIOS = {
           > tab: gray
         do actionLoadChanges
         tell dialog
-          > dialog: Load list of changes | Lists of changes (*.txt);;All files (*)
+          > dialog: Load list of changes | Lists of changes (*.txt *.utef);;All files (*)
         file list.txt
         settle
         tell tree
@@ -2120,6 +2120,72 @@ SCENARIOS = {
           > dialog: message | Can't write */locked.txt | OK*
         answer OK
         '''),
+    'export of the tree': (files_of_packed_sections, '''
+        tell action actionExportTree
+          > action: Export tree... gray
+        open image.bin
+        do actionExportTree
+        tell dialog
+          > dialog: Export tree | UEFITool Exchange Format (*.utef);;All files (*)
+        file tree.utef
+        same-as-extract image.bin tree.utef
+          > same-as-extract: same
+        do actionExportTree
+        file image.bin
+        answer Yes
+        tell dialog
+          > dialog: message | */image.bin is the opened image, which stays as it is | OK*
+        answer OK
+        lock text.ffs
+        do actionExportTree
+        file text.ffs
+        answer Yes
+        tell dialog
+          > dialog: message | */text.ffs is write-protected, so it stays as it is | OK*
+        answer OK
+        '''),
+    'export of the tree of the opened image, whatever is to be changed': (files_of_volume, '''
+        open image.bin
+        select 0.0.0
+        do actionRemove
+        settle
+        do actionExportTree
+        file changed.utef
+        same-as-extract image.bin changed.utef
+          > same-as-extract: same
+        '''),
+    'list of changes in the exchange format': (files_of_volume, '''
+        open image.bin
+        select 0.0.0
+        do actionInsertAfter
+        file c.ffs
+        settle
+        do actionSaveChanges
+        tell dialog
+          > dialog: Save list of changes | Lists of changes (*.txt);;UEFITool Exchange Format (*.utef);;*
+        file list.utef
+        tell file list.utef
+          > file: {"kind":"start","format":"utef","version":1,"content":"changes","program":"UEFITool",*}
+          > file: {"kind":"change","do":"insert","place":"after","item":{"guid":"*"},"file":"c.ffs"}
+          > file: {"kind":"end"}
+        do actionSaveImageFile
+        file new.bin
+        same-as-list image.bin list.utef new.bin
+          > same-as-list: same
+        answer No
+        do actionTakeBackLast
+        do actionLoadChanges
+        tell dialog
+          > dialog: Load list of changes | Lists of changes (*.txt *.utef);;All files (*)
+        file list.utef
+        settle
+        tell tab
+          > tab: behind | Can be saved | [Save image...] [Log]
+          > tab: Changes
+          > tab: - Insert | c.ffs after *
+          > tab: What this leads to
+          > tab: - Note | 1 file moved from 88h to C8h
+        '''),
     'export of GUIDs and keys': (files_of_names, '''
         open nameless.bin
         tell action actionExportDiscoveredGuids
@@ -2470,8 +2536,8 @@ SCENARIOS = {
           > gray: ReplaceBody, MessagesCopy, MessagesCopyAll, ExtractUncompressed, GoBack
           > gray: GoForward, SelectReferencedItem, HexView, GoToBase, BodyHexView
           > gray: UncompressedHexView, ViewPicture, GoToAddress, BruteForce, GenerateReport
-          > gray: ExportDiscoveredGuids, ExportDiscoveredKeys, CopyItemName, ExpandItemRecursively, CollapseI*
-          > gray: ClearRecentlyOpenedFilesList, Hashes
+          > gray: ExportTree, ExportDiscoveredGuids, ExportDiscoveredKeys, CopyItemName, ExpandItemRecursively
+          > gray: CollapseItemRecursively, ClearRecentlyOpenedFilesList, Hashes
         tell dialog
           > dialog: none
         '''),
@@ -2483,8 +2549,8 @@ SCENARIOS = {
           > gray: ReplaceBody, MessagesCopy, MessagesCopyAll, ExtractUncompressed, GoBack
           > gray: GoForward, SelectReferencedItem, HexView, GoToBase, BodyHexView
           > gray: UncompressedHexView, ViewPicture, GoToAddress, BruteForce, GenerateReport
-          > gray: ExportDiscoveredGuids, ExportDiscoveredKeys, CopyItemName, ExpandItemRecursively, CollapseI*
-          > gray: ClearRecentlyOpenedFilesList, Hashes
+          > gray: ExportTree, ExportDiscoveredGuids, ExportDiscoveredKeys, CopyItemName, ExpandItemRecursively
+          > gray: CollapseItemRecursively, ClearRecentlyOpenedFilesList, Hashes
         tell dialog
           > dialog: none
         '''),
@@ -2610,8 +2676,9 @@ SCENARIOS = {
 }
 
 
-def run_scenario(probe, builder, name, out, timeout):
-    """Runs one scenario in an empty folder of its own, and returns what is wrong, and what the probe printed"""
+def run_scenario(probe, tools, name, out, timeout):
+    """Runs one scenario in an empty folder of its own, and returns what is wrong, and what the probe printed.
+    The tools are the console programs that steps run, by the names of the variables that say where they are"""
     folder = os.path.join(out, name.replace(' ', '-'))
     shutil.rmtree(folder, ignore_errors=True)
     os.makedirs(folder)
@@ -2623,7 +2690,7 @@ def run_scenario(probe, builder, name, out, timeout):
     steps = parse(text)
     with open(os.path.join(folder, 'steps.txt'), 'w') as f:
         f.write(steps_file(steps))
-    env = dict(os.environ, QT_QPA_PLATFORM='offscreen', UEFIBUILD=builder)
+    env = dict(os.environ, QT_QPA_PLATFORM='offscreen', **tools)
     try:
         r = subprocess.run([probe, folder, '--steps', 'steps.txt'], cwd=folder, env=env, capture_output=True,
                            text=True, errors='replace', timeout=timeout)
@@ -2635,9 +2702,9 @@ def run_scenario(probe, builder, name, out, timeout):
     return findings(steps, output, code), output
 
 
-def check(probe, builder, names, out, jobs, timeout):
+def check(probe, tools, names, out, jobs, timeout):
     """Yields the name of each scenario with what is wrong in it, and what the probe printed"""
     with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
-        runs = [(name, pool.submit(run_scenario, probe, builder, name, out, timeout)) for name in names]
+        runs = [(name, pool.submit(run_scenario, probe, tools, name, out, timeout)) for name in names]
         for name, future in runs:
             yield (name,) + future.result()

@@ -47,11 +47,9 @@ static const char* exitName(const UINT8 code)
     return "ended-otherwise";
 }
 
-// Without the date behind it, so that the same changes always give the same text
 static JsonObject startOfStream()
 {
-    const std::string version = PROGRAM_VERSION;
-    return utefStart("outcome", PROGRAM_NAME, version.substr(0, version.find(' ')));
+    return utefStart("outcome", PROGRAM_NAME, utefVersion(PROGRAM_VERSION));
 }
 
 namespace {

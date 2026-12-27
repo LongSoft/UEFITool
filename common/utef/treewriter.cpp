@@ -19,19 +19,9 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "names.h"
 #include "places.h"
 
-static const char* const programName = "UEFIExtract";
-
-void writeUtefProblem(std::ostream & out, const std::string & version, const UByteArray* image,
-                      const std::string & problem, const std::string & exit, const UINT64 exitCode)
-{
-    JsonObject start = utefStart("tree", programName, version);
-    if (image)
-        start.object("image", utefFile(*image));
-    out << start.str() << "\n" << utefProblem(problem).str() << "\n" << utefEnd(exit, exitCode).str() << "\n";
-}
-
-UtefTreeWriter::UtefTreeWriter(const ParsedImage & image, const std::string & version)
+UtefTreeWriter::UtefTreeWriter(const ParsedImage & image, const std::string & program, const std::string & version)
     : image(image),
+      program(program),
       version(version),
       dataSize((UINT64)image.bytes.size())
 {
@@ -66,7 +56,7 @@ UByteArray UtefTreeWriter::data() const
 
 void UtefTreeWriter::write(std::ostream & out, const UByteArray* data, const bool hasInfo) const
 {
-    JsonObject start = utefStart("tree", programName, version);
+    JsonObject start = utefStart("tree", program, version);
     start.object("image", utefFile(image.bytes));
     if (data)
         start.object("data", utefFile(*data));

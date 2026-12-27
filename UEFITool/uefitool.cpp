@@ -19,8 +19,13 @@
 #include "ui_uefitool.h"
 
 #include "../common/integritychecks.h"
+#include "../common/files.h"
 #include "../common/resolver.h"
+#include "../common/utef/lines.h"
+#include "../common/utef/treewriter.h"
 #include "../common/formats/uefi/uefi_section.h"
+
+#include <sstream>
 
 #if QT_VERSION_MAJOR >= 6
 #include <QStyleHints>
@@ -179,6 +184,7 @@ UEFITool::UEFITool(QWidget* parent)
     connect(ui->actionLoadDefaultKeyDatabase, SIGNAL(triggered()), this, SLOT(loadDefaultKeyDatabase()));
     connect(ui->actionExportDiscoveredKeys, SIGNAL(triggered()), this, SLOT(exportDiscoveredKeys()));
     connect(ui->actionGenerateReport, SIGNAL(triggered()), this, SLOT(generateReport()));
+    connect(ui->actionExportTree, SIGNAL(triggered()), this, SLOT(exportTree()));
     connect(ui->actionBruteForce, SIGNAL(triggered()), this, SLOT(bruteForceSearch()));
     connect(ui->actionCopyItemName, SIGNAL(triggered()), this, SLOT(copyItemName()));
     connect(ui->actionExpandItemRecursively, SIGNAL(triggered()), this, SLOT(expandItemRecursively()));
@@ -308,6 +314,7 @@ void UEFITool::init()
     itemsForward.clear();
     updateVisitedItemActions();
     ui->actionExportDiscoveredKeys->setEnabled(false);
+    ui->actionExportTree->setEnabled(false);
     ui->menuItemActions->setEnabled(false);
     fillReferencedItems(QModelIndex());
     ui->menuMessageActions->setEnabled(false);
@@ -1360,8 +1367,9 @@ void UEFITool::parseImage(const QByteArray & buffer, const QString & path)
     if (ffsParser->getAddressDiff() <= UINT32_MAX || !ffsParser->getIndexesAddressDiffs().empty())
         ui->actionGoToAddress->setEnabled(true);
 
-    // Enable generateReport
+    // Enable generateReport and exportTree
     ui->actionGenerateReport->setEnabled(true);
+    ui->actionExportTree->setEnabled(true);
 
     // Enable exporting the Boot Guard public keys the image has
     ui->actionExportDiscoveredKeys->setEnabled(!ffsParser->getPublicKeys().empty());
@@ -2016,6 +2024,50 @@ void UEFITool::generateReport()
     QFile file(path);
     if (!file.open(QFile::Text | QFile::WriteOnly) || file.write(text) != text.size() || !file.flush())
         tellExportFailed(path);
+}
+
+// Writes the tree for other programs, and beside it the image with all unpacked data, which the tree points into
+void UEFITool::exportTree()
+{
+    const QString path = QFileDialog::getSaveFileName(this, tr("Export tree"), currentPath + ".utef",
+                                                      tr("UEFITool Exchange Format (*.utef);;All files (*)"));
+    if (path.trimmed().isEmpty())
+        return;
+    const QString dataPath = path + ".data";
+    QString problem;
+    for (const QString & name : { path, dataPath }) {
+        if (isSameFile(uToUtf8(name), uToUtf8(currentPath)))
+            problem = tr("%1 is the opened image, which stays as it is").arg(name);
+        if (problem.isEmpty())
+            problem = uFromUtf8(problemWithOutput(name, false));
+    }
+    if (problem.isEmpty()) {
+        QApplication::setOverrideCursor(Qt::WaitCursor);
+        problem = writeTree(path, dataPath);
+        QApplication::restoreOverrideCursor();
+    }
+    if (!problem.isEmpty())
+        QMessageBox::critical(this, tr("Export failed"), problem, QMessageBox::Ok);
+}
+
+// Returns why it can't be written, or nothing
+QString UEFITool::writeTree(const QString & path, const QString & dataPath) const
+{
+    const std::vector<Message> messages = ffsParser->getMessages();
+    const ParsedImage image = { parsedImage, *model, messages };
+    const UtefTreeWriter writer(image, "UEFITool", utefVersion(PROGRAM_VERSION));
+    const UByteArray data = writer.data();
+    if (data.isEmpty())
+        return tr("The unpacked data are too much for one file");
+    std::ostringstream stream;
+    writer.write(stream, &data, false);
+    const std::string text = stream.str();
+    std::vector<NewFile> files;
+    files.push_back({ uToUtf8(dataPath), data });
+    files.push_back({ uToUtf8(path), UByteArray(text.data(), (int)text.size()) });
+    if (!writeFiles(files))
+        return tr("Can't write %1").arg(path);
+    return QString();
 }
 
 void UEFITool::clearRecentlyOpenedFilesList()

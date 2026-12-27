@@ -34,9 +34,10 @@ struct ListFiles {
 ListFiles readListFiles(const std::string & listName, const ChangeList & list);
 
 // A list of changes as a file, behind those it needs that aren't there yet: data that has no file, or whose file
-// holds something else by now, gets one beside the list
+// holds something else by now, gets one beside the list. A name that ends with .utef makes it one in the exchange
+// format, which also says which version of UEFITool wrote it
 std::vector<NewFile> listToFiles(const ParsedImage & image, const std::vector<ImageChange> & changes,
-                                 const std::string & listName);
+                                 const std::string & listName, const std::string & version = std::string());
 
 // Why a new file can't have a name, or nothing. Neither the image nor a file the changes come from is written over
 std::string outputProblem(const std::string & name, const std::string & image,

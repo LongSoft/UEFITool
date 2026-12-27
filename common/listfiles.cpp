@@ -16,6 +16,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include <set>
 
 #include "listresolver.h"
+#include "utef/changes.h"
 
 ListFiles readListFiles(const std::string & listName, const ChangeList & list)
 {
@@ -101,16 +102,35 @@ std::string ListSaver::nameFor(const ImageChange & change)
     return name.empty() ? nameOfNewFile(change.bytes) : name;
 }
 
+static bool isUtefName(const std::string & name)
+{
+    static const std::string ending = ".utef";
+    if (name.size() < ending.size())
+        return false;
+    for (size_t i = 0; i < ending.size(); i++) {
+        const char letter = name[name.size() - ending.size() + i];
+        const bool isLarge = letter >= 'A' && letter <= 'Z';
+        if (letter != ending[i] && (!isLarge || letter - 'A' + 'a' != ending[i]))
+            return false;
+    }
+    return true;
+}
+
 std::vector<NewFile> listToFiles(const ParsedImage & image, const std::vector<ImageChange> & changes,
-                                 const std::string & listName)
+                                 const std::string & listName, const std::string & version)
 {
     ListSaver saver(listName);
     std::vector<ImageChange> named = changes;
     for (size_t i = 0; i < named.size(); i++)
         named[i].source = uFromUtf8(saver.nameFor(named[i]));
     std::vector<NewFile> files = saver.files;
-    const NewFile list = { listName, writeChangeList(changeListOf(image, named)) };
-    files.push_back(list);
+    const ChangeList list = changeListOf(image, named);
+    NewFile file = { listName, UByteArray() };
+    if (isUtefName(listName))
+        file.bytes = writeUtefChanges(image, list, "UEFITool", version);
+    else
+        file.bytes = writeChangeList(list);
+    files.push_back(file);
     return files;
 }
 

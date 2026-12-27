@@ -81,6 +81,7 @@ UEFIExtract image.bin utef --data image.data --info
 * **Content:** each item with its type, GUID, place and sizes, and each message with its number and the item it is about. `--info` adds the text that the Information field of UEFITool shows.
 * **Data:** `--data` writes a file with the image and all unpacked data behind it. Each item says where in this file its bytes are, so a program doesn't have to unpack anything itself.
 * **Errors:** the last line holds the exit code. If the image can't be parsed, the line before says why.
+* **In the GUI:** `Export tree` in the `File` menu writes the same lines, and beside them the data file, whose name ends in `.data`.
 
 ## Changing images in the GUI
 
@@ -91,7 +92,7 @@ The right-click menu of an item inserts, replaces and removes files and sections
 * Before the image is saved, it asks about what only the user can decide, such as a hash that the firmware may check and that won't be right any more.
 * A new image never takes the place of the opened one.
 * If an item is in the image several times, a question offers to change all of its copies.
-* The `File` menu saves the changes as a list, which can be loaded for another image, and which UEFIBuild takes too.
+* The `File` menu saves the changes as a list, which can be loaded for another image, and which UEFIBuild takes too. If its name ends in `.utef`, the list is written in the [UEFITool Exchange Format](common/utef/utef.md).
 
 ## Changing images from the command line
 

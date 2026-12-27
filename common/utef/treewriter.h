@@ -29,7 +29,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 // Writes the tree of an image as UTEF, whose format is in utef.md
 class UtefTreeWriter {
 public:
-    UtefTreeWriter(const ParsedImage & image, const std::string & version);
+    UtefTreeWriter(const ParsedImage & image, const std::string & program, const std::string & version);
 
     // The data file: the image, and behind it all unpacked and joined data. It is empty if that is too much for
     // one file
@@ -39,6 +39,7 @@ public:
 
 private:
     const ParsedImage & image;
+    std::string program;
     std::string version;
     UINT64 dataSize;
     std::vector<UModelIndex> holders;                      // Items whose items lie in data of their own
@@ -59,9 +60,5 @@ private:
     void addCoverage(JsonObject & line, const UModelIndex & index) const;
     void writeMessage(std::ostream & out, const Message & message, const std::string & path) const;
 };
-
-// A stream of a tree that couldn't be made, which says why. The image can be missing
-void writeUtefProblem(std::ostream & out, const std::string & version, const UByteArray* image,
-                      const std::string & problem, const std::string & exit, const UINT64 exitCode);
 
 #endif // TREEWRITER_H
