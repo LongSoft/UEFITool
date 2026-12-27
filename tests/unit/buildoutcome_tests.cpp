@@ -832,6 +832,7 @@ TEST_CASE("A new message is refused, unless a question names the hash it is abou
         { DellMessages::SignatureInvalid, false, "broken-hash 1 " }, // The question names it already
         { DellMessages::VolumeHashesMatchNothing, false, "broken-hash 1 " },
         { SlicMessages::MarkerSignatureInvalid, false, "broken-hash 1 " },
+        { ControllerMessages::ThunderboltSignatureInvalid, false, "broken-hash 1 " },
         { FasrMessages::PcrValueDiffers, false, "broken-hash 1 " },
         { FasrMessages::MeasuredVolumeMissing, false, "broken-hash 1 " },
         { DellMessages::SignatureInvalid, true, "refused 4 broken-hash 1 " },

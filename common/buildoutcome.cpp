@@ -1308,6 +1308,7 @@ static bool isAboutOwnHash(const UINT32 message)
         case ControllerMessages::HuaweiHashInvalid:
         case ControllerMessages::HpHssKeysSignatureInvalid:
         case ControllerMessages::HpHssCodeSignatureInvalid:
+        case ControllerMessages::ThunderboltSignatureInvalid:
         case MicrochipMessages::RangeSignatureInvalid:            return true;
     }
     return false;
