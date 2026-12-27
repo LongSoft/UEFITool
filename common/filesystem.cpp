@@ -11,15 +11,22 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
 */
 
+// Before our headers, as basetypes.h gives VOID a meaning that the headers of Windows don't expect. Without NOMINMAX
+// these would make macros of min and max, which our headers use from the standard library
+#if defined(_WIN32)
+#if !defined(NOMINMAX)
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
 #include "filesystem.h"
 #include "files.h"
 
 #include <cstdio>
 #include <string>
 
-#if defined(_WIN32)
-#include <windows.h>
-#else
+#if !defined(_WIN32)
 #include <stdlib.h>
 #include <sys/stat.h>
 #include <unistd.h>
