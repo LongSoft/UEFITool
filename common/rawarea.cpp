@@ -192,6 +192,16 @@ static void addRawAreaPadding(ParserContext & context, const UINT32 offset, cons
         addAreaPaddings(context, offset + covered, data.mid(covered), index);
 }
 
+// The last child of an item, or the one in front of the insertion point when a gap between children is parsed
+static UModelIndex lastAddedItem(const TreeModel* model, const UModelIndex & index)
+{
+    const UModelIndex before = model->getInsertionPoint();
+    int row = model->rowCount(index);
+    if (before.isValid() && model->parent(before) == index)
+        row = before.row();
+    return row > 0 ? model->index(row - 1, 0, index) : UModelIndex();
+}
+
 USTATUS parseRawArea(ParserContext & context, const UModelIndex & index, const UINT32 areaOffset,
                      const UINT32 areaSize)
 {
@@ -292,7 +302,7 @@ USTATUS parseRawArea(ParserContext & context, const UModelIndex & index, const U
                 const UINT32 restSize = format->alignment - itemSize % format->alignment;
                 const UByteArray rest = data.mid(itemOffset + itemSize, restSize);
                 if ((UINT32)rest.size() == restSize && isUniformByte(rest, ERASED_BYTE)) {
-                    model->setAlignmentBytes(model->index(model->rowCount(index) - 1, 0, index), rest);
+                    model->setAlignmentBytes(lastAddedItem(model, index), rest);
                     itemSize += restSize;
                 }
             }
@@ -378,8 +388,9 @@ USTATUS parseRawArea(ParserContext & context, const UModelIndex & index, const U
         }
 
         // Go to next item
-        if (model->rowCount(index) > 0)
-            context.reportFirstPassProgress(model->index(model->rowCount(index) - 1, 0, index));
+        const UModelIndex lastItem = lastAddedItem(model, index);
+        if (lastItem.isValid())
+            context.reportFirstPassProgress(lastItem);
         itemsEnd = itemOffset + itemSize;
         result = findNextRawAreaItem(context, search, itemsEnd, found);
     }

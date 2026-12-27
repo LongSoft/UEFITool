@@ -578,6 +578,25 @@ TEST_CASE("The blank rest of the flash page a firmware resilience block ends in 
     }
 }
 
+TEST_CASE("The blank rest of a page belongs to its block in front of an item found before, too")
+{
+    const std::string block = pfrBlock(6, std::string(0x100, 'a'));
+    std::string image(0x40000, '\xFF');
+    placeAmdDirectories(image, std::vector<std::string>());
+    image.replace(0x2000, block.size(), block);
+    image.replace(0x3000, block.size(), block);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(toBytes(image)) == U_SUCCESS);
+    CHECK(ParserInvariants(&model).verify(toBytes(image)).empty());
+    const UModelIndex first = firstItem(model, Types::PfrBlock);
+    REQUIRE(first.isValid());
+    const UModelIndex second = model.index(first.row() + 1, 0, model.parent(first));
+    CHECK(model.type(second) == Types::PfrBlock);
+    CHECK(model.alignmentBytes(first).size() == 0xB00);
+    CHECK(model.alignmentBytes(second).size() == 0xB00);
+}
+
 // Signatures of the parts of the block below, made with the key of ecdsaTestKey. Big-endian
 static const char pfrTestKeySignature[] =
     "4E4C528B60C1B3206A255491363733BBDAFD6054DF37128801589A8CF804C177FE019570B6B82A1EFEC39DAEA2909198"
