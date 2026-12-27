@@ -843,6 +843,7 @@ USTATUS addInfoRecursive(ParserContext & context, const UModelIndex & index, boo
             // Add physical address of the whole item or its header and data portions separately
             const UINT64 address = context.itemAddress(index);
             if (address <= UINT32_MAX) {
+                model->setAddress(index, address);
                 UINT32 headerSize = model->headerSize(index);
                 if (headerSize) {
                     if (!model->hasEmptyBody(index))

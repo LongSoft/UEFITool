@@ -108,6 +108,8 @@ void ParserInvariants::checkItem(const UModelIndex & index, const bool removed)
         report("R3-flag", index, "child of a compressed item is not marked compressed");
     if (compressed && !parentCompressed && it->hasEmptyUncompressedData())
         report("R3-boundary", index, "compressed with an uncompressed parent, but has no uncompressed data");
+    if (model->holdsUnpackedData(index) && model->packing(index) == COMPRESSION_ALGORITHM_NONE)
+        report("R3-packing", index, "holds unpacked data, but doesn't say how they were packed");
 
     // R4: every physically present range appears once, unless one item contains the other. The rest of split data
     // is an item of its own and also part of the whole

@@ -80,6 +80,7 @@ TEST_CASE("Dell's WLAN firmware entries follow each other, and each is unpacked"
               .find("Unknown 1: 25h\nUnknown 2: 5Ch\nCompression algorithm: XZ\nUncompressed size: 90h (144)")
           != std::string::npos);
     CHECK(model.uncompressedData(index) == toBytes(text));
+    CHECK(model.packing(index) == COMPRESSION_ALGORITHM_XZ);
     REQUIRE(model.rowCount(index) == 1);
     const UModelIndex child = model.index(0, 0, index);
     CHECK(model.type(child) == Types::Padding);
@@ -193,7 +194,10 @@ TEST_CASE("An entry that can't be unpacked is an error, and data that only start
               == cases[i].found);
         if (!cases[i].found)
             continue;
-        CHECK(model.rowCount(firstItem(model, Types::DellWlanFirmware)) == 0);
+        const UModelIndex index = firstItem(model, Types::DellWlanFirmware);
+        CHECK(model.rowCount(index) == 0);
+        CHECK_FALSE(model.holdsUnpackedData(index));
+        CHECK(model.packing(index) == COMPRESSION_ALGORITHM_XZ);
     }
 }
 

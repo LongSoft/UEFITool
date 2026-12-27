@@ -15,6 +15,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #define TYPES_H
 
 #include "basetypes.h"
+#include "ustring.h"
 
 // Actions
 namespace Actions {

@@ -683,6 +683,10 @@ UString compressionTypeToUString(const UINT8 algorithm)
         case COMPRESSION_ALGORITHM_LZMA_SPLIT_CODE:   return UString("Intel legacy LZMA with split code");
         case COMPRESSION_ALGORITHM_LZ4:               return UString("LZ4");
         case COMPRESSION_ALGORITHM_ZSTD:              return UString("Zstandard");
+        case COMPRESSION_ALGORITHM_HUFFMAN:           return UString("Huffman");
+        case COMPRESSION_ALGORITHM_XZ:                return UString("XZ");
+        case COMPRESSION_ALGORITHM_XOR:               return UString("XOR");
+        case COMPRESSION_ALGORITHM_CHUNKS:            return UString("Chunks");
     }
 
     return usprintf("Unknown %02Xh", algorithm);

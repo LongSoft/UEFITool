@@ -25,6 +25,9 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 // The size of a record's data is stored in 16 bits, and the count is bounded, as input decides both
 #define MAX_ITEM_RECORDS 4096
 
+// Addresses have 32 bits
+#define NO_ITEM_ADDRESS UINT64_MAX
+
 // The columns of the tree. A new one goes last, as other programs and the saved settings of the window know the
 // others by their numbers; the window can show it anywhere
 namespace TreeColumns {
@@ -112,6 +115,14 @@ public:
     bool hasEmptyUncompressedData() const { return itemUncompressedData.isEmpty(); }
     void setUncompressedData(const UByteArray & ucdata) { itemUncompressedData = ucdata; }
 
+    // One of COMPRESSION_ALGORITHM_*
+    UINT8 packing() const { return itemPacking; }
+    void setPacking(const UINT8 algorithm) { itemPacking = algorithm; }
+
+    // Where the processor sees the first byte, or NO_ITEM_ADDRESS
+    UINT64 address() const { return itemAddress; }
+    void setAddress(const UINT64 address) { itemAddress = address; }
+
     UByteArray alignmentBytes() const { return itemAlignmentBytes; };
     bool hasEmptyAlignmentBytes() const { return itemAlignmentBytes.isEmpty(); }
     void setAlignmentBytes(const UByteArray & abytes) { itemAlignmentBytes = abytes; }
@@ -150,6 +161,8 @@ private:
     UByteArray itemBody;
     UByteArray itemTail;
     bool itemCompressed;
+    UINT8 itemPacking;
+    UINT64 itemAddress;
     UByteArray itemUncompressedData;
     UByteArray itemAlignmentBytes;
     UByteArray itemRecords;

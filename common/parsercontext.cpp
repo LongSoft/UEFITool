@@ -122,8 +122,9 @@ bool ParserContext::mayUnpack(const UModelIndex & index, const UINT64 unpackedSi
     return false;
 }
 
-void ParserContext::setUnpackedData(const UModelIndex & index, const UByteArray & unpacked)
+void ParserContext::setUnpackedData(const UModelIndex & index, const UByteArray & unpacked, const UINT8 algorithm)
 {
+    model->setPacking(index, algorithm);
     model->setUncompressedData(index, unpacked);
     model->setCompressed(index, true);
 }
@@ -153,9 +154,10 @@ void ParserContext::searchUnpackedData(const UModelIndex & index)
     addPadding(model, model->headerSize(index), unpacked, index);
 }
 
-void ParserContext::parseUnpackedData(const UModelIndex & index, const UByteArray & unpacked)
+void ParserContext::parseUnpackedData(const UModelIndex & index, const UByteArray & unpacked,
+                                      const UINT8 algorithm)
 {
-    setUnpackedData(index, unpacked);
+    setUnpackedData(index, unpacked, algorithm);
     if (mayUnpack(index))
         searchUnpackedData(index);
 }

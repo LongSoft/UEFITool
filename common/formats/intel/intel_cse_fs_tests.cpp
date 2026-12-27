@@ -211,6 +211,7 @@ TEST_CASE("The files of a CSE file system are shown with their numbers and sizes
     CHECK(model.type(model.parent(volume)) == Types::FptPartition);
     CHECK(model.base(volume) == REGION_FILE_SYSTEM);
     CHECK(model.fullSize(volume) == FILE_SYSTEM_SIZE);
+    CHECK(model.packing(volume) == COMPRESSION_ALGORITHM_CHUNKS);
     CHECK(str(model.info(volume))
               .find("Version: 1h\nVolume size: 3C00h (15360)\nPage count: 4\nSystem pages: 1\n"
                     "Data pages: 1\nFile count: 3")

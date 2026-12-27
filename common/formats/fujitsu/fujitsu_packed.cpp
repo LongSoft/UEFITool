@@ -62,13 +62,13 @@ UINT32 fujitsuPackedSize(RawAreaSearch & search, const UINT32 offset)
 }
 
 // Unpacks the pieces, whose sizes are checked already. Returns no data when one fails
-static UByteArray unpackPieces(const UByteArray & data)
+static UByteArray unpackPieces(const UByteArray & data, UINT8 & algorithm)
 {
     const ByteReader reader(data);
     UByteArray unpacked;
     FUJITSU_PACKED_PIECE piece;
     UINT64 offset = sizeof(FUJITSU_PACKED_HEADER);
-    UINT8 algorithm = COMPRESSION_ALGORITHM_UNKNOWN; // The same for all pieces
+    algorithm = COMPRESSION_ALGORITHM_UNKNOWN; // The same for all pieces
     while (reader.read(offset, piece)) {
         offset += sizeof(piece) - sizeof(piece.Stream);
         UINT32 dictionarySize = 0;
@@ -90,12 +90,14 @@ static void parseContent(ParserContext & context, const UByteArray & data, const
 {
     if (!context.mayUnpack(index))
         return;
-    const UByteArray unpacked = unpackPieces(data);
+    UINT8 algorithm = COMPRESSION_ALGORITHM_UNKNOWN;
+    const UByteArray unpacked = unpackPieces(data, algorithm);
     if (unpacked.isEmpty()) {
+        context.model->setPacking(index, algorithm);
         context.msgError(FujitsuMessages::UnpackFailed, UString("Fujitsu packed data can't be unpacked"), index);
         return;
     }
-    context.setUnpackedData(index, unpacked);
+    context.setUnpackedData(index, unpacked, algorithm);
     const UByteArray settings(INSYDE_FLASH_SETTINGS, sizeof(INSYDE_FLASH_SETTINGS) - 1);
     if (unpacked.mid(INSYDE_FLASH_SETTINGS_OFFSET, settings.size()) == settings)
         context.model->addInfo(index, UString("Contents: Insyde flash tool settings\n"), false);

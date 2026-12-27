@@ -181,6 +181,18 @@ TEST_CASE("Two equal recovery paths on an item break R5, two of different reason
     CHECK(broken(model) == only("R5-facts"));
 }
 
+TEST_CASE("Unpacked data without a word on how they were packed break R3")
+{
+    TreeModel model;
+    const UModelIndex root = add(model, 0, image(), UModelIndex());
+    model.setCompressed(root, true);
+    model.setUncompressedData(root, ba("abcd"));
+    add(model, 0, ba("abcd"), root);
+    CHECK(broken(model) == only("R3-packing"));
+    model.setPacking(root, COMPRESSION_ALGORITHM_UNKNOWN);
+    CHECK(broken(model).empty());
+}
+
 TEST_CASE("A pin on an item inside compressed data breaks R6")
 {
     TreeModel model;
@@ -189,6 +201,7 @@ TEST_CASE("A pin on an item inside compressed data breaks R6")
     add(model, 8, image().mid(8), root);
     model.setCompressed(boundary, true);
     model.setUncompressedData(boundary, ba("abcd"));
+    model.setPacking(boundary, COMPRESSION_ALGORITHM_LZMA);
     const UModelIndex inside = add(model, 0, ba("abcd"), boundary);
     REQUIRE(model.compressed(inside));
     REQUIRE(broken(model).empty());
@@ -210,6 +223,7 @@ TEST_CASE("A pin in data the PSP decompresses doesn't break R6")
     add(model, 8, image().mid(8), root);
     model.setCompressed(boundary, true);
     model.setUncompressedData(boundary, ba("abcd"));
+    model.setPacking(boundary, COMPRESSION_ALGORITHM_LZMA);
     const UModelIndex inside = add(model, 0, ba("abcd"), boundary);
     PSP_DECOMPRESSION_RECORD pspRecord = { };
     pspRecord.destination = 0x9BFFFE0;
@@ -405,6 +419,7 @@ TEST_CASE("An item inside compressed data can have integrity records, as they co
     add(model, 8, image().mid(8), root);
     model.setCompressed(boundary, true);
     model.setUncompressedData(boundary, ba("abcd"));
+    model.setPacking(boundary, COMPRESSION_ALGORITHM_LZMA);
     const UModelIndex inside = add(model, 0, ba("abcd"), boundary);
     CHECK(model.addRecord(boundary, integrity(IntegrityMechanisms::Phoenix, 0, 16)));
     CHECK(broken(model).empty());

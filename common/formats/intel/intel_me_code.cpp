@@ -399,6 +399,7 @@ static bool addMeHuffmanModules(ParserContext & context, const UModelIndex & ind
                                 const MeHuffmanModules & shared)
 {
     TreeModel* model = context.model;
+    model->setPacking(index, COMPRESSION_ALGORITHM_HUFFMAN);
     const UByteArray data = model->body(index);
     std::vector<MeHuffmanModule> modules;
     UByteArray allUnpacked;
@@ -445,7 +446,7 @@ static bool addMeHuffmanModules(ParserContext & context, const UModelIndex & ind
         info.text("Erased modules", erased);
     model->addInfo(index, info.below());
     if (!allUnpacked.isEmpty())
-        context.setUnpackedData(index, allUnpacked);
+        context.setUnpackedData(index, allUnpacked, COMPRESSION_ALGORITHM_HUFFMAN);
 
     UINT32 offset = 0;
     UINT8 worst = IntegrityResults::Valid;
@@ -744,7 +745,9 @@ static bool addMeModule(ParserContext & context, const UByteArray & module, cons
         return true;
 
     // Some versions of TXE have a module that is no LZMA data, whatever its entry states
+    context.model->setPacking(index, COMPRESSION_ALGORITHM_LZMA);
     if (isProven && !hasLzmaHeader(module, entry)) {
+        context.model->setPacking(index, COMPRESSION_ALGORITHM_UNKNOWN);
         ItemInfo packed;
         packed.text("Image hash", UString("not verified, the module isn't unpacked"));
         context.model->addInfo(index, packed.below());

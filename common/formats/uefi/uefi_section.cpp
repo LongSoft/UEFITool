@@ -874,7 +874,9 @@ USTATUS parseCompressedSectionBody(ParserContext & context, const UModelIndex & 
     const char* damage = NULL;
     USTATUS result =
         decompress(model->body(index), compressionType, algorithm, dictionarySize, decompressed, &damage);
+    model->setPacking(index, algorithm);
     if (result) {
+        model->setPacking(index, COMPRESSION_ALGORITHM_UNKNOWN);
         context.msgError(SectionMessages::CompressedUnpackFailed,
                          UString("Decompression failed with error ") + errorCodeToUString(result), index);
         return U_SUCCESS;
@@ -1030,7 +1032,9 @@ USTATUS parseGuidedSectionBody(ParserContext & context, const UModelIndex & inde
     GuidedUnpacking unpacking;
     unpacking.data = model->body(index);
     const USTATUS result = unpackGuidedSection(compression, unpacking);
+    model->setPacking(index, unpacking.algorithm);
     if (result) {
+        model->setPacking(index, compression);
         context.msgError(unpackFailedMessage(compression),
                          UString("Decompression failed with error ") + errorCodeToUString(result), index);
         return U_SUCCESS;
@@ -1044,6 +1048,7 @@ USTATUS parseGuidedSectionBody(ParserContext & context, const UModelIndex & inde
     const bool processable = !isLzma || unpacking.algorithm == compression;
     ItemInfo info;
     if (!processable) {
+        model->setPacking(index, COMPRESSION_ALGORITHM_UNKNOWN);
         info.text("Compression algorithm", UString("unknown"));
     }
     else if (compression != COMPRESSION_ALGORITHM_NONE) {

@@ -29,6 +29,7 @@
 //    each followed by its alignment bytes, and their bytes are the parent's bytes at their offsets.
 // R3 The children of a compressed item are marked compressed, and a compressed item with an uncompressed
 //    parent carries its uncompressed data. Only items physically present in the image have a valid base.
+//    An item that holds unpacked data says how they were packed.
 // R4 A byte range of the image belongs to one item only, unless one of the items contains the other.
 //    R2 and R4 leave out items marked for removal and the items below them: brute-force mode keeps the
 //    normal parse of a body it parses again as an image, and the image covers the body instead.

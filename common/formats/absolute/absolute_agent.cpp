@@ -60,8 +60,9 @@ USTATUS parseAbsoluteAgent(ParserContext & context, const UByteArray & data, con
     const UModelIndex index =
         model->addItem(localOffset, Types::AbsoluteAgent, 0, UString("Absolute agent"), UString(), info.toString(),
                        data.left(sizeof(header)), stream, UByteArray(), parent);
+    model->setPacking(index, COMPRESSION_ALGORITHM_LZMA);
     if (isUnpacked)
-        context.parseUnpackedData(index, unpacked);
+        context.parseUnpackedData(index, unpacked, COMPRESSION_ALGORITHM_LZMA);
     else
         context.msgError(AbsoluteMessages::UnpackFailed, UString("Absolute agent can't be unpacked"), index);
     return U_SUCCESS;

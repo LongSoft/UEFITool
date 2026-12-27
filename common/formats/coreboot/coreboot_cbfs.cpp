@@ -183,6 +183,17 @@ static UString compressionName(const UINT32 algorithm)
     return usprintf("Unknown (%Xh)", algorithm);
 }
 
+static UINT8 packingOf(const UINT32 algorithm)
+{
+    switch (algorithm) {
+        case CBFS_COMPRESSION_NONE: return COMPRESSION_ALGORITHM_NONE;
+        case CBFS_COMPRESSION_LZMA: return COMPRESSION_ALGORITHM_LZMA;
+        case CBFS_COMPRESSION_LZ4:  return COMPRESSION_ALGORITHM_LZ4;
+        case CBFS_COMPRESSION_ZSTD: return COMPRESSION_ALGORITHM_ZSTD;
+        default:                    return COMPRESSION_ALGORITHM_UNKNOWN;
+    }
+}
+
 static UINT64 bigEndian64(const UINT8* high, const UINT8* low)
 {
     return (UINT64)bigEndian32(high) << 32 | bigEndian32(low);
@@ -429,6 +440,8 @@ static void verifyLz4Header(ParserContext & context, const UModelIndex & index, 
 // Searches the data of an item for known ones, and unpacks it first
 static void parseData(ParserContext & context, const UModelIndex & index, const CbfsCompression & compression)
 {
+    const UINT8 packing = packingOf(compression.algorithm);
+    context.model->setPacking(index, packing);
     if (compression.algorithm == CBFS_COMPRESSION_NONE)
         (void)parseRawArea(context, index);
     if (compression.algorithm == CBFS_COMPRESSION_NONE || compression.algorithm > CBFS_COMPRESSION_ZSTD)
@@ -446,7 +459,7 @@ static void parseData(ParserContext & context, const UModelIndex & index, const 
                          index);
         return;
     }
-    context.setUnpackedData(index, unpacked);
+    context.setUnpackedData(index, unpacked, packing);
     context.searchUnpackedData(index);
 }
 

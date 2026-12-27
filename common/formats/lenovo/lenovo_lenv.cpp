@@ -213,8 +213,7 @@ USTATUS parseLenovoLenvStore(ParserContext & context, const UByteArray & data, c
     UByteArray decoded = body;
     for (int i = 0; i < decoded.size(); i++)
         decoded[i] = (char)(decoded[i] ^ header.Key);
-    model->setUncompressedData(index, decoded);
-    model->setCompressed(index, true);
+    context.setUnpackedData(index, decoded, COMPRESSION_ALGORITHM_XOR);
     addRecords(context, decoded, recordCount, index);
     return U_SUCCESS;
 }

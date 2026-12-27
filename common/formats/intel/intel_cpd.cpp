@@ -136,6 +136,7 @@ static bool unpackCpdModule(ParserContext & context, const UModelIndex & index, 
     if (attributes.CompressionType == CPD_EXT_MODULE_COMPRESSION_TYPE_LZMA) {
         UINT32 dictionarySize = 0;
         result = cseLzmaDecompress(module, dictionarySize, unpacked);
+        model->setPacking(index, COMPRESSION_ALGORITHM_LZMA);
         info.text("Compression algorithm", compressionTypeToUString(COMPRESSION_ALGORITHM_LZMA));
         info.hex("LZMA dictionary size", dictionarySize);
     }
@@ -146,7 +147,8 @@ static bool unpackCpdModule(ParserContext & context, const UModelIndex & index, 
             || manifest.VersionMajor == 4
             || (manifest.VersionMajor == 14 && manifest.VersionMinor == 5);
         result = cseHuffmanDecompress(module, attributes.UncompressedSize, me11Codes, unpacked);
-        info.text("Compression algorithm", UString("Huffman"));
+        model->setPacking(index, COMPRESSION_ALGORITHM_HUFFMAN);
+        info.text("Compression algorithm", compressionTypeToUString(COMPRESSION_ALGORITHM_HUFFMAN));
     }
     else {
         return false;

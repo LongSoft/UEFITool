@@ -402,6 +402,30 @@ bool TreeModel::hasFixedAddress(const UModelIndex & index) const
     return false;
 }
 
+UINT8 TreeModel::packing(const UModelIndex & index) const
+{
+    if (!index.isValid())
+        return COMPRESSION_ALGORITHM_NONE;
+    return static_cast<TreeItem*>(index.internalPointer())->packing();
+}
+
+void TreeModel::setPacking(const UModelIndex & index, const UINT8 algorithm)
+{
+    if (index.isValid())
+        static_cast<TreeItem*>(index.internalPointer())->setPacking(algorithm);
+}
+
+UINT64 TreeModel::address(const UModelIndex & index) const
+{
+    return index.isValid() ? static_cast<TreeItem*>(index.internalPointer())->address() : NO_ITEM_ADDRESS;
+}
+
+void TreeModel::setAddress(const UModelIndex & index, const UINT64 address)
+{
+    if (index.isValid())
+        static_cast<TreeItem*>(index.internalPointer())->setAddress(address);
+}
+
 void TreeModel::setCompressed(const UModelIndex & index, const bool compressed)
 {
     if (!index.isValid())

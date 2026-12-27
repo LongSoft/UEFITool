@@ -159,6 +159,7 @@ TEST_CASE("The flash image that an update capsule writes is shown as if it was o
     REQUIRE(pages.isValid());
     CHECK(model.compressed(pages));
     CHECK(model.uncompressedData(pages) == toBytes(flash));
+    CHECK(model.packing(pages) == COMPRESSION_ALGORITHM_CHUNKS);
     REQUIRE(model.rowCount(pages) == 1);
     const UModelIndex inner = model.index(0, 0, pages);
     CHECK(model.type(inner) == Types::Image);

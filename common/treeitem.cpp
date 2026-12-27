@@ -42,6 +42,8 @@ TreeItem::TreeItem(const UINT32 offset, const UINT8 type, const UINT8 subtype, c
       itemBody(body),
       itemTail(tail),
       itemCompressed(compressed),
+      itemPacking(COMPRESSION_ALGORITHM_NONE),
+      itemAddress(NO_ITEM_ADDRESS),
       itemRecordCount(0),
       parentItem(parent),
       rowHint(0)

@@ -116,8 +116,10 @@ USTATUS parseInsydeSoftwareList(ParserContext & context, const UByteArray & data
     const UModelIndex index =
         model->addItem(localOffset, Types::InsydeSoftwareList, 0, UString("Insyde software list"), list.version,
                        info.toString(), header, body, UByteArray(), parent);
+    if (packed)
+        model->setPacking(index, COMPRESSION_ALGORITHM_LZMA);
     if (!unpacked.isEmpty())
-        context.parseUnpackedData(index, unpacked);
+        context.parseUnpackedData(index, unpacked, COMPRESSION_ALGORITHM_LZMA);
     else if (packed)
         context.msgError(InsydeMessages::SoftwareListUnpackFailed,
                          UString("Insyde software list can't be unpacked"), index);

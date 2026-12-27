@@ -594,6 +594,7 @@ TEST_CASE("The Huffman modules of an ME code partition are unpacked below their 
     CHECK(messages.empty());
     CHECK(str(model.info(data)).find("Compression algorithm: Huffman\nModules: 2") != std::string::npos);
     CHECK(model.uncompressedData(data) == toBytes(unpackedMe6Chunk(false) + unpackedMe6Chunk(true)));
+    CHECK(model.packing(data) == COMPRESSION_ALGORITHM_HUFFMAN);
     const std::vector<std::string> items = childItems(model, data);
     REQUIRE(items.size() == 2);
     CHECK(items[0] == "BUP 0h 400h");
@@ -793,6 +794,8 @@ TEST_CASE("Damaged Huffman modules get a message, erased ones and the NAND modul
         if (!messages.empty())
             CHECK(messages[0].find(cases[i].message) != std::string::npos);
         REQUIRE(model.rowCount(data) == cases[i].modules);
+        CHECK(model.holdsUnpackedData(data) == (cases[i].modules > 0));
+        CHECK(model.packing(data) == COMPRESSION_ALGORITHM_HUFFMAN);
         UModelIndex described = data;
         if (cases[i].modules == 2)
             described = model.index(1, 0, data);

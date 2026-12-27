@@ -65,12 +65,13 @@ static void parsePackedVolumes(ParserContext & context, const UByteArray & data,
     const UByteArray stream = data.mid(sizeof(HP_BOOT_BLOCK_HEADER));
     const USTATUS result = decompress(stream, EFI_CUSTOMIZED_COMPRESSION, algorithm, dictionarySize, unpacked);
     if (result != U_SUCCESS || unpacked.isEmpty()) {
+        context.model->setPacking(index, COMPRESSION_ALGORITHM_LZMA);
         context.msgError(HpMessages::BootBlockUnpackFailed, UString("HP boot block backup can't be unpacked"),
                          index);
         return;
     }
     context.model->addInfoLine(index, UString("Compression algorithm: ") + compressionTypeToUString(algorithm));
-    context.setUnpackedData(index, unpacked);
+    context.setUnpackedData(index, unpacked, algorithm);
     context.searchUnpackedData(index);
 }
 

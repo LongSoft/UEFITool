@@ -79,6 +79,7 @@ TEST_CASE("A LENV store copy shows its records, decoded with the key in its head
     CHECK(model.body(store) == image.mid(0x10, 0xFF0));
     CHECK(model.compressed(store));
     CHECK(model.uncompressedData(store) == toBytes(records + std::string(0xFF0 - records.size(), '\0')));
+    CHECK(model.packing(store) == COMPRESSION_ALGORITHM_XOR);
     const std::string info = str(model.info(store));
     CHECK(info.find("Sequence: 21h\nRecord count: 2\nReserved: 00h\nXOR key: 5Ah\nChecksum: ")
           != std::string::npos);

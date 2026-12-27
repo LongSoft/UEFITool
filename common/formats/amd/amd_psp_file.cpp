@@ -402,7 +402,6 @@ USTATUS pspAddFile(ParserContext & context, const UByteArray & amdImage, const P
 void pspParseFile(ParserContext & context, const UByteArray & amdImage, const PSP_FILE_ITEM & file,
                   const UModelIndex & fileIndex)
 {
-    TreeModel* model = context.model;
     UModelIndex dumbIndex;
     context.verifyLater(ItemLists::PspFiles, fileIndex);
     if (!file.biosDirectory && file.type == AMD_EFS_BACKUP) {
@@ -425,8 +424,7 @@ void pspParseFile(ParserContext & context, const UByteArray & amdImage, const PS
     }
     else if (file.biosDirectory && file.type == AMD_BIOS_BIN) {
         if (file.compressed && !file.uncompressed.isEmpty()) {
-            model->setUncompressedData(fileIndex, file.uncompressed);
-            model->setCompressed(fileIndex, true);
+            context.setUnpackedData(fileIndex, file.uncompressed, COMPRESSION_ALGORITHM_ZLIB);
             addPspDecompression(context, fileIndex);
             parseGenericImage(context, file.uncompressed, 0, fileIndex, dumbIndex);
         }

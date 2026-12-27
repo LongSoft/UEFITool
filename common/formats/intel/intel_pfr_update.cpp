@@ -184,7 +184,7 @@ static void markMissingParts(TreeModel* model, const UpdatedFlash & flash, const
 static void parseUpdatedFlash(ParserContext & context, const UpdatedFlash & flash, const UModelIndex & pages)
 {
     TreeModel* model = context.model;
-    context.setUnpackedData(pages, flash.data);
+    context.setUnpackedData(pages, flash.data, COMPRESSION_ALGORITHM_CHUNKS);
     ParserContext flashContext(model);
     flashContext.reset(flash.data);
     flashContext.hashingBudget = context.hashingBudget;

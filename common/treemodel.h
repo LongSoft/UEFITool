@@ -190,6 +190,14 @@ public:
     bool hasEmptyUncompressedData(const UModelIndex & index) const;
     void setUncompressedData(const UModelIndex & index, const UByteArray & ucdata);
 
+    // How the body is packed, one of COMPRESSION_ALGORITHM_*, also if it can't be unpacked
+    UINT8 packing(const UModelIndex & index) const;
+    void setPacking(const UModelIndex & index, const UINT8 algorithm);
+
+    // Where the processor sees the first byte of the item, or NO_ITEM_ADDRESS if it has no fixed address
+    UINT64 address(const UModelIndex & index) const;
+    void setAddress(const UModelIndex & index, const UINT64 address);
+
     // How much of the item hashes and signatures cover, one of ItemCoverage, and the worst of their results, one
     // of IntegrityResults, or 0 for an item none of them covers
     UINT8 coverage(const UModelIndex & index) const;

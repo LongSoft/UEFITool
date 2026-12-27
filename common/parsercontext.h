@@ -274,12 +274,12 @@ struct ParserContext : public MessageSource {
     UINT32 verifiedVolumes;   // Of one image, as each takes an RSA operation and a hash of the volume
     UINT32 verifiedQualcommImages; // Of one image, as each takes a signature for each of its certificates
     UINT32 verifiedManifests; // Of one image, ME manifests, as each takes an RSA operation
-    void setUnpackedData(const UModelIndex & index, const UByteArray & unpacked);
+    void setUnpackedData(const UModelIndex & index, const UByteArray & unpacked, const UINT8 algorithm);
     // Searches the unpacked data of an item, which becomes a padding below the item if nothing in it is known. A
     // whole PE image becomes an executable below it instead
     void searchUnpackedData(const UModelIndex & index);
     // All three of them
-    void parseUnpackedData(const UModelIndex & index, const UByteArray & unpacked);
+    void parseUnpackedData(const UModelIndex & index, const UByteArray & unpacked, const UINT8 algorithm);
 
     // The ranges whose hashes the parsers of other formats find, until the second pass knows the addresses
     std::vector<PROTECTED_RANGE> protectedRanges;

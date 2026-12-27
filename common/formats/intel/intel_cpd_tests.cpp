@@ -283,6 +283,7 @@ TEST_CASE("An LZMA module of a CSE partition holds its unpacked data")
         CHECK(model.rowCount(module) == 0);
         CHECK(model.compressed(module));
         CHECK(model.uncompressedData(module) == toBytes(unpacked));
+        CHECK(model.packing(module) == COMPRESSION_ALGORITHM_LZMA);
     }
 }
 
@@ -388,6 +389,7 @@ TEST_CASE("A Huffman module of a CSE partition holds its unpacked data")
         CHECK(info.find("Compression algorithm: Huffman") != std::string::npos);
         CHECK(model.rowCount(module) == 0);
         CHECK(model.uncompressedData(module) == toBytes(unpackedHuffmanModule(me11)));
+        CHECK(model.packing(module) == COMPRESSION_ALGORITHM_HUFFMAN);
         CHECK((info.find("\nImage hash: valid for the uncompressed data\n") != std::string::npos) == metadata);
     }
 }
@@ -412,6 +414,8 @@ TEST_CASE("A damaged Huffman module of a CSE partition gets a message, an encryp
         const UModelIndex item = parseCseModule(damaged[i], model, messages);
         REQUIRE(item.isValid());
         CHECK(model.rowCount(item) == 0);
+        CHECK_FALSE(model.holdsUnpackedData(item));
+        CHECK(model.packing(item) == COMPRESSION_ALGORITHM_HUFFMAN);
         REQUIRE(messages.size() == 1);
         CHECK(messages[0].find("Decompression failed") != std::string::npos);
     }
@@ -490,6 +494,7 @@ TEST_CASE("A partition split over two boot partitions is read as a whole, each i
     CHECK(model.base(obb) == 0x5800);
     CHECK(model.body(obb) == toBytes(whole.substr(0x1800, 0x1800)));
     CHECK(model.uncompressedData(obb) == toBytes(whole.substr(0x1800, 0x3000)));
+    CHECK(model.packing(obb) == COMPRESSION_ALGORITHM_NONE); // Its data are joined, and not packed
     REQUIRE(model.rowCount(obb) == 1);
     const UModelIndex volume = model.index(0, 0, obb);
     REQUIRE(model.type(volume) == Types::Volume);

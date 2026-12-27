@@ -127,6 +127,10 @@ typedef ptrdiff_t INTN;
 #define COMPRESSION_ALGORITHM_LZMA_SPLIT_CODE   11
 #define COMPRESSION_ALGORITHM_LZ4               12
 #define COMPRESSION_ALGORITHM_ZSTD              13
+#define COMPRESSION_ALGORITHM_HUFFMAN           14 // Of ME and CSE modules
+#define COMPRESSION_ALGORITHM_XZ                15
+#define COMPRESSION_ALGORITHM_XOR               16 // Not smaller, each byte is changed with a key
+#define COMPRESSION_ALGORITHM_CHUNKS            17 // Not smaller, the data are pieces that lie in another order
 
 // Item create modes
 #define CREATE_MODE_APPEND  0

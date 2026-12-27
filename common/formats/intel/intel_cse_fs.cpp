@@ -473,7 +473,7 @@ void parseCseFileSystem(ParserContext & context, const UByteArray & partition, c
                            index);
     if (files.empty())
         return;
-    context.setUnpackedData(index, data);
+    context.setUnpackedData(index, data, COMPRESSION_ALGORITHM_CHUNKS);
     for (size_t i = 0; i < files.size(); i++)
         addFile(context, files[i], data, index);
 }

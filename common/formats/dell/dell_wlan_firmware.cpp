@@ -67,7 +67,7 @@ USTATUS parseDellWlanFirmware(ParserContext & context, const UByteArray & data, 
     ItemInfo info;
     info.hex("Unknown 1", header.Unknown1);
     info.hex("Unknown 2", header.Unknown2);
-    info.text("Compression algorithm", UString("XZ"));
+    info.text("Compression algorithm", compressionTypeToUString(COMPRESSION_ALGORITHM_XZ));
     info.size("Uncompressed size", header.UncompressedSize);
     UString text;
     if (isUnpacked)
@@ -75,8 +75,9 @@ USTATUS parseDellWlanFirmware(ParserContext & context, const UByteArray & data, 
     const UModelIndex index =
         model->addItem(localOffset, Types::DellWlanFirmware, 0, UString("Dell WLAN firmware"), text,
                        info.toString(), data.left(sizeof(header)), stream, UByteArray(), parent);
+    model->setPacking(index, COMPRESSION_ALGORITHM_XZ);
     if (isUnpacked)
-        context.parseUnpackedData(index, unpacked);
+        context.parseUnpackedData(index, unpacked, COMPRESSION_ALGORITHM_XZ);
     else
         context.msgError(DellMessages::WlanFirmwareUnpackFailed,
                          UString("Dell WLAN firmware can't be unpacked to the size its header gives"), index);
