@@ -38,8 +38,8 @@ static UINT32 crc32Of(const UByteArray & data)
     return (UINT32)crc32(0, reinterpret_cast<const UINT8*>(data.constData()), (uInt)data.size());
 }
 
-// Reads the header of a store that is there as a whole
-static bool readStore(const ByteReader & reader, const UINT64 offset, VAR2_STORE_HEADER & header)
+// Reads the header of a store, which can be cut off
+static bool readStoreHeader(const ByteReader & reader, const UINT64 offset, VAR2_STORE_HEADER & header)
 {
     if (!reader.read(offset, header)
         || header.Signature != VAR2_STORE_SIGNATURE
@@ -48,8 +48,12 @@ static bool readStore(const ByteReader & reader, const UINT64 offset, VAR2_STORE
         return false;
     return header.UsedSize >= sizeof(header)
         && header.UsedSize <= header.Size
-        && header.Size % DSTR_PAGE_SIZE == 0
-        && reader.fits(offset, header.Size);
+        && header.Size % DSTR_PAGE_SIZE == 0;
+}
+
+static bool readStore(const ByteReader & reader, const UINT64 offset, VAR2_STORE_HEADER & header)
+{
+    return readStoreHeader(reader, offset, header) && reader.fits(offset, header.Size);
 }
 
 // Reads the header of a page that fits the store
@@ -62,6 +66,38 @@ static bool readPage(const ByteReader & reader, const UINT64 offset, const VAR2_
         && page.StorePages == store.Size / DSTR_PAGE_SIZE;
 }
 
+static UINT32 headerCrcOf(const UByteArray & page)
+{
+    return crc32Of(page.left((UINT32)offsetof(DSTR_PAGE_HEADER, HeaderCrc32)));
+}
+
+// The size of a page whose store can't be read, with that store when the same page lies behind it, or 0 for none.
+// Without a right checksum it can be other data, and in front of a store that is only cut off it stays a padding
+static UINT32 pageWithoutStoreSize(const RawAreaSearch & search, const UINT32 offset)
+{
+    DSTR_PAGE_HEADER page;
+    if (!search.reader.fits(offset, DSTR_PAGE_SIZE)
+        || !search.reader.read(offset, page)
+        || page.Signature != DSTR_PAGE_SIGNATURE)
+        return 0;
+    const UByteArray bytes = search.data.mid(offset, DSTR_PAGE_SIZE);
+    if (page.HeaderCrc32 != headerCrcOf(bytes))
+        return 0;
+
+    const UINT64 storeOffset = (UINT64)offset + DSTR_PAGE_SIZE;
+    VAR2_STORE_HEADER store;
+    if (readStoreHeader(search.reader, storeOffset, store)) {
+        const bool isCutOff = store.Size / DSTR_PAGE_SIZE == page.StorePages;
+        return isCutOff ? 0 : DSTR_PAGE_SIZE;
+    }
+    const UINT64 end = storeOffset + (UINT64)page.StorePages * DSTR_PAGE_SIZE;
+    if (page.StorePages == 0
+        || !search.reader.fits(end, DSTR_PAGE_SIZE)
+        || search.data.mid((UINT32)end, DSTR_PAGE_SIZE) != bytes)
+        return DSTR_PAGE_SIZE;
+    return (UINT32)(end + DSTR_PAGE_SIZE - offset);
+}
+
 UINT32 qualcommVar2Size(RawAreaSearch & search, const UINT32 offset)
 {
     VAR2_STORE_HEADER store;
@@ -70,7 +106,7 @@ UINT32 qualcommVar2Size(RawAreaSearch & search, const UINT32 offset)
     if (!readStore(search.reader, end, store)) {
         end += DSTR_PAGE_SIZE;
         if (!readStore(search.reader, end, store) || !readPage(search.reader, offset, store, page))
-            return 0;
+            return pageWithoutStoreSize(search, offset);
     }
     end += store.Size;
     if (readPage(search.reader, end, store, page))
@@ -78,19 +114,15 @@ UINT32 qualcommVar2Size(RawAreaSearch & search, const UINT32 offset)
     return (UINT32)(end - offset);
 }
 
-// The bytes of a store and what the pages around it are compared with
+// The bytes of a store and what the pages around it are compared with, if they have one
 struct Var2Store {
+    bool isUsable;
     VAR2_STORE_HEADER header;
     UByteArray bytes;
     UINT32 crc;
 };
 
-static UINT32 headerCrcOf(const UByteArray & page)
-{
-    return crc32Of(page.left((UINT32)offsetof(DSTR_PAGE_HEADER, HeaderCrc32)));
-}
-
-static ItemInfo pageInfo(const DSTR_PAGE_HEADER & page, const UINT32 headerCrc, const UINT32 storeCrc)
+static ItemInfo pageInfo(const DSTR_PAGE_HEADER & page, const UINT32 headerCrc, const Var2Store & store)
 {
     ItemInfo info;
     info.text("Version", usprintf("%u.%u", page.VersionMajor, page.VersionMinor));
@@ -98,7 +130,10 @@ static ItemInfo pageInfo(const DSTR_PAGE_HEADER & page, const UINT32 headerCrc, 
     info.number("Generation modulo 4", page.GenerationModulo4);
     info.size("Store size", (UINT32)page.StorePages * DSTR_PAGE_SIZE);
     info.number("Used pages", page.UsedPages);
-    info.checksum("Store CRC32", page.StoreCrc32, storeCrc, 8);
+    if (store.isUsable)
+        info.checksum("Store CRC32", page.StoreCrc32, store.crc, 8);
+    else
+        info.phrases("Store CRC32", usprintf("%08Xh, not verified, no usable store", (UINT32)page.StoreCrc32));
     info.checksum("Header CRC32", page.HeaderCrc32, headerCrc, 8);
     info.hex("Unknown", page.Unknown);
     const UByteArray unknownData(reinterpret_cast<const char*>(page.UnknownData), sizeof(page.UnknownData));
@@ -117,17 +152,19 @@ static void addPage(ParserContext & context, const UByteArray & bytes, const Var
     DSTR_PAGE_HEADER page = { };
     (void)ByteReader(bytes).read(0, page);
     const UINT32 headerCrc = headerCrcOf(bytes);
-    const UModelIndex index =
-        context.model->addItem(localOffset, Types::DstrPage, 0, UString("DStr page"), UString(),
-                               pageInfo(page, headerCrc, store.crc).lines(), bytes.left(sizeof(page)),
-                               bytes.mid(sizeof(page)), UByteArray(), parent);
+    const UModelIndex index = context.model->addItem(
+        localOffset, Types::DstrPage, 0, UString("DStr page"), UString(), pageInfo(page, headerCrc, store).lines(),
+        bytes.left(sizeof(page)), bytes.mid(sizeof(page)), UByteArray(), parent);
     context.addPin(index, PinReasons::WrittenAtRunTime);
     if (isRepeated)
         return;
     if (page.HeaderCrc32 != headerCrc)
         context.msgError(Var2Messages::PageChecksumInvalid, UString("DStr page header checksum is invalid"),
                          index);
-    if (page.StoreCrc32 != store.crc)
+    if (!store.isUsable)
+        context.msgWarning(Var2Messages::StoreUnusable, UString("No usable VAR2 store belongs to the DStr page"),
+                           index);
+    else if (page.StoreCrc32 != store.crc)
         context.msgError(Var2Messages::StoreChecksumInvalid,
                          UString("VAR2 store doesn't match the checksum in its DStr page"), index);
 }
@@ -318,6 +355,20 @@ static void tellNewerCopy(TreeModel* model, const UModelIndex & store)
     addNewerLine(model, store, second > first);
 }
 
+// Adds a page whose store can't be read, and the same page behind it if that is there
+static void addPagesWithoutStore(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
+                                 const UModelIndex & parent)
+{
+    const Var2Store store = { };
+    addPage(context, data.left(DSTR_PAGE_SIZE), store, false, localOffset, parent);
+    const UINT32 lastPage = (UINT32)data.size() - DSTR_PAGE_SIZE;
+    if (lastPage == 0)
+        return;
+    addPadding(context.model, localOffset + DSTR_PAGE_SIZE, data.mid(DSTR_PAGE_SIZE, lastPage - DSTR_PAGE_SIZE),
+               parent);
+    addPage(context, data.mid(lastPage), store, true, localOffset + lastPage, parent);
+}
+
 USTATUS parseQualcommVar2(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
                           const UModelIndex & parent)
 {
@@ -327,9 +378,12 @@ USTATUS parseQualcommVar2(ParserContext & context, const UByteArray & data, cons
     UINT32 storeOffset = 0;
     if (hasPageInFront) {
         storeOffset = DSTR_PAGE_SIZE;
-        if (!readStore(reader, storeOffset, store.header))
-            return U_INVALID_STORE;
+        if (!readStore(reader, storeOffset, store.header)) {
+            addPagesWithoutStore(context, data, localOffset, parent);
+            return U_SUCCESS;
+        }
     }
+    store.isUsable = true;
     store.bytes = data.mid(storeOffset, store.header.Size);
     store.crc = crc32Of(store.bytes.left(store.header.UsedSize));
 

@@ -30,6 +30,7 @@ enum Var2Message {
     PagesDiffer = MessageFormats::Var2 + 3,
     GroupInvalid = MessageFormats::Var2 + 4,
     EntryInvalid = MessageFormats::Var2 + 5,
+    StoreUnusable = MessageFormats::Var2 + 6,
 };
 }
 

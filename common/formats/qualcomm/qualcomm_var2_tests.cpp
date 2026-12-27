@@ -453,6 +453,76 @@ TEST_CASE("Wrong checksums in the pages around a VAR2 store have messages")
     CHECK(str(image.model.info(index)).find("h, invalid, should be ") != std::string::npos);
 }
 
+TEST_CASE("DStr pages with right checksums stay items when their VAR2 store can't be read")
+{
+    const char* const text = "No usable VAR2 store belongs to the DStr page";
+    const std::string good = store(PLAIN, group('\x11', variable("Name", "first")));
+    const std::string right = page(good, 6);
+    std::string wrong = right;
+    wrong[8] = 2;
+    const struct {
+        size_t offset; // In the header of the store
+        UINT32 value;
+    } faults[] = {
+        { 0, 0 },       // No signature
+        { 4, 3 },       // An unknown version
+        { 8, 0x2001 },  // More used than there is
+        { 8, 0x13 },    // Less used than the header has
+        { 12, 0x2001 }, // Not a number of pages
+    };
+    for (size_t i = 0; i < sizeof(faults) / sizeof(faults[0]); i++) {
+        CAPTURE(i);
+        std::string bytes = good;
+        put(bytes, faults[i].offset, faults[i].value, 4);
+        const Parsed image(imageWith(right + bytes + right + wrapped(good, 7)));
+        const TreeModel & model = image.model;
+        // Once for both pages, and the other copy is read
+        CHECK(image.messagesWith(text) == 1);
+        CHECK(image.messagesWith("checksum") == 0);
+        CHECK(storesIn(model).size() == 1);
+        const std::vector<UModelIndex> items = childrenOf(model, model.index(0, 0));
+        REQUIRE(items.size() == 8);
+        for (size_t j = 1; j < 4; j += 2) {
+            CHECK(model.type(items[j]) == Types::DstrPage);
+            CHECK(model.fullSize(items[j]) == PAGE);
+            CHECK(hasLine(model, items[j], "Generation: 6h"));
+            CHECK(str(model.info(items[j])).find("h, not verified, no usable store\nHeader CRC32: ")
+                  != std::string::npos);
+            CHECK(pinsOf(model, items[j]).size() == 1);
+        }
+        CHECK(model.type(items[2]) == Types::Padding);
+        CHECK(byteString(model.body(items[2])) == bytes);
+        CHECK(str(model.info(items[5])).find("Newer copy") == std::string::npos);
+    }
+
+    std::string broken = good;
+    put(broken, 8, 0x2001, 4);
+    const struct {
+        std::string bytes;
+        size_t pages;
+        size_t messages;
+    } cases[] = {
+        { right + broken, 1, 1 },
+        { right + broken + page(good, 7), 2, 2 },
+        { right + broken + wrong, 1, 1 },
+        // The page behind the store is right alone
+        { wrong + broken + right, 1, 1 },
+        { std::string(PAGE, '\0') + broken + right, 1, 1 },
+        // Without a right checksum it can be other data with the same letters
+        { wrong + broken + wrong, 0, 0 },
+        // The page states another size than its store has
+        { page(store(PLAIN, "", 3), 6) + good, 1, 1 },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const Parsed image(imageWith(cases[i].bytes));
+        CHECK(countItems(image.model, Types::DstrPage) == cases[i].pages);
+        CHECK(image.messagesWith("DStr page") == cases[i].messages);
+        CHECK(image.messagesWith(text) == cases[i].messages);
+    }
+    CHECK(storesIn(Parsed(imageWith(cases[6].bytes)).model).size() == 1);
+}
+
 TEST_CASE("A VAR2 store with a group or variable that doesn't fit keeps those in front of it")
 {
     const std::string good = variable("Good", "data");
@@ -522,6 +592,13 @@ TEST_CASE("The size of a VAR2 store needs a sound header, and pages that belong 
     };
     std::string otherPage = right;
     otherPage[12] = 3;
+    const std::string broken = changed(8, 0x2001, 4);
+    const std::string smaller = store(PLAIN, group('\x11', variable("Name", "data")), 1) + std::string(PAGE, '\0');
+    // Its checksum is right, but it isn't a page
+    std::string otherData = right;
+    otherData[0] = 'd';
+    put(otherData, 40, crcOf(otherData.substr(0, 40)), 4);
+    const std::string withoutPages = page("VAR2" + std::string(16, '\0'), 6);
     const struct {
         std::string data;
         size_t size;
@@ -533,8 +610,17 @@ TEST_CASE("The size of a VAR2 store needs a sound header, and pages that belong 
         { right + bytes + right.substr(0, PAGE - 1), PAGE + bytes.size() },
         { right + bytes + otherPage, PAGE + bytes.size() },
         { otherPage + bytes + right, 0 },
-        { right, 0 },
-        { right + right + bytes, 0 },
+        // A page without a store that can be read, alone or with what is there up to the same page behind it
+        { right, PAGE },
+        { right + right + bytes, PAGE },
+        { right + broken + right, 2 * PAGE + bytes.size() },
+        { right + broken + right.substr(0, PAGE - 1), PAGE },
+        { right + broken + page(bytes, 7), PAGE },
+        { right + smaller + right, PAGE },
+        { withoutPages + withoutPages, PAGE },
+        { right.substr(0, PAGE - 1), 0 },
+        { otherPage + broken + otherPage, 0 },
+        { otherData + broken + otherData, 0 },
         { bytes.substr(0, bytes.size() - 1), 0 },
         { right + bytes.substr(0, bytes.size() - 1), 0 },
         { bytes.substr(0, 0x13), 0 },

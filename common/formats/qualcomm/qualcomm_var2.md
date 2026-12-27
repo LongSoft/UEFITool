@@ -36,7 +36,8 @@ VAR2 store                               VAR2 store
   D719B2CB-3D3A-4596-A3BC-DAD00E67656F   VAR2 entry     Group
     D719B2CB-3D3A-4596-A3BC-DAD00E67656F VAR2 entry     Variable     dbx
       SHA-256 hashes                     Signature list
-    D719B2CB-3D3A-4596-A3BC-DAD00E67656F VAR2 entry     Variable     CurrentPolicy
+  77FA9ABD-0359-4D32-BD60-28F4E78F784B   VAR2 entry     Group
+    77FA9ABD-0359-4D32-BD60-28F4E78F784B VAR2 entry     Variable     CurrentPolicy
   Free space                             Free space
 DStr page                                DStr page
 ```
@@ -45,12 +46,12 @@ The info of a page and of its store:
 
 ```
 Version: 1.5                               Version: 2.1
-Generation: 2Eh                            Used size: F8h (248)
+Generation: 2Eh                            Used size: 10Ch (268)
 Generation modulo 4: 2                     Attributes: 00000027h
 Store size: 2000h (8192)                     NonVolatile
 Used pages: 1                                BootService
-Store CRC32: 9543C4C4h, valid                Runtime
-Header CRC32: 3DE233B1h, valid               TimeBasedAuthWrite
+Store CRC32: 1DCEE5B3h, valid                Runtime
+Header CRC32: E35E954Ah, valid               TimeBasedAuthWrite
 Unknown: 1h                                Newer copy: Yes
 Unknown data: 40h bytes at 2Ch, not zero
 ```
@@ -59,7 +60,7 @@ And that of two variables:
 
 ```
 Variable name: dbx                                    Variable name: CurrentPolicy
-Variable GUID: D719B2CB-3D3A-4596-A3BC-DAD00E67656F   Variable GUID: D719B2CB-3D3A-4596-A3BC-DAD00E67656F
+Variable GUID: D719B2CB-3D3A-4596-A3BC-DAD00E67656F   Variable GUID: 77FA9ABD-0359-4D32-BD60-28F4E78F784B
 Time: 2021-03-04T05:06:07                             Time: 1970-01-01T00:00:00
                                                       Unknown data: 20h bytes at the end
 ```
@@ -86,8 +87,8 @@ older variables, which means nothing anymore. The same page stands behind the st
   left at the end.
 - **Leftovers:** the 8 bytes behind the size of a variable, the bytes that align its name and data, and those at
   its end aren't cleared. They hold any other data.
-- **Time:** a zero, second, minute, hour, day, month and year. It can be 1970-01-01, and some variables have other
-  data in its place.
+- **Time:** a zero, second, minute, hour, day, month and year. It can be 1970-01-01. A dbx can have
+  no valid date there, but the first 8 bytes of its own data once more.
 - **Generation:** the firmware writes the two copies of a store in turn, and each write takes the next number. So
   the two hold successive states, and the one with the higher generation is newer. The field in front has the
   lowest two bits of the same number.
@@ -99,6 +100,10 @@ An empty store is only a header.
 By the tag of a page in a raw area. The store has to follow it with version 2.1 and with sizes that fit, and the
 page has to state its size. A store without such a page in front, as that is damaged, is found by its own tag. The
 page behind is taken when it belongs to the store.
+
+A page whose own checksum is right is an item even when no usable store belongs to it, as when the header of the
+store is damaged. Then the store is a padding, up to the same page behind it. Without a right checksum the page is
+a padding too, as other data can have the same letters.
 
 ## What is verified
 
@@ -116,8 +121,9 @@ The tree tells which copy is newer only by pages whose checksums are both right.
 | VAR2-003 | warning | DStr pages in front of a VAR2 store and behind it differ | A write was cut short |
 | VAR2-004 | error | VAR2 group at offset ... doesn't fit in the used part of its store | It and all behind it become padding |
 | VAR2-005 | error | VAR2 variable at offset ... doesn't fit in its group | It and the rest of the group become padding |
+| VAR2-006 | warning | No usable VAR2 store belongs to the DStr page | The header of the store was damaged, and the store is a padding |
 
-VAR2-001 and VAR2-002 come only once when both pages are the same.
+VAR2-001, VAR2-002 and VAR2-006 come only once when both pages are the same.
 
 ## Decisions
 
@@ -131,7 +137,8 @@ VAR2-001 and VAR2-002 come only once when both pages are the same.
 
 - What the 40h bytes at 2Ch of the page are. Pages of version 1.4 have zeros there, and so has the page of an empty
   store with version 1.5.
-- What the 20h bytes at the end of some variables with a time are, such as `CurrentPolicy`.
+- What the 20h bytes at the end of some variables with a time are, such as `CurrentPolicy`. They are the same on
+  all known boards, and aren't the SHA-256 hash of the data.
 - What the 1 at offset 8 of the page means.
 - Which copy the firmware reads when the checksums of the newer one are wrong.
 
