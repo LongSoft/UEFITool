@@ -485,6 +485,28 @@ TEST_CASE("A WebP picture is found behind one that turned out to be none")
     CHECK(model.offset(firstItem(model, Types::Picture)) == damaged.size());
 }
 
+TEST_CASE("A picture inside one that turned out to be none is found when it has another format")
+{
+    // The PNG picture lacks its last chunk, and the WebP picture is the data of one in front of it
+    const std::string webp = webpPicture(webpChunk("VP8 ", lossyWebp));
+    std::string damaged = pngPicture();
+    damaged = damaged.substr(0, damaged.size() - 12) + pngChunk("teXt", webp);
+    const std::string picture = pngPicture();
+    const UByteArray image = imageWithControllerFirmware(damaged + picture);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+    REQUIRE(countItems(model, Types::Picture) == 2);
+    const UModelIndex inside = firstItem(model, Types::Picture);
+    CHECK(model.subtype(inside) == Subtypes::WebpPicture);
+    CHECK(model.offset(inside) == damaged.size() - 4 - webp.size());
+    // The checksum of the chunk is a padding between them
+    const UModelIndex behind = model.index(inside.row() + 2, 0, model.parent(inside));
+    CHECK(model.subtype(behind) == Subtypes::PngPicture);
+    CHECK(model.offset(behind) == damaged.size());
+}
+
 // The header of a PCX picture of 4 x 2 pixels
 static std::string pcxHeader(const UINT8 planes)
 {

@@ -61,6 +61,9 @@ The last variable is named `EOF` and ends with its name.
 
 The checksum, with the result in the info.
 
+Stores that begin in each other's data are read up to `MAX_SEARCHED_DATA_SIZES` (16) times the size of the area, and then no
+more are looked for in it.
+
 ## Messages
 
 | Number | Level | Message | Meaning |

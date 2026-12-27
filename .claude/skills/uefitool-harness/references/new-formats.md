@@ -64,6 +64,8 @@ calibrated on the corpus before it is final:
 - A probe runs at every hit of its signature, so what it reads behind the header needs a bound: the next
   signature, a limit of entries, or reading one by one up to the first wrong entry. `readArray` before any check
   copies everything each time. Time it on a file full of the signature, at two sizes.
+  A broken item that is read anew at every hit inside of it is asked for with `RawAreaSearch::isCovered`, and a
+  probe that has to read all of an item to know it asks `RawAreaSearch::mayRead` first.
   Count how many hits get past the first conditions, or the file times nothing.
 - Data without a signature: reserved bytes that are the same in all real items tell them from code that looks
   alike.

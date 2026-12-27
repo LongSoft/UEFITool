@@ -74,7 +74,7 @@ static bool readVbt(const ByteReader & reader, const UINT32 offset, IntelVbt & t
 UINT32 intelVbtSize(RawAreaSearch & search, const UINT32 offset)
 {
     IntelVbt table;
-    if (offset < search.coveredEnd || !readVbt(search.reader, offset, table))
+    if (!readVbt(search.reader, offset, table))
         return 0;
     return table.size;
 }

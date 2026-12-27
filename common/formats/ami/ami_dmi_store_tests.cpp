@@ -17,9 +17,11 @@
 #include "../../../tests/unit/image_helpers.h"
 #include "../../../tests/unit/unit_tests.h"
 #include "../../ffsparser.h"
+#include "../../parsercontext.h"
 #include "../../parserinvariants.h"
 #include "../../treemodel.h"
 #include "../../types.h"
+#include "../formats.h"
 #include "ami_dmi_store.h"
 
 namespace {
@@ -190,6 +192,17 @@ TEST_CASE("A store without records holds free space, and one that doesn't fit to
         REQUIRE(model.rowCount(index) == 1);
         CHECK(model.type(model.index(0, 0, index)) == Types::FreeSpace);
     }
+}
+
+TEST_CASE("Headers of AMI's DMI stores in each other's data are read only so often")
+{
+    const UByteArray data = toBytes(store("", 0x40));
+    TreeModel model;
+    ParserContext context(&model);
+    RawAreaSearch search(context, data);
+    CHECK(amiDmiStoreSize(search, 0) == (UINT32)data.size());
+    CHECK(search.mayRead((UINT64)(MAX_SEARCHED_DATA_SIZES - 1) * data.size()));
+    CHECK(amiDmiStoreSize(search, 0) == 0);
 }
 
 TEST_SUITE_END();

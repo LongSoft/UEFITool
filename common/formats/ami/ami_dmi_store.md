@@ -86,6 +86,8 @@ None.
 - **A store that two older layouts read is no store**, as its layout isn't known. A single record of the 6-byte
   layout reads in the 7-byte one too. The newest layout comes first, as its records name the size of their headers.
 - **A store without records has no subtype**, as nothing tells its layout.
+- **Headers in the data of other stores** are read up to `MAX_SEARCHED_DATA_SIZES` (16) times the size of the area, and
+  then no more stores are looked for in it.
 
 ## Not done yet
 

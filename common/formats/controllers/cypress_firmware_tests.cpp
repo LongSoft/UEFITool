@@ -18,9 +18,11 @@
 #include "../../../tests/unit/image_helpers.h"
 #include "../../../tests/unit/unit_tests.h"
 #include "../../ffsparser.h"
+#include "../../parsercontext.h"
 #include "../../parserinvariants.h"
 #include "../../treemodel.h"
 #include "../../types.h"
+#include "../formats.h"
 #include "cypress_firmware.h"
 
 namespace {
@@ -77,6 +79,21 @@ TEST_CASE("Cypress USB-C controller firmware ends behind its last valid row")
                            "Data size: 280h (640)";
         CHECK(str(model.info(item)).find(firmwareInfo) != std::string::npos);
     }
+}
+
+TEST_CASE("Cypress firmware without the line break behind its last row is none, and its rows aren't read again")
+{
+    const std::string firmware = cypressFirmware(5, false);
+    const UByteArray whole = toBytes(firmware);
+    const UByteArray cut = toBytes(firmware.substr(0, firmware.size() - 1));
+    TreeModel model;
+    ParserContext context(&model);
+    RawAreaSearch wholeSearch(context, whole);
+    CHECK(cypressFirmwareSize(wholeSearch, 0) == (UINT32)whole.size());
+    CHECK_FALSE(wholeSearch.isCovered(CoveringFormats::Cypress, 0));
+    RawAreaSearch cutSearch(context, cut);
+    CHECK(cypressFirmwareSize(cutSearch, 0) == 0);
+    CHECK(cutSearch.isCovered(CoveringFormats::Cypress, (UINT32)cut.size() - 1));
 }
 
 TEST_SUITE_END();

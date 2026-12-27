@@ -18,10 +18,12 @@
 #include "../../../tests/unit/unit_tests.h"
 #include "../../ffsparser.h"
 #include "../../messages.h"
+#include "../../parsercontext.h"
 #include "../../parserinvariants.h"
 #include "../../third-party/zlib/zlib.h"
 #include "../../treemodel.h"
 #include "../../types.h"
+#include "../formats.h"
 #include "apple_sysf.h"
 
 namespace {
@@ -184,6 +186,17 @@ TEST_CASE("A damaged store is no item, and its message says why")
         CHECK(messageLevel(parser, text) == MessageLevels::Error);
         CHECK(ParserInvariants(&model).verify(image).empty());
     }
+}
+
+TEST_CASE("Headers of Apple's stores in each other's data are read only so often")
+{
+    const UByteArray data = toBytes(sysfStore(lastVariable()));
+    TreeModel model;
+    ParserContext context(&model);
+    RawAreaSearch search(context, data);
+    CHECK(appleSysfStoreSize(search, 0) == (UINT32)data.size());
+    CHECK(search.mayRead((UINT64)(MAX_SEARCHED_DATA_SIZES - 1) * data.size()));
+    CHECK(appleSysfStoreSize(search, 0) == 0);
 }
 
 TEST_SUITE_END();

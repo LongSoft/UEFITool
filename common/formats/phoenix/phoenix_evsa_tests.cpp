@@ -324,6 +324,21 @@ TEST_CASE("A damaged store is no item, and its message says why")
     }
 }
 
+TEST_CASE("The entries of a damaged store aren't searched for another one, and what follows them is")
+{
+    // The header of a store without room for an entry, as the data of a variable and behind the damaged entry
+    const std::string inside = evsaStore("", 0).substr(0, sizeof(EVSA_STORE_ENTRY));
+    std::string damaged = dataEntry("abc");
+    put(damaged, offsetof(EVSA_ENTRY_HEADER, Size), 11, 2);
+    const std::string image = nvramVolume(evsaStore(dataEntry(inside) + damaged + inside));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(toBytes(image)) == U_SUCCESS);
+    CHECK(countItems(model, Types::EvsaStore) == 0);
+    CHECK(messageCount(parser, "its size 0h is too small") == 1);
+    CHECK(messageCount(parser, "Phoenix EVSA store candidate at offset 100h can't be parsed") == 1);
+}
+
 TEST_CASE("Data whose first entry has another type, size or signature is no store")
 {
     const size_t offsets[] = { offsetof(EVSA_ENTRY_HEADER, Type), offsetof(EVSA_ENTRY_HEADER, Size),

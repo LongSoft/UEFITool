@@ -43,8 +43,8 @@ USTATUS parseRawArea(ParserContext & context, const UModelIndex & index, const U
                      const UINT32 areaSize = UINT32_MAX);
 // Finds the next item of any format from an offset on, for data that end where something else starts. With
 // placeOnly set, the search is for the place of the item behind another one: it gives no messages, and the size it
-// finds can be too large. Searches that go on in the same data share coveredEnd, the end of what a broken option
-// ROM, picture or HP table covers, so they don't read it again
+// finds can be too large. Searches that go on in the same data share what broken items of each format cover, so
+// they don't read it again
 USTATUS findNextRawAreaItem(RawAreaSearch & search, const UINT32 start, RawAreaItem & item);
 // Parses the gaps between the children of an item as data of any format. Without rawArea a gap becomes a padding
 // at once, and with recursive the gaps below the children are parsed too

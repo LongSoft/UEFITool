@@ -70,7 +70,9 @@ UINT32 optionRomSize(RawAreaSearch & search, const UINT32 offset)
     UINT8 blocks = 0;
     UINT16 pcirOffset = 0;
     PCI_DATA_STRUCTURE pcir;
-    if (offset < search.coveredEnd || !reader.read((UINT64)offset + sizeof(UINT16), blocks) || blocks == 0)
+    if (search.isCovered(CoveringFormats::OptionRom, offset)
+        || !reader.read((UINT64)offset + sizeof(UINT16), blocks)
+        || blocks == 0)
         return 0;
     if (!readPciDataStructure(reader, offset, pcirOffset, pcir) || pcir.ImageLength != blocks)
         return 0;
@@ -80,7 +82,7 @@ UINT32 optionRomSize(RawAreaSearch & search, const UINT32 offset)
     const UINT8* bytes = reinterpret_cast<const UINT8*>(search.data.constData()) + offset;
     if (calculateSum8(bytes, size) == 0)
         return size;
-    search.coveredEnd = offset + size;
+    search.covered.ends[CoveringFormats::OptionRom] = offset + size;
     return 0;
 }
 

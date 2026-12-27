@@ -18,6 +18,8 @@
 
 #include <vector>
 
+#include <algorithm>
+
 #include "../basetypes.h"
 #include "../bytereader.h"
 #include "../treemodel.h"
@@ -25,6 +27,21 @@
 
 struct ParserContext;
 struct RawAreaFormat;
+
+#define MAX_SEARCHED_DATA_SIZES 16
+
+// The formats that can read much before they turn out to be none. What one of them covered isn't read for the same
+// format again, but other formats can still start in it
+namespace CoveringFormats {
+enum CoveringFormat { Jpeg, Gif, Webp, Png, OptionRom, HpCopyTable, VssStore, EvsaStore, Cypress, Count };
+}
+
+struct CoveredData {
+    CoveredData() : readSize(0) { std::fill(ends, ends + CoveringFormats::Count, 0); }
+
+    UINT32 ends[CoveringFormats::Count];
+    UINT64 readSize; // By formats that can start in each other, however much each of them reads
+};
 
 // A search of data that can hold anything, for one item after the other
 struct RawAreaSearch {
@@ -36,9 +53,21 @@ struct RawAreaSearch {
           reader(searchedData),
           index(item),
           dataOffset(0),
-          placeOnly(false),
-          coveredEnd(0)
+          placeOnly(false)
     { }
+
+    bool isCovered(const CoveringFormats::CoveringFormat format, const UINT32 offset) const
+    {
+        return offset < covered.ends[format];
+    }
+
+    // Whether a format can read this much to find out if it is one. What starts in each other in crafted data
+    // reads the same bytes over and over, and is none once that passes some times the size of the data
+    bool mayRead(const UINT64 size)
+    {
+        covered.readSize += size;
+        return covered.readSize <= (UINT64)data.size() * MAX_SEARCHED_DATA_SIZES;
+    }
 
     ParserContext & context;
     const UByteArray & data;
@@ -46,7 +75,7 @@ struct RawAreaSearch {
     UModelIndex index; // The item the data belongs to, for messages
     UINT32 dataOffset; // Of the data in the body of that item
     bool placeOnly;    // The search is for a place alone, and adds no messages
-    UINT32 coveredEnd; // Up to here the data was read already for an item that turned out to be none
+    CoveredData covered; // Up to where the data was read already for items that turned out to be none
 };
 
 struct RawAreaItem {

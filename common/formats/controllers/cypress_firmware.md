@@ -59,6 +59,8 @@ None.
 ## Decisions
 
 - **The rows are no items**, because hundreds of them would say nothing more than their data.
+- **Firmware whose last line break is cut off isn't an item.** Its rows aren't read again for firmware that would start at
+  one of them.
 
 ## Not done yet
 

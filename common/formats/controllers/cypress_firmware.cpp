@@ -82,12 +82,19 @@ UINT32 cypressFirmwareSize(RawAreaSearch & search, const UINT32 offset)
 {
     const ByteReader & reader = search.reader;
     CYPRESS_FIRMWARE_HEADER header;
-    if (!reader.read(offset, header) || header.Zero[0] != 0 || header.Zero[1] != 0)
+    if (search.isCovered(CoveringFormats::Cypress, offset)
+        || !reader.read(offset, header)
+        || header.Zero[0] != 0
+        || header.Zero[1] != 0)
         return 0;
     const CypressRows rows = cypressRows(reader, offset);
-    if (rows.count < CYPRESS_MIN_ROW_COUNT || !reader.fits(offset, rows.size))
+    if (rows.count < CYPRESS_MIN_ROW_COUNT)
         return 0;
-    return (UINT32)rows.size;
+    if (reader.fits(offset, rows.size))
+        return (UINT32)rows.size;
+    // The line break behind the last row is cut off, so firmware from any other of the rows on has no end either
+    search.covered.ends[CoveringFormats::Cypress] = (UINT32)reader.size();
+    return 0;
 }
 
 USTATUS parseCypressFirmware(ParserContext & context, const UByteArray & data, const UINT32 localOffset,

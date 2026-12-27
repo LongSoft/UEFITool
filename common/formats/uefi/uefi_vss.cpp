@@ -290,13 +290,13 @@ static UINT32 unwrittenStoreSize(RawAreaSearch & search, const VssStore & store,
             reportStore(search, store, offset, UString("its size was never written"));
         return 0;
     }
-    if (offset < search.coveredEnd)
+    if (search.isCovered(CoveringFormats::VssStore, offset))
         return 0;
 
     while (isVariableAt(reader, end)) {
         VssVariable variable;
         if (!readVariable(search.data, end, store.isVss2, variable)) {
-            search.coveredEnd = end;
+            search.covered.ends[CoveringFormats::VssStore] = end;
             search.context.msgError(
                 VssMessages::Unreadable,
                 store.name

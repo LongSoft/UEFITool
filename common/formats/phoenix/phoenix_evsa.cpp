@@ -14,7 +14,6 @@
 
 #include "phoenix_evsa.h"
 
-#include <algorithm>
 #include <map>
 #include <vector>
 
@@ -102,23 +101,26 @@ static void keepId(const UByteArray & data, const EvsaEntry & entry, EvsaStore &
         store.guids.insert(std::make_pair(entry.id, guid));
 }
 
-// Reads the store at the start of the data, which ends with it. If it is damaged, the reason says why
-static bool readStore(const UByteArray & data, EvsaStore & store, UString & reason)
+// Reads the store at the offset, where its entries have offsets in the data too. If it is damaged, the reason says
+// why, and the entries end at the one that can't be read
+static bool readStore(const UByteArray & data, const UINT32 start, EvsaStore & store, UString & reason)
 {
     const ByteReader reader(data);
-    if (!reader.read(0, store.header))
+    store.entriesEnd = start;
+    if (!reader.read(start, store.header))
         return false;
     if (store.header.StoreSize <= sizeof(store.header)) {
         reason = usprintf("its size %Xh is too small", store.header.StoreSize);
         return false;
     }
-    if (store.header.StoreSize > reader.size()) {
+    if (!reader.fits(start, store.header.StoreSize)) {
         reason = usprintf("its size %Xh is larger than the rest of the volume", store.header.StoreSize);
         return false;
     }
 
-    store.entriesEnd = sizeof(store.header);
-    while (store.entriesEnd < store.header.StoreSize) {
+    const UINT32 end = start + store.header.StoreSize;
+    store.entriesEnd = start + sizeof(store.header);
+    while (store.entriesEnd < end) {
         EvsaEntry entry;
         entry.offset = store.entriesEnd;
         entry.subtype = subtypeOf((UINT8)data.at(entry.offset));
@@ -126,8 +128,8 @@ static bool readStore(const UByteArray & data, EvsaStore & store, UString & reas
             return true;
         if (!reader.read(entry.offset, entry.header)
             || !readFields(reader, entry)
-            || !reader.fits((UINT64)entry.offset + entry.headerSize, entry.bodySize)) {
-            reason = usprintf("the size of its entry at %Xh is invalid", entry.offset);
+            || (UINT64)entry.offset + entry.headerSize + entry.bodySize > end) {
+            reason = usprintf("the size of its entry at %Xh is invalid", entry.offset - start);
             return false;
         }
         keepId(data, entry, store);
@@ -140,15 +142,16 @@ static bool readStore(const UByteArray & data, EvsaStore & store, UString & reas
 UINT32 phoenixEvsaSize(RawAreaSearch & search, const UINT32 offset)
 {
     EVSA_STORE_ENTRY header;
-    if (!search.reader.read(offset, header) || header.Signature != EVSA_STORE_SIGNATURE)
+    if (search.isCovered(CoveringFormats::EvsaStore, offset)
+        || !search.reader.read(offset, header)
+        || header.Signature != EVSA_STORE_SIGNATURE)
         return 0;
 
     EvsaStore store;
     UString reason;
-    const UINT64 size = std::max<UINT64>(header.StoreSize, sizeof(header));
-    const UINT32 dataSize = (UINT32)std::min<UINT64>(size, search.reader.size() - offset);
-    if (readStore(search.data.mid(offset, dataSize), store, reason))
+    if (readStore(search.data, offset, store, reason))
         return header.StoreSize;
+    search.covered.ends[CoveringFormats::EvsaStore] = store.entriesEnd;
     search.context.msgError(
         EvsaMessages::Unreadable,
         usprintf("Phoenix EVSA store candidate at offset %Xh can't be parsed: ", search.dataOffset + offset)
@@ -265,7 +268,7 @@ USTATUS parsePhoenixEvsa(ParserContext & context, const UByteArray & data, const
 {
     EvsaStore store;
     UString reason;
-    if (!readStore(data, store, reason))
+    if (!readStore(data, 0, store, reason))
         return U_INVALID_STORE;
 
     const EVSA_STORE_ENTRY & header = store.header;

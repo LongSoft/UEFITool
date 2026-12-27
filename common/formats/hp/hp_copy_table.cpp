@@ -147,7 +147,7 @@ static bool readCopyTable(const ByteReader & reader, const UINT32 start, CopyTab
 UINT32 hpCopyTableSize(RawAreaSearch & search, const UINT32 offset)
 {
     UINT32 value = 0;
-    if (offset < search.coveredEnd || !search.reader.read(offset, value))
+    if (search.isCovered(CoveringFormats::HpCopyTable, offset) || !search.reader.read(offset, value))
         return 0;
     const UINT32 byteCount = value >> HP_COPY_TABLE_COUNT_SHIFT;
     if (byteCount == 0 || byteCount > HP_COPY_TABLE_MAX_COUNT)
@@ -155,7 +155,7 @@ UINT32 hpCopyTableSize(RawAreaSearch & search, const UINT32 offset)
     CopyTable table;
     if (readCopyTable(search.reader, offset, table))
         return table.size;
-    search.coveredEnd = offset + table.coveredSize;
+    search.covered.ends[CoveringFormats::HpCopyTable] = offset + table.coveredSize;
     return 0;
 }
 

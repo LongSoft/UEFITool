@@ -69,10 +69,10 @@ struct BruteForceFind {
 
 // The next item the raw-area scanner finds in a leaf, which holds until the search gets past it
 struct BruteForceRawHit {
-    BruteForceRawHit() : valid(false), coveredEnd(0) { }
+    BruteForceRawHit() : valid(false) { }
     bool valid;
     RawAreaItem item;
-    UINT32 coveredEnd;
+    CoveredData covered;
 };
 
 // What the search reads from a leaf once: the kinds of candidate that may start at each offset, running byte
@@ -955,10 +955,10 @@ static bool bruteForceRawAreaItemAt(ParserContext & scanner, const UByteArray & 
     if (!rawHit.valid || rawHit.item.offset < offset) {
         rawHit.valid = true;
         RawAreaSearch search(scanner, data);
-        search.coveredEnd = rawHit.coveredEnd;
+        search.covered = rawHit.covered;
         if (findNextRawAreaItem(search, offset, rawHit.item) != U_SUCCESS)
             rawHit.item.offset = UINT32_MAX;
-        rawHit.coveredEnd = search.coveredEnd;
+        rawHit.covered = search.covered;
     }
     if (rawHit.item.offset != offset || rawHit.item.size == 0)
         return false;

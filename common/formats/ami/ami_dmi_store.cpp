@@ -147,7 +147,7 @@ UINT32 amiDmiStoreSize(RawAreaSearch & search, const UINT32 offset)
     AMI_DMI_STORE_HEADER header;
     if (!search.reader.read(offset, header) || header.Size == 0)
         return 0;
-    if (!search.reader.fits((UINT64)offset + sizeof(header), header.Size))
+    if (!search.reader.fits((UINT64)offset + sizeof(header), header.Size) || !search.mayRead(header.Size))
         return 0;
     std::vector<AmiDmiRecord> records;
     UINT32 end = 0;

@@ -205,6 +205,7 @@ static bool readPng(const ByteReader & reader, const UINT32 start, Picture & pic
     // Every chunk takes at least the bytes of its header, so the walk ends with the data
     UINT64 offset = headerOffset;
     for (;;) {
+        picture.size = (UINT32)(offset - start);
         if (!reader.read(offset, chunk))
             return false;
         const UINT64 end = offset + sizeof(chunk) + bigEndian32(chunk.Size) + sizeof(PNG_CHUNK_END);
@@ -517,46 +518,44 @@ typedef bool (*PictureReader)(const ByteReader & reader, const UINT32 start, Pic
 
 // A picture without an end covers the data read to find that out: no other one starts in it, and looking for it
 // would read the same data again and again
-static UINT32 pictureSizeWith(const PictureReader read, RawAreaSearch & search, const UINT32 offset)
+static UINT32 pictureSizeWith(const PictureReader read, const CoveringFormats::CoveringFormat format,
+                              RawAreaSearch & search, const UINT32 offset)
 {
     Picture picture;
-    if (offset < search.coveredEnd)
+    if (search.isCovered(format, offset))
         return 0;
     if (read(search.reader, offset, picture))
         return picture.size;
-    search.coveredEnd = offset + picture.size;
+    search.covered.ends[format] = offset + picture.size;
     return 0;
 }
 
 UINT32 jpegPictureSize(RawAreaSearch & search, const UINT32 offset)
 {
-    return pictureSizeWith(readJpeg, search, offset);
+    return pictureSizeWith(readJpeg, CoveringFormats::Jpeg, search, offset);
 }
 
 UINT32 gifPictureSize(RawAreaSearch & search, const UINT32 offset)
 {
-    return pictureSizeWith(readGif, search, offset);
+    return pictureSizeWith(readGif, CoveringFormats::Gif, search, offset);
 }
 
 UINT32 webpPictureSize(RawAreaSearch & search, const UINT32 offset)
 {
-    return pictureSizeWith(readWebp, search, offset);
+    return pictureSizeWith(readWebp, CoveringFormats::Webp, search, offset);
 }
 
 UINT32 bmpPictureSize(RawAreaSearch & search, const UINT32 offset)
 {
     Picture picture;
-    if (offset < search.coveredEnd || !readBmp(search.reader, offset, picture))
+    if (!readBmp(search.reader, offset, picture))
         return 0;
     return picture.size;
 }
 
 UINT32 pngPictureSize(RawAreaSearch & search, const UINT32 offset)
 {
-    Picture picture;
-    if (offset < search.coveredEnd || !readPng(search.reader, offset, picture))
-        return 0;
-    return picture.size;
+    return pictureSizeWith(readPng, CoveringFormats::Png, search, offset);
 }
 
 static UString pictureName(const Picture & picture)

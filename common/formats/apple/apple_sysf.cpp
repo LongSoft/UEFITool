@@ -98,7 +98,8 @@ static bool readStore(const UByteArray & data, SysfStore & store, UString & reas
 UINT32 appleSysfStoreSize(RawAreaSearch & search, const UINT32 offset)
 {
     APPLE_SYSF_STORE_HEADER header;
-    if (!search.reader.read(offset, header))
+    if (!search.reader.read(offset, header)
+        || !search.mayRead(std::min<UINT64>(header.Size, search.reader.size() - offset)))
         return 0;
 
     SysfStore store;
