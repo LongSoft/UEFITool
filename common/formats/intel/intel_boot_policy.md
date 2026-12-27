@@ -86,6 +86,9 @@ The platform configuration data has parts in it, each with `INTEL_BOOT_POLICY_PC
 | 2 | 1 and 2 | address, size and a hash with its algorithm |
 | 3 | 2 | a tag of 4 letters too |
 
+A list of version 2 can give each range twice, with a SHA-1 hash and a SHA-256 one. Each hash takes as many bytes as its
+header says. In policies of version 1 the size in front of the list counts everything behind it.
+
 ### The range of the platform configuration data
 
 The part `__BSIS__` holds settings for the FSP, such as those of FSP-T. An `INTEL_BOOT_POLICY_BSIS_RANGE` can follow them: a

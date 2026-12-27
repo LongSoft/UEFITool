@@ -210,23 +210,41 @@ TEST_CASE("Of a TXT element whose lists don't fit in it only the version is show
     }
 }
 
-// A PMDA element of version 1 with one range, whose hash is 32 bytes long, with a header or without
-static std::string pmdaElementV1(const UINT32 version, const UINT16 hashSize)
+static std::string hashWithHeader(const UINT16 algorithm, const std::string & hash)
 {
-    std::string entry(8, '\0');
+    std::string header(4, '\0');
+    put(header, 0, algorithm, 2);
+    put(header, 2, hash.size(), 2);
+    return header + hash;
+}
+
+typedef std::vector<std::string> EntryList;
+
+// An entry of a PMDA element of version 1 for a range of 10h bytes. A header in front of the hash belongs to it
+static std::string pmdaEntryV1(const std::string & hash)
+{
+    std::string entry(sizeof(INTEL_BOOT_POLICY_PMDA_ENTRY), '\0');
     put(entry, 0, topAddress(0x10000, 0x60), 4);
     put(entry, 4, 0x10, 4);
-    if (version == INTEL_BOOT_POLICY_PMDA_V2) {
-        std::string header(4, '\0');
-        put(header, 0, TCG_HASH_ALGORITHM_ID_SHA1, 2);
-        put(header, 2, hashSize, 2);
-        entry += header;
-    }
-    std::string element = std::string("__PMDA__\x10") + std::string(10, '\0') + entry + std::string(32, '\x5A');
-    put(element, 9, element.size() - 9, 2);
-    put(element, 11, version, 4);
-    put(element, 15, 1, 4);
+    return entry + hash;
+}
+
+static std::string pmdaElementV1(const UINT32 version, const EntryList & entries)
+{
+    std::string element = std::string("__PMDA__\x10") + std::string(sizeof(INTEL_BOOT_POLICY_PMDA), '\0');
+    for (size_t i = 0; i < entries.size(); i++)
+        element += entries[i];
+    const size_t header = sizeof(INTEL_BOOT_POLICY_V1_ELEMENT_HEADER);
+    put(element, header, element.size() - header - sizeof(UINT16), 2);
+    put(element, header + offsetof(INTEL_BOOT_POLICY_PMDA, Version), version, 4);
+    put(element, header + offsetof(INTEL_BOOT_POLICY_PMDA, EntryCount), entries.size(), 4);
     return element;
+}
+
+// The same with one range, whose hash of 32 bytes has no header
+static std::string pmdaElementV1()
+{
+    return pmdaElementV1(INTEL_BOOT_POLICY_PMDA_V1, EntryList(1, pmdaEntryV1(std::string(32, '\x5A'))));
 }
 
 // A policy of version 1 with another element in front of its key signature
@@ -251,23 +269,30 @@ TEST_CASE("The Security tab shows the ranges of the platform manufacturer")
         hash += "5A";
     const std::string tagged = pmdaElement("TAG1", topAddress(0x10000, 0x60), 0x10);
     const std::string noHash = std::string(32, '\x5A');
+    // Lists give each range twice, with the shorter hash first
+    const std::string sha1 = hashWithHeader(TCG_HASH_ALGORITHM_ID_SHA1, std::string(SHA1_HASH_SIZE, '\x5A'));
+    EntryList twoHashes(1, pmdaEntryV1(sha1));
+    twoHashes.push_back(pmdaEntryV1(hashWithHeader(TCG_HASH_ALGORITHM_ID_SHA256, noHash)));
+    const std::string sha256Line = "SHA256: " + hash + "\n";
+    const std::string sha1Line = "SHA1: " + hash.substr(0, 2 * SHA1_HASH_SIZE) + "\n";
     const struct {
         std::string policy;
+        const char* count;
         std::string lines;
     } cases[] = {
-        { withElementV1(pmdaElementV1(INTEL_BOOT_POLICY_PMDA_V1, 0)), range + "SHA256: " + hash + "\n" },
-        // A shorter hash fills only the start of the 32 bytes
-        { withElementV1(pmdaElementV1(INTEL_BOOT_POLICY_PMDA_V2, SHA1_HASH_SIZE)),
-          range + "SHA1: " + hash.substr(0, 2 * SHA1_HASH_SIZE) + "\n" },
-        { bootPolicyV2(TCG_HASH_ALGORITHM_ID_SHA256, noHash, HashList(), SegmentList(), tagged),
-          "Entry ID: 'TAG1', Version: 0001h, " + range + "SHA256: " + hash + "\n" },
+        { withElementV1(pmdaElementV1()), "00000001h", range + sha256Line },
+        { withElementV1(pmdaElementV1(INTEL_BOOT_POLICY_PMDA_V2, twoHashes)), "00000002h",
+          range + sha1Line + range + sha256Line },
+        { bootPolicyV2(TCG_HASH_ALGORITHM_ID_SHA256, noHash, HashList(), SegmentList(), tagged), "00000001h",
+          "Entry ID: 'TAG1', Version: 0001h, " + range + sha256Line },
     };
     for (size_t i = 0; i < 3; i++) {
         CAPTURE(i);
         TreeModel model;
         FfsParser parser(&model);
         REQUIRE(parser.parse(policyImage(cases[i].policy)) == U_SUCCESS);
-        const std::string expected = "\nEntry count: 00000001h\nPMDA entries:\n" + cases[i].lines;
+        const std::string count = cases[i].count;
+        const std::string expected = "\nEntry count: " + count + "\nPMDA entries:\n" + cases[i].lines;
         CHECK(str(parser.getSecurityInfo()).find(expected) != std::string::npos);
         CHECK_FALSE(hasMessage(parser, "Unable to parse Boot Policy"));
     }
@@ -288,14 +313,6 @@ static std::string pcdElement(const std::string & parts)
     header[8] = 0x30;
     put(header, 10, header.size() + parts.size(), 2);
     return header + parts;
-}
-
-static std::string hashWithHeader(const UINT16 algorithm, const std::string & hash)
-{
-    std::string header(4, '\0');
-    put(header, 0, algorithm, 2);
-    put(header, 2, hash.size(), 2);
-    return header + hash;
 }
 
 // The settings for the FSP, then the range of the 16 bytes that the segments of other tests have, with hashes
@@ -449,7 +466,7 @@ static std::vector<std::string> damagedPolicies()
 {
     std::vector<std::string> damaged;
     const std::string signature = keySignatureV2();
-    const std::string policies[] = { withElementV1(pmdaElementV1(INTEL_BOOT_POLICY_PMDA_V1, 0)),
+    const std::string policies[] = { withElementV1(pmdaElementV1()),
                                      bootPolicyV2(TCG_HASH_ALGORITHM_ID_SHA256, std::string(32, '\x5A')) };
     for (size_t i = 0; i < 2; i++) {
         const size_t key = policies[i].size() - signature.size();
@@ -462,13 +479,10 @@ static std::vector<std::string> damagedPolicies()
         changed[changed.find("__PMSG__") + 2] = 'X';
         damaged.push_back(changed);
     }
-    // A version of the PMDA element that isn't known, so nothing tells its size, and a count that is too high
+    // A PMDA element that states one byte more than it has
     std::string changed = policies[0];
-    const size_t pmda = changed.find("__PMDA__");
-    put(changed, pmda + 11, 5, 4);
-    damaged.push_back(changed);
-    changed = policies[0];
-    put(changed, pmda + 15, 0xFFFFFFFF, 4);
+    const size_t totalSize = changed.find("__PMDA__") + sizeof(INTEL_BOOT_POLICY_V1_ELEMENT_HEADER);
+    changed[totalSize] = (char)(changed[totalSize] + 1);
     damaged.push_back(changed);
     // The sizes of the header and of an element, and a key signature that the header places elsewhere
     const size_t offsets[] = { 10, 12, 0x14 + 10 };
@@ -501,18 +515,38 @@ TEST_CASE("A damaged boot policy makes no item, and is an error where the FIT le
     }
 }
 
-TEST_CASE("A boot policy whose lists run past their element is an item, and an error where the FIT leads to it")
+TEST_CASE("A boot policy whose lists don't fit their element is an item, and an error where the FIT leads to it")
 {
     // One more segment than there are
-    std::string policy = bootPolicyV2(TCG_HASH_ALGORITHM_ID_SHA256, std::string(32, '\x5A'), HashList(),
-                                      SegmentList(1, std::make_pair(0xFFFF0000U, 0x10U)));
-    policy[policy.find("__PMSG__") - 13] = 2;
-    TreeModel model;
-    FfsParser parser(&model);
-    REQUIRE(parser.parse(policyImage(policy)) == U_SUCCESS);
-    CHECK(countItems(model, Types::BootGuardBootPolicy) == 1);
-    CHECK(messageLevel(parser, "Unable to parse Boot Policy") == MessageLevels::Error);
-    CHECK(parser.getSecurityInfo().isEmpty());
+    std::string segments = bootPolicyV2(TCG_HASH_ALGORITHM_ID_SHA256, std::string(32, '\x5A'), HashList(),
+                                        SegmentList(1, std::make_pair(0xFFFF0000U, 0x10U)));
+    segments[segments.find("__PMSG__") - 13] = 2;
+    std::vector<std::string> policies(1, segments);
+    // PMDA elements of version 1 with a version that isn't known, with too many ranges, and with too few
+    const std::string right = withElementV1(pmdaElementV1());
+    const size_t pmda = right.find("__PMDA__") + sizeof(INTEL_BOOT_POLICY_V1_ELEMENT_HEADER);
+    const struct {
+        size_t offset;
+        UINT32 value;
+    } changes[] = {
+        { offsetof(INTEL_BOOT_POLICY_PMDA, Version), 5 },
+        { offsetof(INTEL_BOOT_POLICY_PMDA, EntryCount), 0xFFFFFFFF },
+        { offsetof(INTEL_BOOT_POLICY_PMDA, EntryCount), 0 },
+    };
+    for (size_t i = 0; i < sizeof(changes) / sizeof(changes[0]); i++) {
+        std::string changed = right;
+        put(changed, pmda + changes[i].offset, changes[i].value, 4);
+        policies.push_back(changed);
+    }
+    for (size_t i = 0; i < policies.size(); i++) {
+        CAPTURE(i);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(policyImage(policies[i])) == U_SUCCESS);
+        CHECK(countItems(model, Types::BootGuardBootPolicy) == 1);
+        CHECK(messageLevel(parser, "Unable to parse Boot Policy") == MessageLevels::Error);
+        CHECK(parser.getSecurityInfo().isEmpty());
+    }
 }
 
 // A version 2 Boot Policy whose IBB is the 16 body bytes of the data file at 60h, with their right SHA-256

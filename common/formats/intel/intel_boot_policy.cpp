@@ -84,19 +84,18 @@ template <typename T> static bool readNext(const ByteReader & reader, UINT64 & o
     return true;
 }
 
-// The same for a hash with its header, which takes as many bytes as it states unless there is a fixed room for it
-static bool readNextHash(const ByteReader & reader, UINT64 & offset, const UINT16 room, PolicyHash & hash)
+// The same for a hash with its header, which states its size
+static bool readNextHash(const ByteReader & reader, UINT64 & offset, PolicyHash & hash)
 {
     INTEL_BOOT_POLICY_HASH_HEADER header;
     if (!readNext(reader, offset, header))
         return false;
-    const UINT16 size = room == 0 ? (UINT16)header.HashSize : room;
     std::vector<char> bytes;
-    if (!reader.readArray(offset, size, bytes))
+    if (!reader.readArray(offset, header.HashSize, bytes))
         return false;
-    offset += size;
+    offset += header.HashSize;
     hash.algorithm = header.HashAlgorithm;
-    hash.hash = UByteArray(bytes.data(), std::min(size, (UINT16)header.HashSize));
+    hash.hash = UByteArray(bytes.data(), header.HashSize);
     return true;
 }
 
@@ -115,12 +114,7 @@ static UINT64 elementSizeV1(const ByteReader & reader, const UINT64 offset, cons
     INTEL_BOOT_POLICY_PMDA pmda;
     if (!reader.read(offset + sizeof(INTEL_BOOT_POLICY_V1_ELEMENT_HEADER), pmda))
         return 0;
-    UINT64 entrySize = sizeof(INTEL_BOOT_POLICY_PMDA_ENTRY) + INTEL_BOOT_POLICY_V1_HASH_SIZE;
-    if (pmda.Version == INTEL_BOOT_POLICY_PMDA_V2)
-        entrySize += sizeof(INTEL_BOOT_POLICY_HASH_HEADER);
-    else if (pmda.Version != INTEL_BOOT_POLICY_PMDA_V1)
-        return 0;
-    return sizeof(INTEL_BOOT_POLICY_V1_ELEMENT_HEADER) + sizeof(pmda) + pmda.EntryCount * entrySize;
+    return sizeof(INTEL_BOOT_POLICY_V1_ELEMENT_HEADER) + sizeof(pmda.TotalSize) + pmda.TotalSize;
 }
 
 static bool readElementsV1(const ByteReader & reader, const UINT64 start, IntelBootPolicy & policy)
@@ -240,7 +234,7 @@ static bool readIbbElementV2(const ByteReader & reader, IbbElement & ibb)
     INTEL_BOOT_POLICY_V2_IBB_HASHES hashes;
     UINT64 offset = 0;
     if (!readNext(reader, offset, ibbs)
-        || !readNextHash(reader, offset, 0, ibb.postIbbHash)
+        || !readNextHash(reader, offset, ibb.postIbbHash)
         || !readNext(reader, offset, hashes))
         return false;
     ibb.setNumber = ibbs.SetNumber;
@@ -250,18 +244,17 @@ static bool readIbbElementV2(const ByteReader & reader, IbbElement & ibb)
     ibb.hashesSize = hashes.HashesSize;
     for (UINT16 i = 0; i < hashes.HashCount; i++) {
         PolicyHash hash;
-        if (!readNextHash(reader, offset, 0, hash))
+        if (!readNextHash(reader, offset, hash))
             return false;
         ibb.hashes.push_back(hash);
     }
     INTEL_BOOT_POLICY_V2_IBB_SEGMENTS segments;
-    return readNextHash(reader, offset, 0, ibb.obbHash)
+    return readNextHash(reader, offset, ibb.obbHash)
         && readNext(reader, offset, segments)
         && reader.readArray(offset, segments.SegmentCount, ibb.segments);
 }
 
-static bool readPmdaEntry(const ByteReader & reader, UINT64 & offset, const UINT32 version, const UINT16 hashRoom,
-                          PmdaEntry & entry)
+static bool readPmdaEntry(const ByteReader & reader, UINT64 & offset, const UINT32 version, PmdaEntry & entry)
 {
     entry.version = 0;
     if (version == INTEL_BOOT_POLICY_PMDA_V3) {
@@ -272,7 +265,7 @@ static bool readPmdaEntry(const ByteReader & reader, UINT64 & offset, const UINT
         entry.version = tagged.Version;
         entry.address = tagged.Address;
         entry.size = tagged.Size;
-        return readNextHash(reader, offset, hashRoom, entry.hash);
+        return readNextHash(reader, offset, entry.hash);
     }
     INTEL_BOOT_POLICY_PMDA_ENTRY range;
     if (!readNext(reader, offset, range))
@@ -280,7 +273,7 @@ static bool readPmdaEntry(const ByteReader & reader, UINT64 & offset, const UINT
     entry.address = range.Address;
     entry.size = range.Size;
     if (version == INTEL_BOOT_POLICY_PMDA_V2)
-        return readNextHash(reader, offset, hashRoom, entry.hash);
+        return readNextHash(reader, offset, entry.hash);
     UINT8 hash[INTEL_BOOT_POLICY_V1_HASH_SIZE];
     if (!readNext(reader, offset, hash))
         return false;
@@ -292,11 +285,9 @@ static bool readPmdaEntry(const ByteReader & reader, UINT64 & offset, const UINT
 static bool readPmdaElement(const ByteReader & reader, const bool inVersion1, PmdaElement & pmda)
 {
     UINT64 offset = sizeof(INTEL_BOOT_POLICY_V2_ELEMENT_HEADER) + sizeof(UINT16);
-    UINT16 hashRoom = 0;
     UINT32 firstVersion = INTEL_BOOT_POLICY_PMDA_V2;
     if (inVersion1) {
         offset = sizeof(INTEL_BOOT_POLICY_V1_ELEMENT_HEADER);
-        hashRoom = INTEL_BOOT_POLICY_V1_HASH_SIZE;
         firstVersion = INTEL_BOOT_POLICY_PMDA_V1;
     }
     if (!readNext(reader, offset, pmda.header))
@@ -306,11 +297,12 @@ static bool readPmdaElement(const ByteReader & reader, const bool inVersion1, Pm
         return false;
     for (UINT32 i = 0; i < pmda.header.EntryCount; i++) {
         PmdaEntry entry;
-        if (!readPmdaEntry(reader, offset, version, hashRoom, entry))
+        if (!readPmdaEntry(reader, offset, version, entry))
             return false;
         pmda.entries.push_back(entry);
     }
-    return true;
+    // In version 1 they are all that is in the element
+    return !inVersion1 || offset == reader.size();
 }
 
 // The data can end in front of the last hash, which then isn't there
@@ -321,7 +313,7 @@ static void readBsisRange(const UByteArray & data, PcdElement & pcd)
     if (!readNext(reader, offset, pcd.range))
         return;
     PolicyHash hash;
-    while (pcd.hashes.size() < INTEL_BOOT_POLICY_BSIS_MAX_HASHES && readNextHash(reader, offset, 0, hash))
+    while (pcd.hashes.size() < INTEL_BOOT_POLICY_BSIS_MAX_HASHES && readNextHash(reader, offset, hash))
         pcd.hashes.push_back(hash);
 }
 
@@ -445,7 +437,7 @@ static void addTxtLines(ItemInfo & info, const ByteReader & reader)
     std::vector<PolicyHash> hashes;
     for (UINT32 i = 0; i < txt.HashCount; i++) {
         PolicyHash hash;
-        if (!readNextHash(reader, offset, 0, hash))
+        if (!readNextHash(reader, offset, hash))
             return;
         hashes.push_back(hash);
     }
