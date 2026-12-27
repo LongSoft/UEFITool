@@ -21,6 +21,7 @@
 #include "../../parsercontext.h"
 #include "../../types.h"
 #include "../../utility.h"
+#include "../../wantedsamples.h"
 #include "../uefi/uefi_file.h"
 
 // The size of the updates of the families whose headers give none, by the byte of the processor signature that
@@ -288,6 +289,7 @@ USTATUS parseAmdMicrocodeHeader(ParserContext & context, const UByteArray & micr
     // Add tree item
     index = model->addItem(localOffset, Types::AmdMicrocode, 0, UString("AMD microcode"), UString(), info.lines(),
                            microcode.left(tagSize), microcode.mid(tagSize, microcodeSize), UByteArray(), parent);
+    noteAmdProcessor(context, ucodeHeader.ProcessorSignature, amdMicrocodeGetCpuId(&ucodeHeader), index);
 
     // No need to parse the body further for now
     return U_SUCCESS;

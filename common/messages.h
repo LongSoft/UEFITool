@@ -123,6 +123,7 @@ enum ImageMessage {
     OtherVolumesNotCovered = MessageFormats::Image + 12,
     ResumeModules = MessageFormats::Image + 13,
     HashesNotSigned = MessageFormats::Image + 14,
+    SampleWanted = MessageFormats::Image + 15,
 };
 }
 

@@ -55,6 +55,7 @@
 #include "parserinvariants.h"
 #include "protectedranges.h"
 #include "resumemodules.h"
+#include "wantedsamples.h"
 
 // Constructor
 FfsParser::FfsParser(TreeModel* treeModel)
@@ -142,6 +143,8 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
         verifyLenovoObbDigests(context);
         if (hasAddresses)
             verifyInsydeSbbDigests(context);
+        // The brute-force search takes other data for microcode at times, so its finds don't count
+        askForSample(context);
     }
 
     // The brute-force search goes before the info, so its finds get their offsets and addresses too. Data the

@@ -14,6 +14,8 @@ SET(COMMON_SOURCES
  parsercontext.cpp
  parserinvariants.cpp
  integritychecks.cpp
+ knownprocessors.cpp
+ wantedsamples.cpp
  protectedranges.cpp
  certificates.cpp
  der.cpp

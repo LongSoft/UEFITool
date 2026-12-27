@@ -22,6 +22,7 @@
 #include "../../parsercontext.h"
 #include "../../types.h"
 #include "../../utility.h"
+#include "../../wantedsamples.h"
 #include "../formats.h"
 #include "../uefi/uefi_volume.h"
 
@@ -151,6 +152,16 @@ static UString processorsInfo(const IntelMicrocode & update, const UByteArray & 
     return info.below();
 }
 
+// The processor in the header and those in the table behind the data
+static std::vector<UINT32> processorsOf(const INTEL_MICROCODE_HEADER & header,
+                                        const std::vector<INTEL_MICROCODE_EXTENDED_HEADER_ENTRY> & entries)
+{
+    std::vector<UINT32> cpuIds(1, header.ProcessorSignature);
+    for (size_t i = 0; i < entries.size(); i++)
+        cpuIds.push_back(entries[i].ProcessorSignature);
+    return cpuIds;
+}
+
 USTATUS addIntelMicrocode(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
                           const UModelIndex & parent)
 {
@@ -182,6 +193,8 @@ USTATUS addIntelMicrocode(ParserContext & context, const UByteArray & data, cons
         context.msgError(MicrocodeMessages::ChecksumInvalid,
                          usprintf("Invalid microcode checksum %08Xh, should be %08Xh", header.Checksum, checksum),
                          index);
+    else
+        noteIntelProcessors(context, processorsOf(header, entries), index);
     if (!table.isEmpty() && !hasProcessors)
         context.msgError(MicrocodeMessages::ExtendedHeaderUnknown,
                          usprintf("Extended header of size %Xh (%u) found, but it's damaged or has unknown format",

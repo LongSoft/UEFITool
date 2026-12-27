@@ -108,6 +108,7 @@ The GUI shows the level and the number, and a double click leads to the item.
 | IMG-012 | warning | ... volumes without executables are not covered by any known hash or signature, the first at base ...h |
 | IMG-013 | warning | DXE volume has a PEI module that a driver refers to, so S3 resume may run it: ... |
 | IMG-014 | warning | ... volumes with executables are protected only by hashes that no known signature covers, the first at base ...h |
+| IMG-015 | info | This image is for a processor that UEFITool doesn't know yet (CPUID ...h), or This image is a dump of a Xeon 6 board that has been in use, and UEFITool wasn't tried with one yet. Please consider attaching it ... |
 
 IMG-009 comes only for images that have hashes or signatures over other volumes with executables. It counts the
 executables that the firmware runs itself, and leaves out copies of covered volumes. A check that UEFITool doesn't know can
@@ -136,6 +137,13 @@ Guard over the first boot block, directly or through hashes it covers. Who chang
 change its hash as well, and nothing known notices it. A check that UEFITool doesn't know can still protect them. Copies of
 volumes that a signature protects are left out, as the firmware checks a copy as it does the volume. The Security tab says
 for every image with such hashes whether signatures protect them, whether they don't, or why that can't be told.
+
+IMG-015 comes at most once for an image, and only asks. UEFITool never sends anything. A processor is unknown when
+a microcode update for it is in the image and the list in `knownprocessors.cpp` doesn't have its family and model.
+A new processor goes into that list once its images are parsed right. Updates with a wrong checksum don't count,
+and neither does what only the brute-force search finds. A board has been in use when its image has a variable for
+a boot option, such as Boot0001. Dumps of such boards can hold private data, so the message says it before anyone
+attaches one.
 
 ## RAW: data found by searching raw areas
 

@@ -65,7 +65,8 @@ struct ImageState {
           cutFlashEnd(0),
           fitPointer(0),
           fitPointerField(0),
-          standardCompression(COMPRESSION_ALGORITHM_UNKNOWN)
+          standardCompression(COMPRESSION_ALGORITHM_UNKNOWN),
+          unknownProcessorId(0)
     { }
 
     UINT32 imageBase;
@@ -88,6 +89,10 @@ struct ImageState {
     UINT32 fitPointerField;
     // EFI 1.1 or Tiano, the one all sections of the image with the standard compression use
     UINT8 standardCompression;
+    // The first microcode for a processor that isn't in the list of known ones, and one for Xeon 6
+    UModelIndex unknownProcessor;
+    UINT32 unknownProcessorId;
+    UModelIndex xeon6Microcode;
     AmdImageState amd;
 };
 

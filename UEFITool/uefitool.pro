@@ -45,6 +45,8 @@ HEADERS += uefitool.h \
  ../common/addresses.h \
  ../common/bruteforce.h \
  ../common/integritychecks.h \
+ ../common/knownprocessors.h \
+ ../common/wantedsamples.h \
  ../common/protectedranges.h \
  ../common/resumemodules.h \
  ../common/rawarea.h \
@@ -317,6 +319,8 @@ SOURCES += uefitool_main.cpp \
  ../common/nvramparser.cpp \
  ../common/addresses.cpp \
  ../common/integritychecks.cpp \
+ ../common/knownprocessors.cpp \
+ ../common/wantedsamples.cpp \
  ../common/protectedranges.cpp \
  ../common/resumemodules.cpp \
  ../common/rawarea.cpp \
