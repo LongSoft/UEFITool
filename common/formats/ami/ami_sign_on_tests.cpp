@@ -103,6 +103,67 @@ TEST_CASE("What follows the sign-on in its section is padding that moves with it
     CHECK((model.body(padding) == toBytes(rest)));
 }
 
+static std::string logo(const UINT8 version, const UINT32 formats, const UINT16 width, const UINT16 height)
+{
+    std::string bytes(sizeof(AMI_SIGN_ON_LOGO), '\0');
+    bytes.replace(0, AMI_SIGN_ON_SIGNATURE_SIZE, AMI_SIGN_ON_LOGO_SIGNATURE);
+    bytes[offsetof(AMI_SIGN_ON_LOGO, Version)] = (char)version;
+    put(bytes, offsetof(AMI_SIGN_ON_LOGO, Formats), formats, 4);
+    put(bytes, offsetof(AMI_SIGN_ON_LOGO, Height), height, 2);
+    put(bytes, offsetof(AMI_SIGN_ON_LOGO, Width), width, 2);
+    return bytes;
+}
+
+TEST_CASE("What a sign-on says about the logo of the vendor is its tail")
+{
+    const std::string bytes = signOn(AMI_SIGN_ON_SIGNATURE, AMI_SIGN_ON_VERSION);
+    const std::string zeros(3, '\0');
+    const struct {
+        std::string tail;
+        const char* info;
+    } cases[] = {
+        { logo(1, 0x03, 800, 600), "\nLogo formats: 00000003h (BMP, JPEG)\nLargest logo: 800x600" },
+        { zeros + logo(1, 0x3C, 1024, 768),
+          "\nLogo formats: 0000003Ch (GIF, PCX, PNG, unknown 20h)\nLargest logo: 1024x768" },
+        { logo(1, 0x01, 0, 0), "\nLogo formats: 00000001h (BMP)\nLargest logo: not set" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const std::string rests[] = { std::string(), "more" };
+        for (int r = 0; r < 2; r++) {
+            CAPTURE(r);
+            const UByteArray image = sectionImage(AMI_SIGN_ON_SECTION_GUID, bytes + cases[i].tail + rests[r]);
+            TreeModel model;
+            FfsParser parser(&model);
+            REQUIRE(parser.parse(image) == U_SUCCESS);
+            CHECK(ParserInvariants(&model).verify(image).empty());
+            const UModelIndex index = firstItem(model, Types::AmiSignOn);
+            REQUIRE(index.isValid());
+            CHECK((model.tail(index) == toBytes(cases[i].tail)));
+            CHECK(str(model.info(index)).find(SECOND_MESSAGE + std::string(cases[i].info)) != std::string::npos);
+            CHECK(model.rowCount(model.parent(index)) == 1 + r);
+        }
+    }
+}
+
+TEST_CASE("Data behind a sign-on that only look like those about the logo are padding")
+{
+    const std::string bytes = signOn(AMI_SIGN_ON_SIGNATURE, AMI_SIGN_ON_VERSION);
+    const std::string right = logo(1, 1, 800, 600);
+    const std::string rests[] = { logo(2, 1, 800, 600), right.substr(0, right.size() - 1), "x" + right };
+    for (size_t i = 0; i < sizeof(rests) / sizeof(rests[0]); i++) {
+        CAPTURE(i);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(sectionImage(AMI_SIGN_ON_SECTION_GUID, bytes + rests[i])) == U_SUCCESS);
+        const UModelIndex index = firstItem(model, Types::AmiSignOn);
+        REQUIRE(index.isValid());
+        CHECK(model.tailSize(index) == 0);
+        CHECK(str(model.info(index)).find("ogo") == std::string::npos);
+        CHECK(model.rowCount(model.parent(index)) == 2);
+    }
+}
+
 TEST_CASE("Only a whole sign-on of the known version in a section of its GUID is shown as one")
 {
     const std::string bytes = signOn(AMI_SIGN_ON_SIGNATURE, AMI_SIGN_ON_VERSION);

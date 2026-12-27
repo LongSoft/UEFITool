@@ -42,6 +42,22 @@ typedef struct AMI_SIGN_ON_HEADER_ {
     LE_UINT16 Reserved;
 } AMI_SIGN_ON_HEADER;
 
+// What the setup takes as the vendor's logo. It can follow the messages, also behind some zeros
+typedef struct AMI_SIGN_ON_LOGO_ {
+    CHAR8 Signature[AMI_SIGN_ON_SIGNATURE_SIZE];
+    UINT8 Version;
+    LE_UINT32 Formats;
+    LE_UINT16 Height; // The largest one, in pixels, like the width
+    LE_UINT16 Width;
+} AMI_SIGN_ON_LOGO;
+#define AMI_SIGN_ON_LOGO_SIGNATURE "$LGO$"
+#define AMI_SIGN_ON_LOGO_VERSION   1
+#define AMI_SIGN_ON_LOGO_BMP       0x00000001
+#define AMI_SIGN_ON_LOGO_JPEG      0x00000002
+#define AMI_SIGN_ON_LOGO_GIF       0x00000004
+#define AMI_SIGN_ON_LOGO_PCX       0x00000008
+#define AMI_SIGN_ON_LOGO_PNG       0x00000010
+
 // Restore previous packing rules
 #pragma pack(pop)
 

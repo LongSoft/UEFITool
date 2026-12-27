@@ -45,6 +45,33 @@ static UString messageText(const UByteArray & data, const UINT32 offset, const U
     return text;
 }
 
+// Finds what follows the messages about the logo. Returns false if there is something else, or nothing
+static bool findLogo(const UByteArray & data, const UINT32 messagesEnd, UINT32 & offset, AMI_SIGN_ON_LOGO & logo)
+{
+    const ByteReader reader(data);
+    offset = messagesEnd;
+    UINT8 byte = 0;
+    while (reader.read(offset, byte) && byte == 0)
+        offset++;
+    return reader.read(offset, logo)
+        && std::memcmp(logo.Signature, AMI_SIGN_ON_LOGO_SIGNATURE, sizeof(logo.Signature)) == 0
+        && logo.Version == AMI_SIGN_ON_LOGO_VERSION;
+}
+
+static void addLogoLines(const AMI_SIGN_ON_LOGO & logo, ItemInfo & info)
+{
+    const std::vector<ItemInfo::BitName> formats = { { AMI_SIGN_ON_LOGO_BMP, "BMP" },
+                                                     { AMI_SIGN_ON_LOGO_JPEG, "JPEG" },
+                                                     { AMI_SIGN_ON_LOGO_GIF, "GIF" },
+                                                     { AMI_SIGN_ON_LOGO_PCX, "PCX" },
+                                                     { AMI_SIGN_ON_LOGO_PNG, "PNG" } };
+    info.bitsByMask("Logo formats", logo.Formats, formats, 8);
+    if (logo.Width == 0 && logo.Height == 0)
+        info.text("Largest logo", UString("not set"));
+    else
+        info.text("Largest logo", usprintf("%ux%u", logo.Width, logo.Height));
+}
+
 USTATUS parseAmiSignOn(ParserContext & context, const UModelIndex & index)
 {
     TreeModel* model = context.model;
@@ -59,18 +86,26 @@ USTATUS parseAmiSignOn(ParserContext & context, const UModelIndex & index)
     const UINT32 secondStart = messageEnd(data, headerSize);
     if (secondStart == 0)
         return U_INVALID_STORE;
-    const UINT32 end = messageEnd(data, secondStart);
-    if (end == 0)
+    const UINT32 messagesEnd = messageEnd(data, secondStart);
+    if (messagesEnd == 0)
         return U_INVALID_STORE;
 
     // The setup puts its own version and year where the first message has placeholders
     ItemInfo info;
     info.number("Version", header.Version);
     info.text("First message", messageText(data, headerSize, secondStart));
-    info.text("Second message", messageText(data, secondStart, end));
+    info.text("Second message", messageText(data, secondStart, messagesEnd));
+    AMI_SIGN_ON_LOGO logo;
+    UINT32 end = messagesEnd;
+    UINT32 logoOffset = 0;
+    if (findLogo(data, messagesEnd, logoOffset, logo)) {
+        addLogoLines(logo, info);
+        end = logoOffset + (UINT32)sizeof(logo);
+    }
     const UINT32 offset = model->headerSize(index);
     model->addItem(offset, Types::AmiSignOn, 0, UString("AMI sign-on"), UString(), info.lines(),
-                   data.left(headerSize), data.mid(headerSize, end - headerSize), UByteArray(), index);
+                   data.left(headerSize), data.mid(headerSize, messagesEnd - headerSize),
+                   data.mid(messagesEnd, end - messagesEnd), index);
     // What follows moves with the sign-on: a padding of the raw area would fix the section, which can be in
     // compressed data
     if ((UINT32)data.size() > end) {
