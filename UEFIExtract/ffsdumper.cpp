@@ -51,6 +51,13 @@ static bool isItemWithGuid(const TreeModel* model, const UModelIndex & index, co
     return isGuidInHeader(model->header(index), 0, guid);
 }
 
+// Compares the subtype GUID of a freeform section, whose place depends on the size of the section
+static bool isFreeformSectionWithGuid(const TreeModel* model, const UModelIndex & index, const EFI_GUID & guid)
+{
+    FREEFORM_GUIDED_SECTION_RECORD record = { };
+    return model->record(index, record) && isSameGuid(record.guid, guid);
+}
+
 // Compares the GUID the tree shows for a volume: the one in its extended header, or without one that of its file
 // system
 static bool isVolumeWithGuid(const TreeModel* model, const UModelIndex & index, const EFI_GUID & guid)
@@ -150,8 +157,7 @@ bool FfsDumper::isSelected(const UModelIndex & index, const UString & selector) 
         return true;
     EFI_GUID guid;
     if (isGuidString(selector) && ustringToGuid(selector, guid)) {
-        if ((model->subtype(index) == EFI_SECTION_FREEFORM_SUBTYPE_GUID
-             && isGuidInHeader(model->header(index), sizeof(EFI_COMMON_SECTION_HEADER), guid))
+        if (isFreeformSectionWithGuid(model, index, guid)
             || isItemWithGuid(model, index, guid)
             || isItemWithGuid(model, model->findParentOfType(index, Types::File), guid))
             return true;

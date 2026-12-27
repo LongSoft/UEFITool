@@ -193,10 +193,9 @@ USTATUS UEFIFind::find(const UINT8 mode, const bool count, const UString & patte
             result += usprintf(" %02X", indexes.second.isValid() ? model->subtype(indexes.second) : 0xFF);
         // Special case of freeform subtype GUID files
         else if (indexes.second.isValid() && model->subtype(indexes.second) == EFI_SECTION_FREEFORM_SUBTYPE_GUID) {
-            const UByteArray data = model->header(indexes.second);
-            result += UString(" ")
-                + (guidToUString(
-                    *reinterpret_cast<const EFI_GUID*>(data.constData() + sizeof(EFI_COMMON_SECTION_HEADER))));
+            FREEFORM_GUIDED_SECTION_RECORD sectionRecord = { };
+            (void)model->record(indexes.second, sectionRecord);
+            result += UString(" ") + guidToUString(sectionRecord.guid);
         }
 
         result += UString("\n");

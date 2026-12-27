@@ -2566,6 +2566,19 @@ def boot_guard_keys_image():
     return mc.boot_guard_ecc_manifests(), dict((kind + ' public key.pem', check) for kind, check in keys.items())
 
 
+def freeform_sections_image():
+    """Two freeform sections with a GUID, the second with the header of large sections. Returns the image, and the
+    GUID and the text of each with what UEFIFind lists for the text"""
+    import make_crafted as mc
+    file_guid = '33333333-0000-0000-0000-000000000007'
+    guids = ['33333333-0000-0000-0000-00000000000%d' % n for n in (8, 9)]
+    texts = [b'short header', b'large header']
+    sections = [make(0x18, mc.guid_bytes(guid) + text)
+                for make, guid, text in zip((mc.section, mc.ext_section), guids, texts)]
+    image = mc.volume([mc.ffs_file(file_guid, 0x02, mc.sections(*sections))], fs_guid=mc.FFS3_GUID)
+    return image, [(guid, text, '%s %s\n' % (file_guid, guid)) for text, guid in zip(texts, guids)]
+
+
 def cmd_cli(a):
     """Runs UEFIExtract and UEFIFind of each build where they must fail, and checks that each run fails
     with a message on stderr, so an error is never only an exit code. The input is an empty volume. Then
@@ -2660,6 +2673,16 @@ def cmd_cli(a):
         cases += volume_dump_cases(extract, work)
         for name, mode, pattern, expected in finds:
             cases.append((name, [find, typed, mode, 'sections', pattern], True, {}, expected))
+        freeform = os.path.join(work, 'freeform.bin')
+        freeform_image, freeform_sections = freeform_sections_image()
+        with open(freeform, 'wb') as f:
+            f.write(freeform_image)
+        for n, (section_guid, text, expected) in enumerate(freeform_sections, 1):
+            out = os.path.join(work, 'freeform-%d' % n)
+            cases += [('find: freeform section %d' % n, [find, freeform, 'body', 'list', text.hex().upper()], True,
+                       {}, expected),
+                      ('dump: freeform section %d' % n, [extract, freeform, section_guid, '-o', out, '-m', 'body'],
+                       True, {os.path.join(out, 'body.bin'): text}, None)]
         patterns = os.path.join(work, 'patterns.txt')
         with open(patterns, 'w') as f:
             f.write('\n'.join(pattern_lines))
