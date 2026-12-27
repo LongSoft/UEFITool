@@ -364,6 +364,114 @@ USTATUS parseTeImageSectionBody(ParserContext & context, const UModelIndex & ind
     return U_SUCCESS;
 }
 
+// The PE format allows 96 sections, and real images hold a few
+static const UINT32 PE_MAX_SECTIONS = 96;
+
+// A PE image ends where the last of its headers, section data and certificates ends, and 0 says the bytes hold
+// none. The ends are taken in 64 bits, as each adds up two 32-bit fields, and section data can't start in the
+// headers
+UINT64 peImageEnd(const UByteArray & data, const UINT32 offset, UINT64 & headersEnd)
+{
+    const ByteReader reader(data);
+    EFI_IMAGE_DOS_HEADER dosHeader;
+    UINT32 peSignature;
+    EFI_IMAGE_FILE_HEADER fileHeader;
+    if (!reader.read(offset, dosHeader) || dosHeader.e_magic != EFI_IMAGE_DOS_SIGNATURE)
+        return 0;
+    if (!reader.read((UINT64)offset + dosHeader.e_lfanew, peSignature) || peSignature != EFI_IMAGE_PE_SIGNATURE)
+        return 0;
+    if (!reader.read((UINT64)offset + dosHeader.e_lfanew + sizeof(peSignature), fileHeader)
+        || fileHeader.NumberOfSections == 0
+        || fileHeader.NumberOfSections > PE_MAX_SECTIONS)
+        return 0;
+
+    const UINT64 optionalHeaderOffset =
+        (UINT64)offset + dosHeader.e_lfanew + sizeof(peSignature) + sizeof(fileHeader);
+    UINT16 magic = 0;
+    EFI_IMAGE_OPTIONAL_HEADER32 optionalHeader32;
+    EFI_IMAGE_OPTIONAL_HEADER64 optionalHeader64;
+    UINT32 sizeOfHeaders;
+    UINT32 directoryCount;
+    EFI_IMAGE_DATA_DIRECTORY security;
+    if (!reader.read(optionalHeaderOffset, magic))
+        return 0;
+    if (magic == EFI_IMAGE_PE_OPTIONAL_HDR32_MAGIC && reader.read(optionalHeaderOffset, optionalHeader32)) {
+        sizeOfHeaders = optionalHeader32.SizeOfHeaders;
+        directoryCount = optionalHeader32.NumberOfRvaAndSizes;
+        security = optionalHeader32.DataDirectory[EFI_IMAGE_DIRECTORY_ENTRY_SECURITY];
+    }
+    else if (magic == EFI_IMAGE_PE_OPTIONAL_HDR64_MAGIC && reader.read(optionalHeaderOffset, optionalHeader64)) {
+        sizeOfHeaders = optionalHeader64.SizeOfHeaders;
+        directoryCount = optionalHeader64.NumberOfRvaAndSizes;
+        security = optionalHeader64.DataDirectory[EFI_IMAGE_DIRECTORY_ENTRY_SECURITY];
+    }
+    else {
+        return 0;
+    }
+
+    const UINT64 sectionTableOffset = optionalHeaderOffset + fileHeader.SizeOfOptionalHeader;
+    headersEnd =
+        sectionTableOffset - offset + (UINT64)fileHeader.NumberOfSections * sizeof(EFI_IMAGE_SECTION_HEADER);
+    UINT64 end = headersEnd > sizeOfHeaders ? headersEnd : sizeOfHeaders;
+    for (UINT32 i = 0; i < fileHeader.NumberOfSections; i++) {
+        EFI_IMAGE_SECTION_HEADER section;
+        if (!reader.read(sectionTableOffset + (UINT64)i * sizeof(section), section))
+            return 0;
+        if (section.SizeOfRawData == 0)
+            continue;
+        if (section.PointerToRawData < headersEnd)
+            return 0;
+        end = std::max(end, (UINT64)section.PointerToRawData + section.SizeOfRawData);
+    }
+    if (directoryCount > EFI_IMAGE_DIRECTORY_ENTRY_SECURITY && security.Size > 0)
+        end = std::max(end, (UINT64)security.VirtualAddress + security.Size);
+    return end;
+}
+
+// A TE image is a PE image with most of its headers stripped, so its section data lies StrippedSize bytes, less
+// its own header, before where the section table says. Only the machines and subsystems of firmware are taken,
+// as its signature is short
+UINT64 teImageEnd(const UByteArray & data, const UINT32 offset, UINT64 & headersEnd)
+{
+    const ByteReader reader(data);
+    EFI_IMAGE_TE_HEADER teHeader;
+    if (!reader.read(offset, teHeader) || teHeader.Signature != EFI_IMAGE_TE_SIGNATURE)
+        return 0;
+    switch (teHeader.Machine) {
+        case EFI_IMAGE_FILE_MACHINE_I386:
+        case EFI_IMAGE_FILE_MACHINE_AMD64:
+        case EFI_IMAGE_FILE_MACHINE_ARM:
+        case EFI_IMAGE_FILE_MACHINE_THUMB:
+        case EFI_IMAGE_FILE_MACHINE_ARMNT:
+        case EFI_IMAGE_FILE_MACHINE_AARCH64:
+        case EFI_IMAGE_FILE_MACHINE_EBC:
+        case EFI_IMAGE_FILE_MACHINE_IA64:
+        case EFI_IMAGE_FILE_MACHINE_RISCV64:
+        case EFI_IMAGE_FILE_MACHINE_LOONGARCH64: break;
+        default:                                 return 0;
+    }
+    const bool subsystemValid = teHeader.Subsystem >= EFI_IMAGE_SUBSYSTEM_EFI_APPLICATION
+        && teHeader.Subsystem <= EFI_IMAGE_SUBSYSTEM_SAL_RUNTIME_DRIVER;
+    const bool sectionsValid = teHeader.NumberOfSections != 0 && teHeader.NumberOfSections <= PE_MAX_SECTIONS;
+    if (!subsystemValid || !sectionsValid || teHeader.StrippedSize < sizeof(teHeader))
+        return 0;
+
+    headersEnd = sizeof(teHeader) + (UINT64)teHeader.NumberOfSections * sizeof(EFI_IMAGE_SECTION_HEADER);
+    const UINT64 stripped = teHeader.StrippedSize - sizeof(teHeader);
+    UINT64 end = headersEnd;
+    for (UINT32 i = 0; i < teHeader.NumberOfSections; i++) {
+        EFI_IMAGE_SECTION_HEADER section;
+        if (!reader.read((UINT64)offset + sizeof(teHeader) + (UINT64)i * sizeof(section), section))
+            return 0;
+        if (section.SizeOfRawData == 0)
+            continue;
+        if (section.PointerToRawData < headersEnd + stripped)
+            return 0;
+        end = std::max(end, (UINT64)section.PointerToRawData + section.SizeOfRawData - stripped);
+    }
+    return end;
+}
+
 UString machineTypeToUString(UINT16 machineType)
 {
     switch (machineType) {

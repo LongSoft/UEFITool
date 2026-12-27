@@ -773,6 +773,12 @@ USTATUS parsePeImageSectionBody(ParserContext & context, const UModelIndex & ind
 // The same for a TE image
 USTATUS parseTeImageSectionBody(ParserContext & context, const UModelIndex & index, const bool probe = false);
 
+// The size of the PE image at an offset by its headers, with the signature behind its sections, or 0 if there is
+// none. It can be more than the data has. The size of the headers alone is set for an image only
+UINT64 peImageEnd(const UByteArray & data, const UINT32 offset, UINT64 & headersEnd);
+// The same for a TE image
+UINT64 teImageEnd(const UByteArray & data, const UINT32 offset, UINT64 & headersEnd);
+
 // The name of the machine a PE or TE image is built for
 extern UString machineTypeToUString(UINT16 machineType);
 
