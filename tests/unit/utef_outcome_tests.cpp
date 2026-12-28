@@ -489,6 +489,27 @@ TEST_CASE("what can't be written is a mistake behind other lines, as a problem w
     CHECK_FALSE(stream.ofKind("remark")[1].field("line"));
 }
 
+TEST_CASE("an outcome names an empty image that was read, whatever else is wrong")
+{
+    OutcomeFolder folder;
+    const std::string empty = folder.file("empty.bin", "");
+    const std::string clean = folder.file("clean.txt", "remove " + guidOf('A'));
+    const std::string skipped = folder.file("skipped.txt", guidOf('B') + "\nremove " + guidOf('A'));
+    const std::vector<Words> calls = {
+        { empty, folder.path + "/missing.txt", "--plan" }, // Nothing is said about the list but that it's missing
+        { empty, clean, "-o", empty },
+        { empty, skipped, "-o", empty },
+        { empty, clean, "--plan" },
+    };
+    for (const Words & call : calls) {
+        const Stream stream = streamOf(call);
+        CHECK(exitOf(stream) == "wrong-file");
+        const JsonValue* const image = stream.lines.front().field("image");
+        REQUIRE(image);
+        CHECK(image->field("size")->number == 0);
+    }
+}
+
 TEST_CASE("lines that go beyond the limits of the format are left out, but for the needed ones")
 {
     UtefLines lines;

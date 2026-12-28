@@ -61,6 +61,7 @@ public:
           out(NULL),
           utef(outStream),
           err(errStream),
+          isImageRead(false),
           isSaved(false)
     {
         if (!arguments.isUtef)
@@ -74,6 +75,7 @@ private:
     std::ostream & utef; // For other programs, and only used if they are asked for
     std::ostream & err;
     UByteArray image;
+    bool isImageRead; // It can be empty then
     ChangeList list;
     ListFiles files;
     UByteArray savedImage;
@@ -364,6 +366,7 @@ UINT8 BuilderRun::work()
 {
     if (!readFile(arguments.image, image))
         return stopAtFile(arguments.image, " can't be read");
+    isImageRead = true;
     UINT8 code = readList();
     if (code == ExitCodes::Done)
         code = readFiles();
@@ -392,7 +395,7 @@ UINT8 BuilderRun::work()
 void BuilderRun::writeOutcome(const UINT8 code)
 {
     JsonObject start = startOfStream();
-    if (!image.isEmpty() || fileProblem.empty())
+    if (isImageRead)
         start.object("image", utefFile(image));
     if (answeredList.str() != JsonObject().str())
         start.object("list", answeredList);
