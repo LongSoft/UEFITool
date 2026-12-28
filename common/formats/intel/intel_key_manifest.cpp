@@ -238,7 +238,7 @@ USTATUS showIntelKeyManifest(ParserContext & context, const UByteArray & data, c
         header.hex("FPF hash algorithm ID", manifest.fuseHashAlgorithm, 4);
         header.hex("Hash count", manifest.hashes.size(), 4);
     }
-    UString text = usprintf("Intel BootGuard Key manifest found at base %Xh\n",
+    UString text = usprintf("Intel Boot Guard Key Manifest found at base %Xh\n",
                             context.model->base(place.item) + place.offset);
     text += header.toString() + hashesText(manifest);
     if (manifest.hashes.empty())

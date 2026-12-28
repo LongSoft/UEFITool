@@ -295,7 +295,9 @@ TEST_CASE("The Security tab shows the ranges of the platform manufacturer")
         REQUIRE(parser.parse(policyImage(cases[i].policy)) == U_SUCCESS);
         const std::string count = cases[i].count;
         const std::string expected = "\nEntry count: " + count + "\nPMDA entries:\n" + cases[i].lines;
-        CHECK(str(parser.getSecurityInfo()).find(expected) != std::string::npos);
+        const std::string security = str(parser.getSecurityInfo());
+        CHECK(security.find(expected) != std::string::npos);
+        CHECK(security.find("Intel Boot Guard Boot Policy Manifest found at base ") != std::string::npos);
         CHECK_FALSE(hasMessage(parser, "Unable to parse Boot Policy"));
     }
 }

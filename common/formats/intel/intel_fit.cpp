@@ -84,8 +84,8 @@ UString intelFitEntryTypeName(const UINT8 type)
         case INTEL_FIT_TYPE_TPM_POLICY:                 return UString("TPM Policy");
         case INTEL_FIT_TYPE_BIOS_POLICY:                return UString("BIOS Policy");
         case INTEL_FIT_TYPE_TXT_POLICY:                 return UString("TXT Policy");
-        case INTEL_FIT_TYPE_BOOT_GUARD_KEY_MANIFEST:    return UString("BootGuard Key Manifest");
-        case INTEL_FIT_TYPE_BOOT_GUARD_BOOT_POLICY:     return UString("BootGuard Boot Policy");
+        case INTEL_FIT_TYPE_BOOT_GUARD_KEY_MANIFEST:    return UString("Boot Guard Key Manifest");
+        case INTEL_FIT_TYPE_BOOT_GUARD_BOOT_POLICY:     return UString("Boot Guard Boot Policy");
         case INTEL_FIT_TYPE_FSP_BOOT_MANIFEST:          return UString("FSP Boot Manifest");
         case INTEL_FIT_TYPE_CSE_SECURE_BOOT:            return UString("CSE SecureBoot Settings");
         case INTEL_FIT_TYPE_VAB_PROVISIONING_TABLE:     return UString("VAB Provisioning Table");
@@ -735,7 +735,7 @@ static void verifyBootGuardChain(ParserContext & context, const FitBootGuard & b
     if (bootGuard.checkedKeyManifest.isValid() && bootGuard.checkedBootPolicy.isValid()) {
         const UString line = verifyBootPolicyKeyHash(context, bootGuard.chain, bootGuard.checkedKeyManifest,
                                                      bootGuard.checkedBootPolicy);
-        context.securityInfo += UString("Intel BootGuard chain of trust\n") + line + UString("\n");
+        context.securityInfo += UString("Intel Boot Guard chain of trust\n") + line + UString("\n");
     }
     if (!bootGuard.acm.isValid())
         return;

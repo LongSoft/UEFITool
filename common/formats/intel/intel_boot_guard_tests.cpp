@@ -153,7 +153,7 @@ TEST_CASE("The hash in the Key Manifest is checked against the key the Boot Poli
         FfsParser parser(&model);
         REQUIRE(parser.parse(image) == U_SUCCESS);
         const std::string line = std::string("\nBoot policy key hash: ") + cases[i].check;
-        CHECK(str(parser.getSecurityInfo()).find(line) != std::string::npos);
+        CHECK(str(parser.getSecurityInfo()).find("\nIntel Boot Guard chain of trust" + line) != std::string::npos);
         // Both ends of the link say whether it holds
         const UINT8 types[] = { Types::BootGuardKeyManifest, Types::BootGuardBootPolicy };
         for (int j = 1; j <= 2; j++) {

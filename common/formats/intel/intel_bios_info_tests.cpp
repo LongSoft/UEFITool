@@ -116,7 +116,7 @@ TEST_CASE("A BIOS info table in an executable is an item between paddings, with 
         { "BIOS Startup Module", "Post-IBB", "\nAttributes: 10h (post-IBB)\n", 1 },
         { "BIOS Startup Module", "Not in FIT", "\nAttributes: 01h (not in FIT)\n", 0 },
         { "Startup ACM", "ACM", "\nAttributes: 20h (non-IBB)\n", 1 },
-        { "BootGuard Key Manifest", "Boot Guard manifest", "\nAttributes: 00h (none)\n", 1 },
+        { "Boot Guard Key Manifest", "Boot Guard manifest", "\nAttributes: 00h (none)\n", 1 },
         { "TXT Policy", "Policy", "\nAttributes: 40h (unknown 40h)\n", 1 },
         { "Empty", "Unused", "\nType: 00h (unused)\n", 0 },
         { "Platform Manufacturer 30h", "Unknown", "\nType: 30h (Platform Manufacturer 30h)\n", 1 },

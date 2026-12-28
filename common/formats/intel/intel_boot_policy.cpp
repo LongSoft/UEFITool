@@ -781,7 +781,7 @@ static UString policyText(const IntelBootPolicy & policy, const UINT32 base)
         info.hex("Key signature offset", policy.header.KeySignatureOffset, 4);
     }
     addVersions(info, policy);
-    return usprintf("Intel BootGuard Boot Policy Manifest found at base %Xh\n", base)
+    return usprintf("Intel Boot Guard Boot Policy Manifest found at base %Xh\n", base)
         + info.toString()
         + UString("Boot policy elements:\n");
 }
