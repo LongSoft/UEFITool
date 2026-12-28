@@ -25,7 +25,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "lines.h"
 
 // What changes lead to, in lines of UTEF, whose format is in utef.md. The items are those of the image as it was.
-// Of long lists of items a line has only the first ones
+// Of long lists of items a line has only the first ones, and a message says so
 
 // The names that the schema has for BuildResults, RefusalKinds and ReplaceErrors, NULL for any other number
 const char* utefResultName(const UINT8 result);

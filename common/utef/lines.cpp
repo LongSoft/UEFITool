@@ -77,16 +77,17 @@ JsonObject utefFile(const UByteArray & bytes)
     return file;
 }
 
-std::vector<JsonObject> utefListForLine(const std::vector<JsonObject> & values)
+std::vector<JsonObject> UtefLines::listForLine(const std::vector<JsonObject> & values)
 {
     static const size_t mostBytes = UtefLimits::LineSize / 4; // Another quarter is for the other list
     size_t size = 0;
-    size_t count = 0;
-    while (count < values.size() && size + values[count].str().size() < mostBytes) {
-        size += values[count].str().size() + 1; // The comma
-        count++;
+    size_t fitting = 0;
+    while (fitting < values.size() && size + values[fitting].str().size() < mostBytes) {
+        size += values[fitting].str().size() + 1; // The comma
+        fitting++;
     }
-    return std::vector<JsonObject>(values.begin(), values.begin() + (std::ptrdiff_t)count);
+    leftOutOfLists += values.size() - fitting;
+    return std::vector<JsonObject>(values.begin(), values.begin() + (std::ptrdiff_t)fitting);
 }
 
 bool UtefLines::add(const JsonObject & line, const bool isNeeded)
@@ -113,10 +114,15 @@ bool UtefLines::add(const JsonObject & line, const bool isNeeded)
 
 void UtefLines::tellLeftOut()
 {
-    if (leftOut == 0)
+    if (leftOut == 0 && leftOutOfLists == 0)
         return;
-    const std::string lines = leftOut == 1 ? "1 line has" : std::to_string(leftOut) + " lines have";
-    (void)add(utefLeftOut(lines + " no room here"), true);
+    std::string missing = leftOut == 1 ? "1 line" : std::to_string(leftOut) + " lines";
+    if (leftOutOfLists > 0) {
+        const std::string before = leftOut > 0 ? missing + " and " : std::string();
+        missing = before + std::to_string(leftOutOfLists) + " of what lines list";
+    }
+    const std::string verb = leftOut + leftOutOfLists == 1 ? " has" : " have";
+    (void)add(utefLeftOut(missing + verb + " no room here"), true);
 }
 
 JsonObject utefLeftOut(const std::string & text)

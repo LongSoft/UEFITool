@@ -541,10 +541,40 @@ TEST_CASE("a line has only as many items as fit into it")
 {
     JsonObject item;
     item.form("bytes", std::string(1000, '0'));
-    const std::vector<JsonObject> some = utefListForLine(std::vector<JsonObject>(1000, item));
+    UtefLines lines;
+    CHECK(lines.listForLine(std::vector<JsonObject>(3, item)).size() == 3);
+    const std::vector<JsonObject> some = lines.listForLine(std::vector<JsonObject>(1000, item));
     CHECK(some.size() > 200);
     CHECK(some.size() < 300);
-    CHECK(utefListForLine(std::vector<JsonObject>(3, item)).size() == 3);
+    lines.tellLeftOut();
+    const std::string missing = std::to_string(1000 - some.size()) + " of what lines list have no room here";
+    CHECK(lines.str().find(missing) != std::string::npos);
+
+    UtefLines both;
+    JsonObject tooLong;
+    tooLong.form("bytes", std::string(0x100000, '0'));
+    CHECK_FALSE(both.add(tooLong));
+    CHECK(both.listForLine(std::vector<JsonObject>(1, tooLong)).empty());
+    both.tellLeftOut();
+    CHECK(both.str().find("\"1 line and 1 of what lines list have no room here\"") != std::string::npos);
+}
+
+TEST_CASE("a stream says that a line has only the first ones of its items")
+{
+    const Parsed parsed(volumeOf(fileWith('A', 0x20), fileWith('B', 0x20)));
+    const UModelIndex root = parsed.model.index(0, 0);
+    const ResolvedLine few = { 1, std::vector<UModelIndex>(3, root) };
+    const ResolvedLine many = { 2, std::vector<UModelIndex>(10000, root) };
+
+    UtefLines lines;
+    writeUtefResolved(lines, parsed.model, { few });
+    const std::string whole = lines.str();
+    lines.tellLeftOut();
+    CHECK(lines.str() == whole);
+
+    writeUtefResolved(lines, parsed.model, { many });
+    lines.tellLeftOut();
+    CHECK(lines.str().find("items-left-out") != std::string::npos);
 }
 
 TEST_SUITE_END();

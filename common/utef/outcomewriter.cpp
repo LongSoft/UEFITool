@@ -54,14 +54,15 @@ const char* utefErrorName(const UINT8 error)
     return nameAt(names, error);
 }
 
-static std::vector<JsonObject> pointersTo(const TreeModel & model, const std::vector<UModelIndex> & items)
+static std::vector<JsonObject> pointersTo(UtefLines & lines, const TreeModel & model,
+                                          const std::vector<UModelIndex> & items)
 {
     std::vector<JsonObject> pointers;
     for (const UModelIndex & index : items) {
         if (index.isValid())
             pointers.push_back(utefPointer(model, index));
     }
-    return utefListForLine(pointers);
+    return lines.listForLine(pointers);
 }
 
 // An item, what is said about it, or both
@@ -87,7 +88,7 @@ void writeUtefRemarks(UtefLines & lines, const TreeModel & model, const std::vec
         object.text("kind", "remark").text("level", level);
         if (remark.line > 0)
             object.number("line", remark.line);
-        object.text("text", uToUtf8(remark.text)).list("items", pointersTo(model, remark.matches));
+        object.text("text", uToUtf8(remark.text)).list("items", pointersTo(lines, model, remark.matches));
         lines.add(object);
     }
 }
@@ -96,7 +97,9 @@ void writeUtefResolved(UtefLines & lines, const TreeModel & model, const std::ve
 {
     for (const ResolvedLine & line : resolved) {
         JsonObject object;
-        object.text("kind", "resolved").number("line", line.line).list("items", pointersTo(model, line.items));
+        object.text("kind", "resolved")
+            .number("line", line.line)
+            .list("items", pointersTo(lines, model, line.items));
         lines.add(object);
     }
 }
@@ -144,7 +147,7 @@ void writeUtefOutcome(UtefLines & lines, const TreeModel & model, const BuildOut
         }
         JsonObject object;
         object.text("kind", "question").text("risk", risk).boolean("allowed", isAllowed);
-        lines.add(object.text("text", uToUtf8(question.text)).list("items", utefListForLine(items)), true);
+        lines.add(object.text("text", uToUtf8(question.text)).list("items", lines.listForLine(items)), true);
     }
     for (const OutcomeLine & note : outcome.notes)
         writeNote(lines, model, note);
@@ -158,12 +161,12 @@ void writeUtefLog(UtefLines & lines, const TreeModel & model, const std::vector<
         object.text("kind", "log").text("result", utefResultName(entry.result));
         if (entry.index.isValid())
             object.object("item", utefPointer(model, entry.index));
-        object.text("text", uToUtf8(entry.text)).list("causes", pointersTo(model, entry.causes));
+        object.text("text", uToUtf8(entry.text)).list("causes", pointersTo(lines, model, entry.causes));
         std::vector<JsonObject> written;
         for (const std::pair<UINT64, UINT64> & range : entry.written) // By their start and end
             written.push_back(utefRange(range.first, range.second - range.first));
         if (isSaved)
-            object.list("written", utefListForLine(written));
+            object.list("written", lines.listForLine(written));
         if (entry.packedSize > 0)
             object.number("packed_size", entry.packedSize);
         lines.add(object);

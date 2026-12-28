@@ -43,24 +43,24 @@ std::string utefVersion(const std::string & programVersion);
 // The hash and size of a file
 JsonObject utefFile(const UByteArray & bytes);
 
-// As many of the values, from the first one on, as fit into a line with another such list and a long text
-std::vector<JsonObject> utefListForLine(const std::vector<JsonObject> & values);
-
 // The lines between the first one of a stream and the last one, which a reader refuses if there are too many
 class UtefLines {
 public:
-    UtefLines() : count(0), leftOut(0) { }
+    UtefLines() : count(0), leftOut(0), leftOutOfLists(0) { }
 
     // Returns false for a line that has no room, and leaves it out. There is always room for a few needed ones
     bool add(const JsonObject & line, const bool isNeeded = false);
+    // As many of the values, from the first one on, as fit into a line with another such list and a long text
+    std::vector<JsonObject> listForLine(const std::vector<JsonObject> & values);
     bool isEmpty() const { return count == 0; }
-    void tellLeftOut(); // With a line about those that had no room, if there are any
+    void tellLeftOut(); // With a line about what had no room, if there is anything
     const std::string & str() const { return text; }
 
 private:
     std::string text;
     UINT64 count;
     UINT64 leftOut;
+    UINT64 leftOutOfLists;
 };
 JsonObject utefStart(const std::string & content, const std::string & program, const std::string & version);
 
