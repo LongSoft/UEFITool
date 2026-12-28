@@ -86,7 +86,7 @@
    "additionalProperties": false
   },
   "which": {
-   "description": "One of several items, such as the second of three, or all of them. The first number is never the larger one",
+   "description": "One of several items, such as the second of three, or all of them. The first number is never the larger one, which a schema can't check",
    "type": "string",
    "pattern": "^(all|[1-9][0-9]*/[1-9][0-9]*)$"
   },
@@ -775,14 +775,14 @@
     "tried": {
      "type": "object",
      "properties": {"item": {"$ref": "#/$defs/item"}, "text": {"$ref": "#/$defs/text"}},
-     "minProperties": 1,
+     "anyOf": [{"required": ["item"]}, {"required": ["text"]}],
      "patternProperties": {"^x-": true},
      "additionalProperties": false
     },
     "in_the_way": {
      "type": "object",
      "properties": {"item": {"$ref": "#/$defs/item"}, "text": {"$ref": "#/$defs/text"}},
-     "minProperties": 1,
+     "anyOf": [{"required": ["item"]}, {"required": ["text"]}],
      "patternProperties": {"^x-": true},
      "additionalProperties": false
     },
@@ -819,7 +819,7 @@
      "items": {
       "type": "object",
       "properties": {"item": {"$ref": "#/$defs/item"}, "text": {"$ref": "#/$defs/text"}},
-      "minProperties": 1,
+      "anyOf": [{"required": ["item"]}, {"required": ["text"]}],
       "patternProperties": {"^x-": true},
       "additionalProperties": false
      },
@@ -959,7 +959,7 @@
    "allOf": [
     {
      "if": {"properties": {"how": {"enum": ["guid"]}}, "required": ["how"]},
-     "then": {"required": ["guid"]},
+     "then": {"required": ["guid"], "properties": {"number": false}},
      "else": {"properties": {"guid": false}}
     }
    ]
