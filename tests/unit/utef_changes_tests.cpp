@@ -226,18 +226,23 @@ static std::string imageStart(const UINT64 size)
         + "}}\n";
 }
 
-TEST_CASE("a line with wrong JSON begins and ends no list, and one with a wrong value does")
+TEST_CASE("a line with wrong JSON or over a limit begins and ends no list, and one with a wrong value does")
 {
     const std::string whole = std::string(startLine) + "{\"kind\":\"end\"}\n";
     const std::string brokenStart = "{\"kind\":\"start\",\"version\":1e2}\n";
     const std::string brokenEnd = "{\"kind\":\"end\",\"x-a\":1,\"x-a\":1}\n";
     const std::string wrongStart = "{\"kind\":\"start\",\"version\":0}\n";
     const std::string wrongEnd = "{\"kind\":\"end\",\"exit\":5}\n";
+    const std::string openStart = "{\"kind\":\"start\",\"x-a\":";
+    const std::string deepStart = openStart + std::string(64, '[') + std::string(64, ']') + "}\n";
+    const std::string longStart = openStart + '"' + std::string(0x100000, 'a') + "\"}\n";
     const struct {
         std::string text;
         std::vector<std::string> problems;
     } cases[] = {
         { whole + brokenStart + whole, { } }, // Nothing behind such a line is read
+        { whole + deepStart + whole, { } },
+        { whole + longStart + whole, { } },
         { whole + wrongStart, { "0 The file has several lists" } },
         { startLine + brokenEnd + whole, { "2 field \"x-a\" is there twice", "3 Another list begins in front" } },
         { startLine + wrongEnd + whole,
@@ -258,6 +263,7 @@ TEST_CASE("a line with wrong JSON begins and ends no list, and one with a wrong 
 TEST_CASE("what stands behind a whole list is a note, and the list is known by its own bytes")
 {
     const std::string whole = std::string(startLine) + endLine;
+    // Only a start right behind the end begins another list
     const std::string another = std::string("\r\n") + startLine;
     for (const std::string & behind : { std::string("x"), std::string("\n"), another }) {
         CAPTURE(behind);
@@ -265,8 +271,10 @@ TEST_CASE("what stands behind a whole list is a note, and the list is known by i
         CHECK(textsOf(read.problems) == "");
         CHECK(textsOf(read.notes) == "0 What stands behind the end of the list isn't read\n");
         CHECK(read.list.streamSize == whole.size());
-        CHECK((read.list.startCount == 2) == (behind == another));
+        CHECK(read.list.startCount == 1);
     }
+    CHECK(ReadList(whole + startLine).list.startCount == 2);
+    CHECK(ReadList(std::string(startLine) + whole).list.startCount == 1);
     CHECK(ReadList(whole).list.isUtef);
     CHECK(ReadList(whole).notes.empty());
     CHECK(ReadList(startLine).list.streamSize == 0);

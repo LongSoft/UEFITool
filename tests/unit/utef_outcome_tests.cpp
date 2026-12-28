@@ -459,6 +459,7 @@ TEST_CASE("an outcome says which list its lines are of")
     CHECK(listOf(longer) == "utef " + hash);
     CHECK(longer.texts("remark", "level") == Words { "info" });
     CHECK_FALSE(longer.ofKind("remark")[0].field("line"));
+    CHECK(listOf(streamOf({ folder.image, folder.list(whole + "x\n" + whole), "--plan" })) == "utef " + hash);
     // One without an end has no bytes that are known to be all, and two in one file can only be named as that file
     const Stream cutOff = streamOf({ folder.image, folder.list(start), "--plan" });
     CHECK(cutOff.code == ExitCodes::WrongList);

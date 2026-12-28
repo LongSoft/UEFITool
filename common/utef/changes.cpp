@@ -409,25 +409,22 @@ void ChangesReader::readLine(const JsonValue & value)
     fields.refuseRest();
 }
 
-// A second list makes the file one that nothing can say anything about, as the lines of both have the same numbers
+// A second list makes the file one that nothing can say anything about, as the lines of both have the same
+// numbers. It can only begin right behind the end, and nothing is read behind any other line that stands there
 void ChangesReader::readBehindEnd(const std::string & text, const size_t start)
 {
-    size_t lineStart = start;
-    while (lineStart < text.size()) {
-        const size_t lineEnd = std::min(text.find('\n', lineStart), text.size());
-        const std::string line = text.substr(lineStart, lineEnd - lineStart);
-        JsonValue value;
-        std::string ignored;
-        if (framingProblem(line).empty() && readJson(line, value, ignored) && kindOf(value) == "start")
-            list.startCount++;
-        if (lineStart == start && list.startCount > 1) {
-            addProblem(0, "The file has several lists in it, and only one can be applied at a time");
-            return;
-        }
-        lineStart = lineEnd + 1;
+    if (start >= text.size())
+        return;
+    const std::string line = text.substr(start, std::min(text.find('\n', start), text.size()) - start);
+    const bool canBeRead = line.size() <= UtefLimits::LineSize && framingProblem(line).empty();
+    JsonValue value;
+    std::string ignored;
+    if (canBeRead && readJson(line, value, ignored) && kindOf(value) == "start") {
+        list.startCount++;
+        addProblem(0, "The file has several lists in it, and only one can be applied at a time");
+        return;
     }
-    if (start < text.size())
-        addNote(0, "What stands behind the end of the list isn't read"); // It is no line of the list
+    addNote(0, "What stands behind the end of the list isn't read"); // It is no line of the list
 }
 
 void ChangesReader::read(const std::string & text)
@@ -458,7 +455,7 @@ void ChangesReader::read(const std::string & text)
         JsonValue value;
         const bool isRead = readJson(line, value, problem);
         const std::string kind = kindOf(value);
-        if (isRead && kind == "start")
+        if (isRead && kind == "start" && number == 1)
             list.startCount++;
         if (isRead && kind == "start" && number > 1) {
             addProblem(number, "Another list begins in front of the end of this one");
