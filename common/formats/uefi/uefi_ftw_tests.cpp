@@ -190,9 +190,10 @@ TEST_CASE("A store begins with the GUID of its volume or of a working block")
         FfsParser parser(&model);
         REQUIRE(parser.parse(image) == U_SUCCESS);
         CHECK(countItems(model, Types::FtwStore) == (int)cases[i].isStore);
-        CHECK(parser.getMessages().empty());
-        if (!cases[i].isStore)
+        if (!cases[i].isStore) {
+            CHECK(parser.getMessages().empty());
             continue;
+        }
         const UModelIndex store = firstItem(model, Types::FtwStore);
         CHECK(str(model.name(store)) == "FTW store");
         CHECK(model.offset(store) == 0x100);
@@ -203,6 +204,8 @@ TEST_CASE("A store begins with the GUID of its volume or of a working block")
         const bool isInvalid =
             info.find("h, invalid, should be ", info.find("\nHeader CRC32: ")) != std::string::npos;
         CHECK(isInvalid == (i != 2));
+        CHECK(parser.getMessages().size() == (size_t)isInvalid);
+        CHECK((messagePosition(parser, FtwMessages::ChecksumInvalid) == 0) == isInvalid);
         CHECK(ParserInvariants(&model).verify(image).empty());
     }
 }
@@ -245,8 +248,13 @@ TEST_CASE("A store that ends with its volume isn't cut, even when its checksum i
         TreeModel model;
         FfsParser parser(&model);
         REQUIRE(parser.parse(toBytes(nvramVolume(header))) == U_SUCCESS);
-        CHECK(model.bodySize(firstItem(model, Types::FtwStore)) == 0x1EE0);
-        CHECK(parser.getMessages().empty());
+        const UModelIndex store = firstItem(model, Types::FtwStore);
+        CHECK(model.bodySize(store) == 0x1EE0);
+        const std::string text = "FTW store header checksum is invalid";
+        CHECK(parser.getMessages().size() == (size_t)i);
+        CHECK(countMessages(parser, text, store) == (size_t)i);
+        if (i == 1)
+            CHECK(messageLevel(parser, text) == MessageLevels::Error);
     }
 }
 

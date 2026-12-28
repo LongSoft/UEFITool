@@ -72,3 +72,5 @@ runs past the data, the checksum isn't verified.
 | EVSA-002 | error | Data variable with invalid GUID ID | the GUID of the variable isn't in the store |
 | EVSA-003 | error | Data variable with invalid variable ID | the name of the variable isn't in the store, or is empty |
 | EVSA-004 | error | Phoenix EVSA store candidate at offset ... can't be parsed: ... | its size or the one of an entry is invalid. Its bytes are part of the padding around it then |
+| EVSA-005 | error | Phoenix EVSA store checksum is invalid | the header of the store was changed |
+| EVSA-006 | error | EVSA entry checksum is invalid | the entry was damaged. The checksum of a deleted variable is only in its info |

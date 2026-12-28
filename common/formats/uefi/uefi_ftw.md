@@ -53,3 +53,4 @@ in both checksums. The info says so then.
 | FTW-001 | error | Can not determine FTW store size for candidate at offset ... | the size of the queue ends with another digit |
 | FTW-002 | error | FTW store candidate at offset ... can't be parsed: it runs past the end of the volume, and its header checksum is invalid | the GUID is there by chance, or the header is damaged |
 | FTW-003 | error | FTW store at offset ... is cut at the end of the volume: its write queue is ... bytes, ... fit | the header is valid, and the item ends where the volume does |
+| FTW-004 | error | FTW store header checksum is invalid | the header was changed. The store is shown all the same |

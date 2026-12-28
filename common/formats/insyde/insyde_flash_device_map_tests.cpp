@@ -47,6 +47,17 @@ static std::string entryOf(const std::string & guid, const UINT32 attributes, co
     return entry + std::string(hash.constData(), hash.size());
 }
 
+// The map with the checksum of its header made right
+static std::string summed(const std::string & map)
+{
+    std::string result = map;
+    const size_t place = offsetof(INSYDE_FLASH_DEVICE_MAP_HEADER, Checksum);
+    result[place] = 0;
+    const UINT8* bytes = reinterpret_cast<const UINT8*>(result.data());
+    result[place] = (char)calculateChecksum8(bytes, sizeof(INSYDE_FLASH_DEVICE_MAP_HEADER));
+    return result;
+}
+
 static std::string mapOf(const std::string & entries, const UINT32 gap = 0)
 {
     std::string map(sizeof(INSYDE_FLASH_DEVICE_MAP_HEADER) + gap, '\0');
@@ -55,7 +66,7 @@ static std::string mapOf(const std::string & entries, const UINT32 gap = 0)
     put(map, offsetof(INSYDE_FLASH_DEVICE_MAP_HEADER, DataOffset), map.size(), 4);
     put(map, offsetof(INSYDE_FLASH_DEVICE_MAP_HEADER, EntrySize), 0x54, 4);
     put(map, offsetof(INSYDE_FLASH_DEVICE_MAP_HEADER, Revision), INSYDE_FLASH_DEVICE_MAP_MAX_REVISION, 1);
-    return map + entries;
+    return summed(map) + entries;
 }
 
 // The map in front of a volume. Areas are only verified in an image whose addresses a volume at its top tells
@@ -81,7 +92,7 @@ TEST_CASE("The entries of a map are named by their GUID, or have the GUID as the
         CAPTURE(i);
         std::string map = mapOf(entries, gaps[i]);
         put(map, offsetof(INSYDE_FLASH_DEVICE_MAP_HEADER, FdBaseAddress), 0xFF000000, 8);
-        const UByteArray image = imageWith(map);
+        const UByteArray image = imageWith(summed(map));
         TreeModel model;
         FfsParser parser(&model);
         REQUIRE(parser.parse(image) == U_SUCCESS);
@@ -93,7 +104,7 @@ TEST_CASE("The entries of a map are named by their GUID, or have the GUID as the
         CHECK(model.headerSize(index) == sizeof(INSYDE_FLASH_DEVICE_MAP_HEADER) + gaps[i]);
         CHECK(holds(model, index,
                     "\nEntry size: 54h (84)\nEntry format: 00h\nRevision: 04h\nExtension count: 0\n"
-                    "Flash descriptor base address: FF000000h\nChecksum: 00h, invalid, should be "));
+                    "Flash descriptor base address: FF000000h\nChecksum: "));
 
         REQUIRE(model.rowCount(index) == 2);
         const UModelIndex entry = model.index(0, 0, index);
@@ -116,14 +127,24 @@ TEST_CASE("The entries of a map are named by their GUID, or have the GUID as the
 
 TEST_CASE("The checksum of a map covers its header")
 {
-    std::string map = mapOf(entryOf(BOOT_VOLUME, 1));
-    const UINT8* bytes = reinterpret_cast<const UINT8*>(map.data());
-    const UINT8 checksum = calculateChecksum8(bytes, sizeof(INSYDE_FLASH_DEVICE_MAP_HEADER));
-    put(map, offsetof(INSYDE_FLASH_DEVICE_MAP_HEADER, Checksum), checksum, 1);
-    TreeModel model;
-    FfsParser parser(&model);
-    REQUIRE(parser.parse(imageWith(map)) == U_SUCCESS);
-    CHECK(holds(model, firstItem(model, Types::InsydeFlashDeviceMapStore), "h, valid"));
+    // The last byte of the header, and the first one of the entries
+    const size_t changed[] = { sizeof(INSYDE_FLASH_DEVICE_MAP_HEADER) - 1,
+                               sizeof(INSYDE_FLASH_DEVICE_MAP_HEADER) };
+    for (size_t i = 0; i < 2; i++) {
+        CAPTURE(i);
+        std::string map = mapOf(entryOf(BOOT_VOLUME, 1));
+        map[changed[i]] ^= 1;
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(imageWith(map)) == U_SUCCESS);
+        const UModelIndex index = firstItem(model, Types::InsydeFlashDeviceMapStore);
+        const char* checksum = i == 0 ? "h, invalid, should be " : "h, valid";
+        CHECK(holds(model, index, checksum));
+        const std::string text = "FlashDeviceMap store checksum is invalid";
+        CHECK(countMessages(parser, text, index) == (size_t)(i == 0));
+        if (i == 0)
+            CHECK(messageLevel(parser, text) == MessageLevels::Error);
+    }
 }
 
 TEST_CASE("The hash of an area is verified unless the entry says that it can be modified or is ignored")
@@ -205,7 +226,7 @@ TEST_CASE("A map with entries of another kind is an item without entries, and ha
         map[offsets[i]]++;
         TreeModel model;
         FfsParser parser(&model);
-        REQUIRE(parser.parse(imageWith(map)) == U_SUCCESS);
+        REQUIRE(parser.parse(imageWith(summed(map))) == U_SUCCESS);
         const UModelIndex index = firstItem(model, Types::InsydeFlashDeviceMapStore);
         REQUIRE(index.isValid());
         CHECK(model.rowCount(index) == 0);
@@ -227,7 +248,7 @@ TEST_CASE("A map of a newer revision is no item, and has a message if its size f
         put(map, offsetof(INSYDE_FLASH_DEVICE_MAP_HEADER, Size), sizes[i], 4);
         TreeModel model;
         FfsParser parser(&model);
-        REQUIRE(parser.parse(imageWith(map)) == U_SUCCESS);
+        REQUIRE(parser.parse(imageWith(summed(map))) == U_SUCCESS);
         CHECK(countItems(model, Types::InsydeFlashDeviceMapStore) == 0);
         const std::string text = "Insyde Flash Device Map candidate with unknown revision 5";
         CHECK(messageCount(parser, text) == (size_t)(i == 0));
@@ -255,7 +276,7 @@ TEST_CASE("A map whose sizes contradict each other is no item")
         CAPTURE(i);
         std::string map = mapOf(entryOf(BOOT_VOLUME, 1));
         put(map, cases[i].offset, cases[i].value, 4);
-        const UByteArray image = imageWith(map);
+        const UByteArray image = imageWith(summed(map));
         TreeModel model;
         FfsParser parser(&model);
         REQUIRE(parser.parse(image) == U_SUCCESS);
@@ -275,7 +296,7 @@ TEST_CASE("The entries of a map lie behind its header and in the map, whatever t
         put(map, offsetof(INSYDE_FLASH_DEVICE_MAP_HEADER, DataOffset), dataOffsets[i], 4);
         TreeModel model;
         FfsParser parser(&model);
-        REQUIRE(parser.parse(imageWith(map)) == U_SUCCESS);
+        REQUIRE(parser.parse(imageWith(summed(map))) == U_SUCCESS);
         const bool isMap = i == 1 || i == 2;
         CHECK(countItems(model, Types::InsydeFlashDeviceMapStore) == (int)isMap);
         if (isMap)

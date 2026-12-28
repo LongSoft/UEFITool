@@ -250,10 +250,12 @@ USTATUS parseInsydeFlashDeviceMap(ParserContext & context, const UByteArray & da
     info.hex("Revision", header.Revision, 2);
     info.number("Extension count", header.ExtensionCount);
     info.hex("Flash descriptor base address", (UINT32)header.FdBaseAddress, 8);
-    info.checksum("Checksum", header.Checksum, checksum, 2);
+    const bool isValid = info.checksum("Checksum", header.Checksum, checksum, 2);
     const UModelIndex index = context.model->addItem(
         localOffset, Types::InsydeFlashDeviceMapStore, 0, UString("Insyde H2O FlashDeviceMap"), UString(),
         info.lines(), data.left(header.DataOffset), data.mid(header.DataOffset), UByteArray(), parent);
+    if (!isValid)
+        context.msgError(FdmMessages::ChecksumInvalid, UString("FlashDeviceMap store checksum is invalid"), index);
     if (hasKnownEntries(header) && context.model->inImage(index))
         context.verifyLater(ItemLists::InsydeFlashDeviceMaps, index);
     if (!hasKnownEntries(header)) {

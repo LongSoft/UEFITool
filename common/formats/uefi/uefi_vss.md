@@ -79,6 +79,7 @@ settings are for, and which set of defaults it is.
 | VSS-001 | error | ... store candidate at offset ... can't be parsed: its size ... | its bytes are part of the padding around it |
 | VSS-002 | error | ... store candidate at offset ... can't be parsed: its size was never written, and its entry at offset ... doesn't fit in the volume | nothing says where the store ends |
 | VSS-005 | error | VSS entry at offset ... doesn't fit in its store | the rest of the store is a padding |
+| VSS-006 | error | VSS entry data checksum is invalid | the data of an Apple variable were damaged. Many deleted ones have a wrong checksum too, which only their info says |
 
 The first two are for stores in NVRAM volumes. Elsewhere, only a store with a size that fits and a variable right behind
 its header is one, and everything else has no message.

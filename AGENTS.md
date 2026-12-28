@@ -106,6 +106,8 @@ The engine is in `common/`. It builds with Qt types (`QByteArray`, `QString`) or
   - `msgInfo`: a fact, nothing is wrong. A fact about a single item goes into that item's info instead.
   - `msgWarning`: something unusual that still makes sense, or something the parser doesn't know or can't check.
   - `msgError`: data that contradicts itself or its format, such as a wrong checksum or a size that doesn't fit.
+  - A wrong checksum, hash or signature that undamaged images have too is no error. It stays a line in the item's
+    info, and the page of the format says why.
   - The text begins with a capital letter and says what it is about, without the name of the function.
   - Every place that adds a message has a number of its own, such as `PfrMessages::ContentHashInvalid`, because
     programs act on the numbers (`common/messages.md`). A new one is the next of its format, goes into the header

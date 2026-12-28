@@ -133,6 +133,10 @@ TEST_CASE("What follows the last variable is a padding if it has more than zeros
         REQUIRE(model.rowCount(index) == 2);
         CHECK(model.type(model.index(1, 0, index)) == Types::Padding);
         CHECK((str(model.info(index)).find("h, invalid, should be ") == std::string::npos) == isValid);
+        const std::string text = "Apple SysF store checksum is invalid";
+        CHECK(countMessages(parser, text, index) == (size_t)!isValid);
+        if (!isValid)
+            CHECK(messageLevel(parser, text) == MessageLevels::Error);
         CHECK(ParserInvariants(&model).verify(image).empty());
     }
 }

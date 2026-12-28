@@ -265,10 +265,14 @@ TEST_CASE("The checksum makes the sum of an entry zero")
         sum = (UINT8)(sum + entry[i]);
     const UINT8 checksum = (UINT8)(0x100 - sum);
     entry[checksumOffset] = (char)checksum;
-    for (int isDamaged = 0; isDamaged < 2; isDamaged++) {
-        CAPTURE(isDamaged);
+    // Nothing reads the extended header of the last one, which is deleted
+    for (int i = 0; i < 3; i++) {
+        CAPTURE(i);
+        const bool isDamaged = i == 1;
         if (isDamaged)
             entry[dataOffset] = (char)(entry[dataOffset] + 1);
+        if (i == 2)
+            entry[attributesOffset] = (char)(entry[attributesOffset] & ~NVRAM_NVAR_ENTRY_VALID);
         TreeModel model;
         FfsParser parser(&model);
         REQUIRE(parser.parse(storeFile(entry + std::string(0x20, '\xFF'))) == U_SUCCESS);
@@ -277,7 +281,13 @@ TEST_CASE("The checksum makes the sum of an entry zero")
             expected += str(usprintf("invalid, should be %02Xh", (UINT8)(checksum - 1)));
         else
             expected += "valid";
-        CHECK(contains(model.info(firstItem(model, Types::NvarEntry)), expected));
+        const UModelIndex index = firstItem(model, Types::NvarEntry);
+        CHECK(contains(model.info(index), expected) == (i != 2));
+        CHECK(contains(model.info(index), "\nChecksum: ") == (i != 2));
+        const std::string text = "NVAR entry checksum is invalid";
+        CHECK(countMessages(parser, text, index) == (size_t)isDamaged);
+        if (isDamaged)
+            CHECK(messageLevel(parser, text) == MessageLevels::Error);
     }
 }
 

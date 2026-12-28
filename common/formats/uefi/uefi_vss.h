@@ -30,6 +30,7 @@ enum VssMessage {
     SizeInvalid = MessageFormats::Vss + 1,
     Unreadable = MessageFormats::Vss + 2,
     EntryCutShort = MessageFormats::Vss + 5,
+    DataChecksumInvalid = MessageFormats::Vss + 6,
 };
 }
 

@@ -179,15 +179,21 @@ static UINT8 checksumAt(const UByteArray & data, const UINT32 offset, const UINT
     return calculateChecksum8(reinterpret_cast<const UINT8*>(data.constData()) + offset + skipped, size - skipped);
 }
 
-// The checksum covers as many bytes as the entry's header says, which can be anything with an extended header
-static void addTypeAndChecksum(const UByteArray & data, const EvsaEntry & entry, ItemInfo & info)
+// The checksum covers as many bytes as the entry's header says, which can be anything with an extended header.
+// Returns whether nothing is wrong with it
+static bool addTypeAndChecksum(const UByteArray & data, const EvsaEntry & entry, ItemInfo & info)
 {
     const EVSA_ENTRY_HEADER & header = entry.header;
     info.hex("Type", header.Type, 2);
     if (header.Size >= sizeof(header) && ByteReader(data).fits(entry.offset, header.Size))
-        info.checksum("Checksum", header.Checksum, checksumAt(data, entry.offset, header.Size), 2);
-    else
-        info.text("Checksum", usprintf("%02Xh, not verified, entry size is invalid", header.Checksum));
+        return info.checksum("Checksum", header.Checksum, checksumAt(data, entry.offset, header.Size), 2);
+    info.text("Checksum", usprintf("%02Xh, not verified, entry size is invalid", header.Checksum));
+    return true;
+}
+
+static void reportEntryChecksum(ParserContext & context, const UModelIndex & index)
+{
+    context.msgError(EvsaMessages::EntryChecksumInvalid, UString("EVSA entry checksum is invalid"), index);
 }
 
 static UModelIndex addEntry(ParserContext & context, const UByteArray & data, const EvsaEntry & entry,
@@ -205,20 +211,23 @@ static void addGuidOrName(ParserContext & context, const UByteArray & data, cons
 {
     const UINT32 bodyOffset = entry.offset + entry.headerSize;
     UString name = uFromUcs2(data.constData() + bodyOffset, entry.bodySize);
+    bool isChecksumValid;
     ItemInfo info;
     EFI_GUID guid;
     if (entry.subtype == Subtypes::GuidEvsaEntry && ByteReader(data).read(bodyOffset, guid)) {
         name = guidToUString(guid);
         info.text("GUID", guidToUString(guid, false));
-        addTypeAndChecksum(data, entry, info);
+        isChecksumValid = addTypeAndChecksum(data, entry, info);
         info.hex("GUID ID", entry.id, 4);
     }
     else {
         info.text("Name", name);
-        addTypeAndChecksum(data, entry, info);
+        isChecksumValid = addTypeAndChecksum(data, entry, info);
         info.hex("Variable ID", entry.id, 4);
     }
-    addEntry(context, data, entry, entry.subtype, name, UString(), info, parent);
+    const UModelIndex index = addEntry(context, data, entry, entry.subtype, name, UString(), info, parent);
+    if (!isChecksumValid)
+        reportEntryChecksum(context, index);
 }
 
 // A variable whose GUID or name isn't in the store has neither in the tree
@@ -232,7 +241,8 @@ static void addVariable(ParserContext & context, const UByteArray & data, const 
     const bool hasGuid = guidOfId != store.guids.end();
     const bool hasName = nameOfId != store.names.end() && !nameOfId->second.isEmpty();
 
-    const bool isValid = hasGuid && hasName && entry.header.Type != EVSA_ENTRY_TYPE_DATA_INVALID;
+    const bool isDeleted = entry.header.Type == EVSA_ENTRY_TYPE_DATA_INVALID;
+    const bool isValid = hasGuid && hasName && !isDeleted;
     UINT8 subtype = Subtypes::InvalidEvsaEntry;
     UString name("Invalid");
     UString text;
@@ -244,7 +254,7 @@ static void addVariable(ParserContext & context, const UByteArray & data, const 
         info.text("GUID", name);
         info.text("Name", text);
     }
-    addTypeAndChecksum(data, entry, info);
+    const bool isChecksumValid = addTypeAndChecksum(data, entry, info);
     info.hex("Variable ID", nameId, 4);
     info.hex("GUID ID", guidId, 4);
     info.add(attributesInfo(entry.data.Attributes));
@@ -254,6 +264,8 @@ static void addVariable(ParserContext & context, const UByteArray & data, const 
         parseSecureBootKeyVariable(context, text, index);
     }
 
+    if (!isChecksumValid && !isDeleted)
+        reportEntryChecksum(context, index);
     if (!hasGuid && !hasName)
         context.msgError(EvsaMessages::GuidAndNameInvalid,
                          UString("Data variable with invalid GUID ID and invalid variable ID"), index);
@@ -275,10 +287,13 @@ USTATUS parsePhoenixEvsa(ParserContext & context, const UByteArray & data, const
     ItemInfo info;
     info.hex("Attributes", header.Attributes, 8);
     info.hex("Reserved", header.Reserved, 8);
-    info.checksum("Checksum", header.Header.Checksum, checksumAt(data, 0, header.Header.Size), 2);
+    const bool isValid =
+        info.checksum("Checksum", header.Header.Checksum, checksumAt(data, 0, header.Header.Size), 2);
     const UModelIndex index = context.model->addItem(
         localOffset, Types::EvsaStore, 0, UString("Phoenix EVSA store"), UString(), info.lines(),
         data.left(sizeof(header)), data.mid(sizeof(header)), UByteArray(), parent);
+    if (!isValid)
+        context.msgError(EvsaMessages::ChecksumInvalid, UString("Phoenix EVSA store checksum is invalid"), index);
 
     for (size_t i = 0; i < store.entries.size(); i++) {
         if (store.entries[i].subtype == Subtypes::DataEvsaEntry)

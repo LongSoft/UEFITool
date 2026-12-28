@@ -1192,7 +1192,7 @@ size_t countMessages(const FfsParser & parser, const std::string & text, const U
     const std::vector<Message> messages = parser.getMessages();
     for (size_t i = 0; i < messages.size(); i++) {
         if (str(messages[i].text).find(text) != std::string::npos
-            && (!index.isValid() || messages[i].index == index))
+            && (!index.isValid() || messages[i].index.internalPointer() == index.internalPointer()))
             count++;
     }
     return count;

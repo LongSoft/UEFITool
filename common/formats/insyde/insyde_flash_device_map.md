@@ -63,6 +63,7 @@ copy has nothing farther away from its end, so any other area is the one in the 
 | FDM-001 | warning | FlashDeviceMap store with unknown entry format or size | the map has no entries in the tree, and no area of it is verified |
 | FDM-002 | warning | FlashDeviceMap entry with unknown attributes ... | an attribute has no known meaning |
 | FDM-003 | warning | Insyde Flash Device Map candidate with unknown revision ... | the map stays in the padding around it |
+| FDM-004 | error | FlashDeviceMap store checksum is invalid | the header was changed. The map is shown and used all the same |
 
 A map whose entries don't fit in it stays in the padding around it, without a message.
 

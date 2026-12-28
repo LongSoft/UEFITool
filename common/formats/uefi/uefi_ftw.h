@@ -28,6 +28,7 @@ enum FtwMessage {
     SizeUnknown = MessageFormats::Ftw + 1,
     RunsPastVolume = MessageFormats::Ftw + 2,
     CutShort = MessageFormats::Ftw + 3,
+    ChecksumInvalid = MessageFormats::Ftw + 4,
 };
 }
 

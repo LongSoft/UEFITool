@@ -30,6 +30,7 @@ enum FdmMessage {
     EntryFormatUnknown = MessageFormats::Fdm + 1,
     EntryAttributesUnknown = MessageFormats::Fdm + 2,
     RevisionUnknown = MessageFormats::Fdm + 3,
+    ChecksumInvalid = MessageFormats::Fdm + 4,
 };
 }
 

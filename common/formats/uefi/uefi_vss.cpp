@@ -380,6 +380,7 @@ static void addVariable(ParserContext & context, const UByteArray & variables, c
 {
     const UByteArray header = variables.mid(offset, variable.headerSize);
     const UByteArray body = variables.mid(offset + variable.headerSize, variable.dataSize);
+    bool isDataValid = true;
     ItemInfo info;
     if (!variable.name.isEmpty())
         info.text("Variable name", variable.name);
@@ -394,13 +395,14 @@ static void addVariable(ParserContext & context, const UByteArray & variables, c
     }
     else if (variable.subtype == Subtypes::AppleVssEntry) {
         const UINT32 crc = (UINT32)crc32(0, reinterpret_cast<const UINT8*>(body.constData()), (uInt)body.size());
-        info.checksum("Data checksum", variable.dataCrc32, crc, 8);
+        isDataValid = info.checksum("Data checksum", variable.dataCrc32, crc, 8);
     }
 
+    const bool isInUse = isValid(variable, isVss2);
     UINT8 subtype = Subtypes::InvalidVssEntry;
     UString name("Invalid");
     UString text;
-    if (isValid(variable, isVss2)) {
+    if (isInUse) {
         subtype = variable.subtype;
         name = guidToUString(variable.guid);
         text = variable.name;
@@ -411,6 +413,9 @@ static void addVariable(ParserContext & context, const UByteArray & variables, c
         const UINT32 end = offset + variable.headerSize + variable.dataSize;
         context.model->setAlignmentBytes(index, variables.mid(end, variable.alignmentSize));
     }
+    // Nothing reads the data of a deleted variable any more
+    if (isInUse && !isDataValid)
+        context.msgError(VssMessages::DataChecksumInvalid, UString("VSS entry data checksum is invalid"), index);
     parseSecureBootKeyVariable(context, text, index);
 }
 

@@ -143,12 +143,14 @@ USTATUS parseAppleSysfStore(ParserContext & context, const UByteArray & data, co
     ItemInfo info;
     info.hex("Unknown", store.header.Unknown, 2);
     info.hex("Unknown1", store.header.Unknown1, 8);
-    info.checksum("CRC32", store.crc, crc, 8);
+    const bool isValid = info.checksum("CRC32", store.crc, crc, 8);
     const bool isDiag = store.header.Signature == APPLE_DIAG_STORE_SIGNATURE;
     const char* name = isDiag ? "Apple Diag store" : "Apple SysF store";
     const UModelIndex index = context.model->addItem(localOffset, Types::SysFStore, 0, UString(name), UString(),
                                                      info.lines(), data.left(sizeof(store.header)),
                                                      data.mid(sizeof(store.header)), UByteArray(), parent);
+    if (!isValid)
+        context.msgError(SysfMessages::ChecksumInvalid, UString(name) + UString(" checksum is invalid"), index);
 
     UINT32 offset = sizeof(store.header);
     for (size_t i = 0; i < store.variables.size(); i++) {

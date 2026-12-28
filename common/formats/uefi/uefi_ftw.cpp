@@ -154,7 +154,7 @@ USTATUS parseFtwStore(ParserContext & context, const UByteArray & data, const UI
 
     ItemInfo info;
     info.text("State", usprintf("%02Xh, ", header.state) + stateToUString(header.state));
-    info.checksum("Header CRC32", header.crc, header.computedCrc, 8);
+    const bool isValid = info.checksum("Header CRC32", header.crc, header.computedCrc, 8);
     if (header.isWrittenOver)
         info.text("  Not erased", UString("written over the one of a 32-bit header"));
     if (isCut) {
@@ -163,6 +163,8 @@ USTATUS parseFtwStore(ParserContext & context, const UByteArray & data, const UI
     const UModelIndex index =
         context.model->addItem(localOffset, Types::FtwStore, 0, UString("FTW store"), UString(), info.lines(),
                                header.bytes, queue, UByteArray(), parent);
+    if (!isValid)
+        context.msgError(FtwMessages::ChecksumInvalid, UString("FTW store header checksum is invalid"), index);
     if (!isCut)
         return U_SUCCESS;
     context.msgError(FtwMessages::CutShort,

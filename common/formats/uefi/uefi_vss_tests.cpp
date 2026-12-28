@@ -298,12 +298,15 @@ TEST_CASE("Each kind of variable has a header of its own")
     apple.DataCrc32 = (UINT32)crc32(0, reinterpret_cast<const UINT8*>("data"), 4);
     VSS_APPLE_VARIABLE_HEADER wrongApple = apple;
     wrongApple.DataCrc32 = 1;
+    VSS_APPLE_VARIABLE_HEADER deletedApple = wrongApple;
+    deletedApple.State = 0x3D;
     VSS_INTEL_VARIABLE_HEADER intel = { };
     intel.State = NVRAM_VSS_INTEL_VARIABLE_VALID;
     intel.TotalSize = sizeof(intel) + 10;
     VSS_INTEL_VARIABLE_HEADER invalidIntel = intel;
     invalidIntel.State = NVRAM_VSS_INTEL_VARIABLE_INVALID;
     const std::string content = ucs2("Ab") + "data";
+    const std::string wrongChecksum = "\nData checksum: 00000001h, invalid";
     const struct {
         std::string variable;
         UINT8 subtype;
@@ -318,7 +321,8 @@ TEST_CASE("Each kind of variable has a header of its own")
         { variableOf(unwrittenCounter, content), Subtypes::AuthVssEntry,
           "\nMonotonic counter: FFFFFFFFFFFFFFFFh\n", true },
         { variableOf(apple, content), Subtypes::AppleVssEntry, ", valid", false },
-        { variableOf(wrongApple, content), Subtypes::AppleVssEntry, "\nData checksum: 00000001h, invalid", false },
+        { variableOf(wrongApple, content), Subtypes::AppleVssEntry, wrongChecksum, false },
+        { variableOf(deletedApple, content), Subtypes::InvalidVssEntry, wrongChecksum, false },
         { variableOf(intel, content), Subtypes::IntelVssEntry, "\nState: FCh\n", false },
         { variableOf(invalidIntel, content), Subtypes::InvalidVssEntry, "\nState: F8h\n", false },
     };
@@ -333,10 +337,16 @@ TEST_CASE("Each kind of variable has a header of its own")
             TreeModel model;
             FfsParser parser(&model);
             REQUIRE(parser.parse(image) == U_SUCCESS);
-            CHECK(parser.getMessages().empty());
             const UModelIndex index = firstItem(model, storeTypeOf(isVss2 != 0));
             REQUIRE(model.rowCount(index) == 2);
             const UModelIndex entry = model.index(1, 0, index);
+            // Only a variable in use needs data that are right
+            const bool isDamaged = cases[i].subtype == Subtypes::AppleVssEntry && cases[i].info == wrongChecksum;
+            const std::string text = "VSS entry data checksum is invalid";
+            CHECK(parser.getMessages().size() == (size_t)isDamaged);
+            CHECK(countMessages(parser, text, entry) == (size_t)isDamaged);
+            if (isDamaged)
+                CHECK(messageLevel(parser, text) == MessageLevels::Error);
             CHECK(model.subtype(entry) == cases[i].subtype);
             CHECK(model.body(entry) == UByteArray("data"));
             const std::string name = cases[i].subtype == Subtypes::InvalidVssEntry ? "" : "Ab";

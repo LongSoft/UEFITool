@@ -26,6 +26,7 @@ struct RawAreaSearch;
 namespace SysfMessages {
 enum SysfMessage {
     Unreadable = MessageFormats::Sysf + 1,
+    ChecksumInvalid = MessageFormats::Sysf + 2,
 };
 }
 

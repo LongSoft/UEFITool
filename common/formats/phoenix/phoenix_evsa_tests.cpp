@@ -250,7 +250,51 @@ TEST_CASE("An extended header has the size of the data, and the checksum is veri
         CHECK(model.headerSize(data) == sizeof(EVSA_DATA_ENTRY_EXTENDED));
         CHECK((model.body(data) == ba("12345")));
         CHECK(holds(model, data, cases[i].checksum));
+        const std::string text = "EVSA entry checksum is invalid";
+        CHECK(parser.getMessages().size() == (size_t)(i == 1));
+        CHECK(countMessages(parser, text, data) == (size_t)(i == 1));
+        if (i == 1)
+            CHECK(messageLevel(parser, text) == MessageLevels::Error);
         CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
+TEST_CASE("A wrong checksum of a store or of an entry in use is an error")
+{
+    const std::string guid = guidEntry();
+    const std::string name = nameEntry("A");
+    const std::string deleted = dataEntry("abc", EVSA_ENTRY_TYPE_DATA_INVALID);
+    const size_t checksum = offsetof(EVSA_ENTRY_HEADER, Checksum);
+    const size_t start = sizeof(EVSA_STORE_ENTRY);
+    const struct {
+        size_t entry;
+        int row; // Of the item in the store, -1 for the store itself
+        const char* message;
+    } cases[] = {
+        { 0, -1, "Phoenix EVSA store checksum is invalid" },
+        { start, 0, "EVSA entry checksum is invalid" },
+        { start + guid.size(), 1, "EVSA entry checksum is invalid" },
+        { start + guid.size() + name.size(), 2, "EVSA entry checksum is invalid" },
+        { start + guid.size() + name.size() + dataEntry("abc").size(), 3, NULL }, // The deleted one
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string store = evsaStore(guid + name + dataEntry("abc") + deleted);
+        store[cases[i].entry + checksum] ^= 1;
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(toBytes(nvramVolume(store))) == U_SUCCESS);
+        UModelIndex item = firstItem(model, Types::EvsaStore);
+        REQUIRE(model.rowCount(item) == 5);
+        if (cases[i].row >= 0)
+            item = model.index(cases[i].row, 0, item);
+        CHECK(holds(model, item, "h, invalid, should be "));
+        REQUIRE(parser.getMessages().size() == (size_t)(cases[i].message != NULL));
+        if (cases[i].message == NULL)
+            continue;
+        CHECK(str(parser.getMessages()[0].text) == cases[i].message);
+        CHECK(parser.getMessages()[0].level == MessageLevels::Error);
+        CHECK(parser.getMessages()[0].index == item);
     }
 }
 

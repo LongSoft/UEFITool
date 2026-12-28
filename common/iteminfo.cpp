@@ -210,14 +210,16 @@ void ItemInfo::notVerified(const char* label, const char* reason)
     phrases(label, UString("not verified, ") + UString(reason));
 }
 
-void ItemInfo::checksum(const char* label, const UINT64 stored, const UINT64 computed, const UINT32 digits)
+bool ItemInfo::checksum(const char* label, const UINT64 stored, const UINT64 computed, const UINT32 digits)
 {
+    const bool isValid = stored == computed;
     UString value = hexNumber(stored, digits);
-    if (stored == computed)
+    if (isValid)
         value += UString(", valid");
     else
         value += UString(", invalid, should be ") + hexNumber(computed, digits);
     phrases(label, value);
+    return isValid;
 }
 
 void ItemInfo::hash(const char* label, const std::string & stored, const std::string & computed)

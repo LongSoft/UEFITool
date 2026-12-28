@@ -26,6 +26,7 @@ enum NvarMessage {
     GuidStoreTooBig = MessageFormats::Nvar + 1,
     FileUnreadable = MessageFormats::Nvar + 2,
     EntryUnreadable = MessageFormats::Nvar + 3,
+    EntryChecksumInvalid = MessageFormats::Nvar + 4,
 };
 }
 

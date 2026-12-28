@@ -248,7 +248,7 @@ static bool isNestedTooDeep(const TreeModel* model, const UModelIndex & entry)
     return level > NVAR_MAX_NESTING_LEVEL;
 }
 
-static ItemInfo extendedHeaderInfo(const NvarEntry & entry, const UByteArray & bytes)
+static ItemInfo extendedHeaderInfo(const NvarEntry & entry, const UByteArray & bytes, bool & isChecksumValid)
 {
     ItemInfo info;
     info.size("Extended header size", entry.extendedSize);
@@ -268,7 +268,7 @@ static ItemInfo extendedHeaderInfo(const NvarEntry & entry, const UByteArray & b
         UINT8 sum = entry.attributes;
         sum += calculateSum8(start + sizeOffset, sizeof(UINT16));
         sum += calculateSum8(start + entry.headerSize, entry.size - entry.headerSize);
-        info.checksum("Checksum", stored, (UINT8)(stored - sum), 2);
+        isChecksumValid = info.checksum("Checksum", stored, (UINT8)(stored - sum), 2);
     }
     if (!(attributes & NVRAM_NVAR_ENTRY_EXT_TIME_BASED))
         return info;
@@ -287,7 +287,7 @@ static ItemInfo extendedHeaderInfo(const NvarEntry & entry, const UByteArray & b
 }
 
 static UString entryInfo(const NvarStore & store, const NvarEntry & entry, const UString & name,
-                         const EFI_GUID* guid)
+                         const EFI_GUID* guid, bool & isChecksumValid)
 {
     const UByteArray bytes = store.bytes.mid(entry.offset, entry.size);
     ItemInfo info;
@@ -312,7 +312,7 @@ static UString entryInfo(const NvarStore & store, const NvarEntry & entry, const
             info.text("Next node", UString("can't be used, so this data is the newest"));
     }
     if (entry.extendedSize > 0)
-        info.add(extendedHeaderInfo(entry, bytes));
+        info.add(extendedHeaderInfo(entry, bytes, isChecksumValid));
     return info.lines();
 }
 
@@ -373,11 +373,16 @@ static void addEntry(NvarStore & store, const NvarEntry & entry)
     const EFI_GUID* knownGuid = isGuidKnown ? &guid : NULL;
     const UINT32 bodySize = entry.size - entry.headerSize - entry.extendedSize;
     const UByteArray body = store.bytes.mid(entry.offset + entry.headerSize, bodySize);
+    bool isChecksumValid = true;
+    const UString info = entryInfo(store, entry, text, knownGuid, isChecksumValid);
     const UModelIndex index = model->addItem(
-        store.localOffset + entry.offset, Types::NvarEntry, subtype, name, text,
-        entryInfo(store, entry, text, knownGuid), store.bytes.mid(entry.offset, entry.headerSize), body,
+        store.localOffset + entry.offset, Types::NvarEntry, subtype, name, text, info,
+        store.bytes.mid(entry.offset, entry.headerSize), body,
         store.bytes.mid(entry.offset + entry.size - entry.extendedSize, entry.extendedSize), store.index);
     model->addRecord(index, entryRecord);
+    if (!isChecksumValid)
+        store.context.msgError(NvarMessages::EntryChecksumInvalid, UString("NVAR entry checksum is invalid"),
+                               index);
     if (isLink(entry))
         store.targets[(UINT64)entry.offset + entry.next] = index;
 

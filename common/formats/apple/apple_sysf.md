@@ -69,3 +69,4 @@ more are looked for in it.
 | Number | Level | Message | Meaning |
 |--------|-------|---------|---------|
 | SYSF-001 | error | Apple SysF store candidate at offset ... can't be parsed: ... | its size is too small or larger than the rest of the volume, or a variable doesn't fit in it. Its bytes are part of the padding around it then |
+| SYSF-002 | error | Apple SysF store checksum is invalid | the store was damaged, or changed without its checksum. The name is the one of the store |

@@ -67,7 +67,8 @@ that doesn't add up is "invalid". The info names the checksum that would be vali
 
 ## Messages
 
-None. A wrong checksum is a fact of the item, in its info.
+None. Firmware calculates the checksum again when it installs a table, so a wrong one in the image does no harm, and
+is only in the info.
 
 ## Decisions
 

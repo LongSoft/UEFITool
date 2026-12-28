@@ -33,6 +33,8 @@ enum EvsaMessage {
     GuidInvalid = MessageFormats::Evsa + 2,
     NameInvalid = MessageFormats::Evsa + 3,
     Unreadable = MessageFormats::Evsa + 4,
+    ChecksumInvalid = MessageFormats::Evsa + 5,
+    EntryChecksumInvalid = MessageFormats::Evsa + 6,
 };
 }
 

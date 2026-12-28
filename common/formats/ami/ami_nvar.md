@@ -94,5 +94,6 @@ no copies of each other.
 | NVAR-001 | error | GUID store with ... GUIDs doesn't fit into the rest of the NVAR store, ignored | an entry names a GUID that isn't there |
 | NVAR-002 | error | File can't be parsed as NVAR variable store | a file that should be a store starts with something else |
 | NVAR-003 | error | NVAR entry at offset ... can't be parsed: ... | the entries in front of it stay, and the rest of the store is a padding |
+| NVAR-004 | error | NVAR entry checksum is invalid | the entry was damaged. The one of a deleted entry isn't looked at, as the bit that deletes it is in the sum |
 
 Files that only could be a store have none of these messages when they aren't one.
