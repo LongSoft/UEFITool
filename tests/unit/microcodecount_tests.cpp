@@ -582,6 +582,39 @@ TEST_CASE("Another number of updates is a question about the FIT, and the user i
               "Firmware may not find it\n");
 }
 
+// The image with another GUID for its volume top file, so that nothing tells its address
+static std::string withoutTopFile(std::string image)
+{
+    const size_t topFile = image.size() - 0x100;
+    image[topFile] = (char)(image[topFile] + 1);
+    const size_t checksum = topFile + offsetof(EFI_FFS_FILE_HEADER, IntegrityCheck);
+    image[checksum] = (char)(image[checksum] - 1);
+    return image;
+}
+
+TEST_CASE("The user is told when nothing says where the entries of a FIT lead")
+{
+    const std::string fit = fitOf({ 0, 0x400, 0x800 }, 0x50);
+    Recounted inserted(withoutTopFile(imageOf({ first, second, third }, 0x800, fit)));
+    REQUIRE(firstItem(inserted.before.model, Types::IntelFit).isValid());
+    inserted.insert(0x800, InsertPlaces::Behind, added);
+    CHECK(outcomeTextOf(inserted)
+          == "note: New microcode update for CPU 906ED\n"
+             "note: Nothing tells whether the FIT leads to the new microcode update for CPU 906ED, as the address "
+             "of the image isn't known. Firmware may not find it\n");
+
+    // The same for an update that has a gap in front of it once the one there is smaller
+    const std::vector<std::string> updates = { microcodeFor(0x906EA, 0x800), second };
+    const Parsed before(withoutTopFile(imageOf(updates, 0x800, fitOf({ 0, 0x800 }, 0x40))));
+    const ImageChange change = { ChangeKinds::Replace, firstItem(before.model, Types::IntelMicrocode),
+                                 toBytes(microcodeFor(0x906EA, 0x400)), UString() };
+    const BuildOutcome smaller = tryChanges(before.image(), std::vector<ImageChange>(1, change));
+    REQUIRE(smaller.notes.size() == 1);
+    CHECK(str(smaller.notes[0].text)
+          == "There is a gap in front of the update for CPU 906EB now, and nothing tells whether the FIT leads to "
+             "it. Firmware that goes from one update to the next may not find it");
+}
+
 TEST_CASE("The user is told why an update can't come or go")
 {
     const std::string fit = fitOf({ 0, 0x400 }, 0x40);

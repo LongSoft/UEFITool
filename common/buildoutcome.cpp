@@ -1148,6 +1148,23 @@ bool BuildJudge::hasGapInFront(const UModelIndex & update, int updatesInFront) c
     return false;
 }
 
+// Whether an image has FITs, but the entries of none of them are followed, as the image doesn't tell its address
+static bool hasOnlyUnfollowedFits(const TreeModel & model)
+{
+    bool hasFit = false;
+    std::vector<UModelIndex> items(1, model.index(0, 0));
+    while (!items.empty()) {
+        const UModelIndex item = items.back();
+        items.pop_back();
+        if (model.type(item) == Types::IntelFitEntry && !model.records(item, RecordKinds::Reference).empty())
+            return false;
+        hasFit = hasFit || model.type(item) == Types::IntelFit;
+        for (int i = 0; i < model.rowCount(item); i++)
+            items.push_back(model.index(i, 0, item));
+    }
+    return hasFit;
+}
+
 // Firmware that has no FIT for its updates goes from one to the next, and ends where none follows. So it is the
 // first update without an entry that matters, also when others lie between it and the one with new data
 void BuildJudge::judgeMicrocodeGap(const UModelIndex & update, std::set<const void*> & behindGaps)
@@ -1160,14 +1177,18 @@ void BuildJudge::judgeMicrocodeGap(const UModelIndex & update, std::set<const vo
         if (places.isNamedByEntry(next))
             continue;
         UINT32 cpuId = 0;
-        if (hasGapInFront(next, row - update.row())
+        const bool isNew = hasGapInFront(next, row - update.row())
             && microcodeCpuIdOf(before.model, next, cpuId)
-            && behindGaps.insert(next.internalPointer()).second)
-            outcome.notes.push_back(
-                lineOf(next,
-                       usprintf("There is a gap in front of the update for CPU %X now, and no FIT leads to it. "
-                                "Firmware that goes from one update to the next may not find it",
-                                cpuId)));
+            && behindGaps.insert(next.internalPointer()).second;
+        if (!isNew)
+            return;
+        UString text = usprintf("There is a gap in front of the update for CPU %X now, and ", cpuId);
+        if (hasOnlyUnfollowedFits(before.model))
+            text += UString("nothing tells whether the FIT leads to it");
+        else
+            text += UString("no FIT leads to it");
+        text += UString(". Firmware that goes from one update to the next may not find it");
+        outcome.notes.push_back(lineOf(next, text));
         return;
     }
 }
@@ -1194,6 +1215,7 @@ void BuildJudge::judgeOtherUpdates(std::set<const void*> & behindGaps)
 {
     const UModelIndex root = after.model.index(0, 0);
     ItemPlaces newPlaces(&after.model);
+    const bool isFitUnfollowed = hasOnlyUnfollowedFits(after.model);
     for (size_t i = 0; i < changes.insertions.size(); i++) {
         const UModelIndex update = comparison.inserted(i);
         const UModelIndex & index = changes.insertions[i].index;
@@ -1204,12 +1226,17 @@ void BuildJudge::judgeOtherUpdates(std::set<const void*> & behindGaps)
         if (hasUpdateFor(after.model, root, cpuId, update))
             text += UString(", which the image has another one for");
         outcome.notes.push_back(lineOf(index, text));
-        if (!newPlaces.isNamedByEntry(update))
-            outcome.notes.push_back(
-                lineOf(index,
-                       usprintf("No FIT leads to the new microcode update for CPU %X, as none leads to the one "
-                                "beside it. Firmware may not find it",
-                                cpuId)));
+        if (newPlaces.isNamedByEntry(update))
+            continue;
+        if (isFitUnfollowed)
+            text = usprintf("Nothing tells whether the FIT leads to the new microcode update for CPU %X, as the "
+                            "address of the image isn't known. Firmware may not find it",
+                            cpuId);
+        else
+            text = usprintf("No FIT leads to the new microcode update for CPU %X, as none leads to the one beside "
+                            "it. Firmware may not find it",
+                            cpuId);
+        outcome.notes.push_back(lineOf(index, text));
     }
     for (size_t i = 0; i < changes.removals.size(); i++) {
         const UModelIndex & index = changes.removals[i];
