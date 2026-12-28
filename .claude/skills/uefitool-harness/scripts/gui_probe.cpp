@@ -39,7 +39,8 @@ static void save(QWidget* widget, const QString & path)
     widget->grab().save(name.replace(' ', '-') + ".png");
 }
 
-// The tabs of each group of docks, the one in front with a star
+// The tabs of each group of docks, the one in front with a star. Versions of Qt find the groups in different
+// orders, so they are sorted
 static QString tabs(const UEFITool & window)
 {
     QStringList groups;
@@ -51,6 +52,7 @@ static QString tabs(const UEFITool & window)
             names << (i == bar->currentIndex() ? "*" : "") + bar->tabText(i);
         groups << "[" + names.join(", ") + "]";
     }
+    groups.sort();
     return groups.join(" ");
 }
 

@@ -2032,7 +2032,7 @@ SCENARIOS = {
         tell dialog
           > dialog: none
         tell docks
-          > docks: * [Parser, *, *Builder] *
+          > docks: * [Parser, *, *Builder]
         press Log
         tell dialog
           > dialog: Builder log | Close*, Copy, Save...
@@ -2202,7 +2202,7 @@ SCENARIOS = {
         do actionOpenImageFileInNewWindow
         file image.bin
         tell dialog
-          > dialog: message | Can't start */gone | OK*
+          > dialog: message | Can't start *gone | OK*
         answer OK
         '''),
     'a file without firmware after an image': (files_of_volume, '''
@@ -2740,16 +2740,16 @@ SCENARIOS = {
         hide parserMessagesDock
         raise finderMessagesDock
         tell docks
-          > docks: gray Brute-force, *Verification, [Security, *Search, Brute-force, Builder] [*Hex view]
+          > docks: gray Brute-force, *Verification, [*Hex view] [Security, *Search, Brute-force, Builder]
         do actionResetDocks
         tell docks
-          > docks: gray Brute-force, Builder, *Verification, [*Parser, Security, *Builder] [*Information, Hex view]
+          > docks: gray Brute-force, Builder, *Verification, [*Information, Hex view] [*Parser, Security, *Builder]
         do actionLockDocks
         tell action actionLockDocks
           > action: Lock docks layout [x]
         do actionResetDocks
         tell docks
-          > docks: gray Brute-force, Builder, *Verification, [*Parser, Security, *Builder] [*Information, Hex view]
+          > docks: gray Brute-force, Builder, *Verification, [*Information, Hex view] [*Parser, Security, *Builder]
         '''),
     'help': (files_of_volume, '''
         do actionAboutQt
