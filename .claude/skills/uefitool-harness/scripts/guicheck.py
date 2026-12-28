@@ -2197,6 +2197,33 @@ SCENARIOS = {
         tell clipboard
           > clipboard: Hex pattern*
         '''),
+    'a file without firmware after an image': (files_of_volume, '''
+        open image.bin
+        write text.txt no firmware
+        write empty.bin
+        open empty.bin
+        tell dialog
+          > dialog: message | The file is empty | OK*
+        answer OK
+        select 0.0.0
+        tell action actionGenerateReport
+          > action: Generate report...
+        open text.txt
+        tell dialog
+          > dialog: message | No known firmware found | OK*
+        answer OK
+        tell action actionGenerateReport
+          > action: Generate report... gray
+        tell action actionExportDiscoveredGuids
+          > action: Export discovered GUIDs... gray
+        do actionUnloadGuidDatabase
+        tell dialog
+          > dialog: message | Show the opened file without its names?* | No**
+        answer Yes
+        tell dialog
+          > dialog: message | No known firmware found | OK*
+        answer OK
+        '''),
     'a file too large for an image': (files_of_volume, '''
         open image.bin
         write large.bin x

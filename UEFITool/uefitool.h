@@ -177,7 +177,6 @@ private:
     QString currentDir;
     QString currentPath;
     QByteArray parsedImage;
-    QString parsedImagePath;
     QString currentProgramPath;
     QString openImageDir;
     QString openGuidDatabaseDir;

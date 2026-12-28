@@ -319,6 +319,8 @@ void UEFITool::init()
     itemsBack.clear();
     itemsForward.clear();
     updateVisitedItemActions();
+    ui->actionGenerateReport->setEnabled(false);
+    ui->actionExportDiscoveredGuids->setEnabled(false);
     ui->actionExportDiscoveredKeys->setEnabled(false);
     ui->actionExportTree->setEnabled(false);
     ui->menuItemActions->setEnabled(false);
@@ -1311,12 +1313,14 @@ void UEFITool::openImageFile(QString path)
 }
 
 // The bytes and path of the image parsed last are kept, also when its parse fails, so a brute-force search runs
-// on the same bytes, whatever the file holds by then
+// on the same bytes, whatever the file holds by then, and nothing goes on with the image before
 void UEFITool::parseImage(const QByteArray & buffer, const QString & path)
 {
     const QFileInfo fileInfo = QFileInfo(path);
     parsedImage = buffer;
-    parsedImagePath = path;
+    currentPath = path;
+    currentDir = fileInfo.absolutePath();
+    openImageDir = currentDir;
 
     init();
     setWindowTitle(tr("UEFITool %1 - %2").arg(version).arg(fileInfo.fileName()));
@@ -1373,13 +1377,6 @@ void UEFITool::parseImage(const QByteArray & buffer, const QString & path)
 
     // Enable saving GUIDs
     ui->actionExportDiscoveredGuids->setEnabled(!guidDatabaseFromTreeRecursive(model, model->index(0, 0)).empty());
-
-    // Set current directory
-    currentDir = fileInfo.absolutePath();
-    openImageDir = currentDir;
-
-    // Set current path
-    currentPath = path;
 
     // Update menu
     updateRecentFilesMenu(currentPath);
@@ -1469,10 +1466,10 @@ void UEFITool::clearMessages()
 // is parsed without it
 void UEFITool::bruteForceSearch()
 {
-    if (parsing || parsedImagePath.isEmpty() || !mayLoseChanges())
+    if (parsing || currentPath.isEmpty() || !mayLoseChanges())
         return;
     const QByteArray buffer = parsedImage;
-    const QString path = parsedImagePath;
+    const QString path = currentPath;
     bruteForceRequested = true;
     parseImage(buffer, path);
     bruteForceRequested = false;
