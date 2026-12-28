@@ -2740,8 +2740,9 @@ def long_name_cases(extract, work, data):
             case('patterns', ['find', 'file', patterns], {}, 'body count %s\n1\n\n' % pattern)]
 
 
-def utef_faults(printed, code, image=None, data_path=None, has_info=False):
-    """What is wrong about a stream of UTEF, or an empty text. Without an image it has to say why there is none"""
+def utef_faults(printed, code, image=None, data_path=None, has_info=False, result=None):
+    """What is wrong about a stream of UTEF, or an empty text. Without an image it has to say why there is none.
+    result is the word that its end has to have then, if only one is right"""
     if b'\r' in printed or not printed.endswith(b'\n'):
         return 'wrong line ends'
     try:
@@ -2752,7 +2753,9 @@ def utef_faults(printed, code, image=None, data_path=None, has_info=False):
     if kinds[0] != 'start' or kinds[-1] != 'end' or start['format'] != 'utef' or end['exit_code'] != code:
         return 'wrong start or end'
     if image is None:
-        return '' if kinds == ['start', 'problem', 'end'] and end['exit'] != 'done' else 'not only a problem'
+        if kinds != ['start', 'problem', 'end'] or end['exit'] == 'done':
+            return 'not only a problem'
+        return '' if result in (None, end['exit']) else 'ends with %s' % end['exit']
 
     unfit = utefschema.stream_faults(printed.decode('utf-8'), utefschema.load(REPO))
     if unfit:
@@ -2793,7 +2796,8 @@ def utef_cases(extract, work, path, image):
             refuses('two data files', ['--data', out, '--data', out], 'needs the name of one file'),
             refuses('data file in no folder', ['--data', os.path.join(missing, 'tree.data')], 'cannot write'),
             ('utef: data file over the image', [extract, path, 'utef', '--data', './' + os.path.basename(path)],
-             'stays as it is', {path: image}, utef_faults),
+             'stays as it is', {path: image},
+             lambda printed, code: utef_faults(printed, code, result='wrong-file')),
             refuses('missing image', [], 'cannot read', missing + '.bin')]
 
 

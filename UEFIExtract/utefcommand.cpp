@@ -55,7 +55,7 @@ USTATUS UtefCommand::run(const ParsedImage & image, const UString & imagePath, U
 {
     if (!dataPath.isEmpty() && isSameFile(uToUtf8(dataPath), uToUtf8(imagePath))) {
         problem = usprintf("\"%s\" is the image itself, which stays as it is", dataPath.toLocal8Bit());
-        return U_INVALID_PARAMETER;
+        return U_FILE_WRITE;
     }
     const UtefTreeWriter writer(image, programName, utefVersion(PROGRAM_VERSION), hasInfo);
     UByteArray data;
