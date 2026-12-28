@@ -756,10 +756,12 @@ def has_coreboot_file(image):
 # A part of each reason that a task may be refused for, apart from those that every task can have
 USUAL_REFUSALS = ("isn't what a flash chip holds", "can't be packed again", 'lies in an update capsule')
 NO_ROOM = (' lacks ', ' would move', "can't have another size")
+# A new file can end behind the ranges that hashes cover, and then the free space behind it is one no hash covers
+NO_COVERED_ROOM = (*NO_ROOM, 'Volume has room for another executable')
 REFUSALS = {
-    'driver': NO_ROOM, 'option-rom': NO_ROOM, 'foreign-driver': NO_ROOM, 'larger-microcode': NO_ROOM,
+    'driver': NO_ROOM, 'option-rom': NO_ROOM, 'foreign-driver': NO_COVERED_ROOM, 'larger-microcode': NO_ROOM,
     'microcode-insert': NO_ROOM, 'microcode-remove': (" can't be removed",),
-    'insert': (*NO_ROOM, 'Volume has room for another executable'), 'large-volume': (' lacks ', "can't hold that"),
+    'insert': NO_COVERED_ROOM, 'large-volume': (' lacks ', "can't hold that"),
     'amd-binary': NO_ROOM, 'new-amd-binary': (' lacks ', "can't hold data of another size"),
     'coreboot-module': NO_ROOM, 'coreboot-move': NO_ROOM}
 
