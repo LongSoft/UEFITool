@@ -272,17 +272,28 @@ static UString issuerNameOf(const Certificate & certificate)
 static void followIssuers(const UByteArray & der, const SignedDataParts & parts, const UByteArray & signer,
                           Pkcs7Signature & result)
 {
-    const std::vector<Certificate> certificates = readCertificates(derValueOf(der, parts.certificates));
+    const UByteArray all = derValueOf(der, parts.certificates);
+    std::vector<Certificate> certificates = readCertificates(all);
+    int readSize = 0;
+    for (size_t i = 0; i < certificates.size(); i++)
+        readSize += (int)certificates[i].bytes.size();
+    const bool hasMore = !readCertificates(all.mid(readSize)).empty();
     size_t first = 0;
     while (first < certificates.size() && certificates[first].bytes != signer)
         first++;
+    if (first == certificates.size()) {
+        const std::vector<Certificate> found = readCertificates(signer);
+        certificates.insert(certificates.end(), found.begin(), found.end());
+    }
     const std::vector<Certificate> chain = certificateChainOf(certificates, first);
     if (chain.empty())
         return;
     for (size_t i = 0; i + 1 < chain.size(); i++)
         result.issuers.push_back(issuerNameOf(chain[i]));
-    result.rootMissing = !isSelfIssued(chain.back());
-    if (result.rootMissing)
+    const bool isLastIssued = !isSelfIssued(chain.back());
+    result.tooManyCertificates = isLastIssued && hasMore;
+    result.rootMissing = isLastIssued && !hasMore;
+    if (isLastIssued)
         result.issuers.push_back(issuerNameOf(chain.back()));
     if (chain.size() > 1)
         result.chainResult = verifyCertificateChain(chain);
@@ -296,6 +307,7 @@ static Pkcs7Signature verifySignature(ParserContext & context, const UByteArray 
     result.hashAlgorithm = 0;
     result.notVerified = "the image has too many signatures";
     result.rootMissing = false;
+    result.tooManyCertificates = false;
     result.chainResult = IntegrityResults::NotVerified;
     if (!context.mayVerifySignature())
         return result;
@@ -344,7 +356,10 @@ void addPkcs7Signer(ItemInfo & info, const Pkcs7Signature & signature)
     for (size_t i = 0; i < signature.issuers.size(); i++)
         info.text("Issuer", signature.issuers[i]);
     const size_t missing = signature.rootMissing ? 1 : 0;
-    if (signature.issuers.size() > missing) {
+    if (signature.tooManyCertificates) {
+        info.notVerified("Certificates", "there are too many");
+    }
+    else if (signature.issuers.size() > missing) {
         if (signature.chainResult == IntegrityResults::NotVerified)
             info.notVerified("Certificates", "a kind of signature isn't supported");
         else

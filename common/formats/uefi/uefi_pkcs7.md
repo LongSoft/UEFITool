@@ -75,7 +75,8 @@ followed to the next one, up to a certificate that names itself, the root, or to
   RSASSA-PSS and SHA-256, or with ECDSA on P-384 and SHA-384. Another kind isn't verified. Of several certificates with
   the issuer's name, the one that signed counts.
 - **Root certificate:** "not in the signature" when the last issuer has no certificate here.
-- **At most `MAX_CERTIFICATES` (8)** of the certificates are read.
+- **At most `MAX_CERTIFICATES` (8)** of the certificates are read, besides the one of the signer. When there are more and the issuers
+  end without a root, the root can be among them, and the certificates are "not verified, there are too many".
 
 ## Decisions
 

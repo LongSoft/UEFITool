@@ -287,6 +287,38 @@ TEST_CASE("The issuers of the signer are followed through the certificates in th
     }
 }
 
+TEST_CASE("Certificates behind the ones that are read leave open who issued the last one")
+{
+    const TestChain chain = rsaSha384Chain();
+    const std::vector<std::string> parts = certificatesOf(chain);
+    const std::vector<std::string> others = certificatesOf(rsaIdsChain());
+    REQUIRE(parts.size() == 3);
+    REQUIRE(others.size() == 2);
+    std::string six;
+    for (size_t i = 0; i < MAX_CERTIFICATES - 2; i++)
+        six += others[0];
+    const std::string all = parts[0] + parts[1] + parts[2];
+    const std::string toMiddle = "Signer: Test Signer\nIssuer: Test Middle CA\n";
+    const std::string toRoot = toMiddle + "Issuer: Test Root CA\n";
+    const std::string tooMany = "Certificates: not verified, there are too many\n";
+    const struct {
+        std::string certificates;
+        std::string lines;
+    } cases[] = {
+        { six + all, toRoot + tooMany },                                            // The root is the ninth
+        { six + others[0] + all, toMiddle + tooMany },                              // The middle one is
+        { six + others[0] + others[0] + all, toMiddle + tooMany },                  // The signer is
+        { parts[1] + parts[2] + six + parts[0], toRoot + "Certificates: valid\n" }, // It is, behind its issuers
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const Pkcs7Signature result =
+            verify(signatureBy("Test Middle CA", 1, cases[i].certificates, chain.signature), TEST_SIGNED_TEXT);
+        CHECK(result.result == IntegrityResults::Valid);
+        CHECK(linesOf(result) == cases[i].lines);
+    }
+}
+
 TEST_CASE("A signer that issued its own certificate has no other issuer")
 {
     // The text isn't signed by it, which its certificate doesn't tell

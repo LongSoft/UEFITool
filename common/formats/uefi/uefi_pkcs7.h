@@ -34,6 +34,7 @@ struct Pkcs7Signature {
     // The certificates in the signature that vouch for the signer's
     std::vector<UString> issuers; // From the signer's issuer up. None when the signer issued its own certificate
     bool rootMissing;             // The certificate of the last issuer isn't in the signature
+    bool tooManyCertificates;     // The one of the last issuer can be among those that weren't read
     UINT8 chainResult;            // One of IntegrityResults: whether each certificate is signed by the next one
 };
 
