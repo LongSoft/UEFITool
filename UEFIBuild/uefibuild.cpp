@@ -328,6 +328,8 @@ UINT8 BuilderRun::work()
     if (code != ExitCodes::Done)
         return code;
 
+    if (image.isEmpty())
+        return stopAtFile(arguments.image, " is empty");
     TreeModel model;
     FfsParser parser(&model);
     const USTATUS result = parser.parse(image);

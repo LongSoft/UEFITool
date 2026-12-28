@@ -213,6 +213,12 @@ static int run(int argc, const char* const* argv)
         return fail(U_FILE_OPEN, usprintf("cannot read \"%s\"", path.toLocal8Bit()));
     }
 
+    if (buffer.isEmpty()) {
+        if (isUtef)
+            return failUtef(U_INVALID_PARAMETER, UString("the image is empty"), NULL);
+        return fail(U_INVALID_PARAMETER, usprintf("\"%s\" is empty", path.toLocal8Bit()));
+    }
+
     // Hack to support legacy UEFIDump mode
     if (argc == 3 && !std::strcmp(argv[2], "unpack")) {
         UEFIDumper uefidumper;

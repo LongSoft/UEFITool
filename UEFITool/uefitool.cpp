@@ -1294,6 +1294,8 @@ void UEFITool::openImageFile(QString path)
         problem = tr("Can't open input file for reading");
     else if (inputFile.size() > INT32_MAX)
         problem = tr("The file is too large for an image");
+    else if (inputFile.size() == 0)
+        problem = tr("The file is empty");
     inputFile.close();
     if (problem.isEmpty() && !mayLoseChanges())
         return;

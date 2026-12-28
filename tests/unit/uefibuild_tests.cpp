@@ -526,7 +526,7 @@ TEST_CASE("Files that can't be read, and what isn't an image, are named")
     CHECK(runWith({ folder.image, missing, "--plan" }).code == ExitCodes::WrongFile);
     const Run nothing = runWith({ empty, list, "--plan" });
     CHECK(nothing.code == ExitCodes::WrongFile);
-    CHECK(holds(nothing.err, empty + " can't be read as an image"));
+    CHECK(holds(nothing.err, empty + " is empty"));
     const Run text = runWith({ folder.file("notes.txt", std::string(0x1000, 'n')), list, "--plan" });
     CHECK(text.code == ExitCodes::WrongFile);
     CHECK(holds(text.err, "/notes.txt isn't an image, or holds nothing that is known"));
