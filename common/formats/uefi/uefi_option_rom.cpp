@@ -62,10 +62,42 @@ bool isVideoBios(const UByteArray & data)
         && pcir.BaseClass == PCI_BASE_CLASS_DISPLAY;
 }
 
-// The size stands in the ROM twice, and all its bytes sum up to 0. A ROM with a wrong sum covers the bytes read
-// for it, so that they aren't summed up again for another one in it
+// The size of an EFI image behind another image of the same ROM, or 0 if there is none
+static UINT32 efiRomImageSize(const ByteReader & reader, const UINT32 offset)
+{
+    PCI_EFI_IMAGE_HEADER header;
+    if (!reader.read(offset, header) || header.EfiSignature != PCI_EFI_IMAGE_SIGNATURE)
+        return 0;
+    UINT16 pcirOffset = 0;
+    PCI_DATA_STRUCTURE pcir;
+    if (!readPciDataStructure(reader, offset, pcirOffset, pcir)
+        || pcir.CodeType != PCI_CODE_TYPE_EFI
+        || pcir.ImageLength != header.ImageLength)
+        return 0;
+    const UINT32 size = (UINT32)header.ImageLength * PCI_EXPANSION_ROM_BLOCK_SIZE;
+    return reader.fits(offset, size) ? size : 0;
+}
+
+static UINT32 foundRomImage(RawAreaSearch & search, const UINT32 offset, const UINT32 size)
+{
+    UINT16 pcirOffset = 0;
+    PCI_DATA_STRUCTURE pcir;
+    const bool isLast = !readPciDataStructure(search.reader, offset, pcirOffset, pcir)
+        || (pcir.Indicator & PCI_INDICATOR_LAST_IMAGE) != 0;
+    search.nextRomImage = isLast ? 0 : offset + size;
+    return size;
+}
+
+// The size stands in the ROM twice, and all its bytes sum up to 0, but for an EFI image that isn't the first one
+// of its ROM. A ROM with a wrong sum covers the bytes read for it, so that they aren't summed up again for another
+// one in it
 UINT32 optionRomSize(RawAreaSearch & search, const UINT32 offset)
 {
+    if (offset != 0 && offset == search.nextRomImage) {
+        const UINT32 size = efiRomImageSize(search.reader, offset);
+        if (size != 0)
+            return foundRomImage(search, offset, size);
+    }
     const ByteReader & reader = search.reader;
     UINT8 blocks = 0;
     UINT16 pcirOffset = 0;
@@ -81,7 +113,7 @@ UINT32 optionRomSize(RawAreaSearch & search, const UINT32 offset)
         return 0;
     const UINT8* bytes = reinterpret_cast<const UINT8*>(search.data.constData()) + offset;
     if (calculateSum8(bytes, size) == 0)
-        return size;
+        return foundRomImage(search, offset, size);
     search.covered.ends[CoveringFormats::OptionRom] = offset + size;
     return 0;
 }

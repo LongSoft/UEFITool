@@ -56,9 +56,12 @@ there, both sizes are the same, and all bytes of the ROM sum up to 0.
 
 A ROM with a wrong sum isn't an item, and its bytes aren't read again for another ROM in it.
 
+Right behind an image that isn't the last one of its ROM, an EFI image is taken whatever its sum is, as nothing asks for
+one. It has the signature `PCI_EFI_IMAGE_SIGNATURE` at 4h, and its size in the two bytes at 2h.
+
 ## What is verified
 
-The sum of all bytes, because without it the data aren't taken for a ROM.
+The sum of all bytes, because without it the data aren't taken for a ROM. EFI images behind another one have none.
 
 ## Messages
 
@@ -66,15 +69,12 @@ None.
 
 ## Decisions
 
+- **Each image of a ROM is an item.** A ROM can hold several images behind each other, and the info says whether one is
+  the last.
 - **A video BIOS stays one item.** The [video BIOS table](../intel/intel_vbt.md) in it is a part of the ROM, so the info
   only tells where it is.
 - **The sum includes every byte of the size the ROM states.** A ROM whose sum is wrong stays a part of the padding around
   it.
-
-## Not done yet
-
-A ROM can hold several images behind each other. Each is found on its own, and its info says whether it is the last
-one.
 
 ## Not known
 
@@ -82,4 +82,4 @@ Nothing.
 
 ## For the image builder
 
-A changed ROM needs a new checksum byte, and both sizes have to fit.
+A changed ROM needs a new checksum byte, unless it is an EFI image, and both sizes have to fit.

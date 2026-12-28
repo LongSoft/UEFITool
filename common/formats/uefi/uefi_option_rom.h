@@ -60,6 +60,14 @@ typedef struct PCI_DATA_STRUCTURE_ {
 #define PCI_CODE_TYPE_EFI           0x03
 #define PCI_INDICATOR_LAST_IMAGE    0x80
 
+// An EFI image has its size in two bytes, and another signature behind it. Nothing asks for a sum of its bytes
+#define PCI_EFI_IMAGE_SIGNATURE 0x00000EF1
+typedef struct PCI_EFI_IMAGE_HEADER_ {
+    LE_UINT16 Signature;
+    LE_UINT16 ImageLength; // In blocks
+    LE_UINT32 EfiSignature;
+} PCI_EFI_IMAGE_HEADER;
+
 // Restore previous packing rules
 #pragma pack(pop)
 

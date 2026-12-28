@@ -53,7 +53,8 @@ struct RawAreaSearch {
           reader(searchedData),
           index(item),
           dataOffset(0),
-          placeOnly(false)
+          placeOnly(false),
+          nextRomImage(0)
     { }
 
     bool isCovered(const CoveringFormats::CoveringFormat format, const UINT32 offset) const
@@ -75,6 +76,7 @@ struct RawAreaSearch {
     UModelIndex index; // The item the data belongs to, for messages
     UINT32 dataOffset; // Of the data in the body of that item
     bool placeOnly;    // The search is for a place alone, and adds no messages
+    UINT32 nextRomImage; // Where the image behind one of an option ROM that isn't its last one starts, or 0
     CoveredData covered; // Up to where the data was read already for items that turned out to be none
 };
 
