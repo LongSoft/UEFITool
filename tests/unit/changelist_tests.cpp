@@ -58,7 +58,7 @@ static std::string described(const ChangeList & list)
     for (size_t i = 0; i < list.lines.size(); i++) {
         const ChangeLine & line = list.lines[i];
         const ItemSpec & item = line.item;
-        text += str(usprintf("%u: %u %s %02X %s %X", line.kind, item.kind,
+        text += str(usprintf("%u: %u %s %02X %s %" PRIX64, line.kind, item.kind,
                              str(guidToUString(item.guid, false)).c_str(), item.sectionType,
                              str(item.name).c_str(), item.number));
         for (size_t k = 0; k < item.rows.size(); k++)

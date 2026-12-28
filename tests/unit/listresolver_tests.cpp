@@ -141,6 +141,9 @@ TEST_CASE("Volumes, regions, microcode updates and places are found by what a li
         CAPTURE(cases[i].text);
         CHECK(matchesOf(model, specOf(cases[i].text)) == cases[i].expected);
     }
+    ItemSpec tooLarge = specOf("microcode 906EA");
+    tooLarge.number |= (UINT64)1 << 32; // No update has a CPU ID of more than 32 bits
+    CHECK(matchesOf(model, tooLarge).empty());
     const std::vector<UModelIndex> nested = matchesOf(model, specOf("at 40"));
     REQUIRE(nested.size() == 2);
     CHECK(nested[0] == volume);

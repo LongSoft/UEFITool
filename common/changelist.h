@@ -35,7 +35,7 @@ struct ItemSpec {
     EFI_GUID guid; // Of a file or volume, or of the file of a section
     UINT8 sectionType;
     UString name;             // Of a region
-    UINT32 number;            // An address, or the CPU ID of a microcode update
+    UINT64 number;            // An address, or the CPU ID of a microcode update
     std::vector<UINT32> rows; // Of a path, from the root on
     ItemPointer pointer;      // Of a place
     bool isAll;

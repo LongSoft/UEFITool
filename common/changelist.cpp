@@ -71,12 +71,15 @@ static bool readNumber(const std::string & word, const UINT32 base, UINT32 & num
 }
 
 // An address or CPU ID, which may have the "h" that all programs here show behind one
-static bool readHexNumber(const std::string & word, UINT32 & number)
+static bool readHexNumber(const std::string & word, UINT64 & number)
 {
+    UINT32 found = 0;
     std::string digits = word;
     if (digits.size() > 1 && digits[digits.size() - 1] == 'h')
         digits.erase(digits.size() - 1);
-    return digits.size() <= HEX_DIGITS_32 && readNumber(digits, HEX, number);
+    const bool isRead = digits.size() <= HEX_DIGITS_32 && readNumber(digits, HEX, found);
+    number = found;
+    return isRead;
 }
 
 static bool readGuid(const std::string & word, EFI_GUID & guid)
@@ -606,8 +609,8 @@ std::string itemSpecToText(const ItemSpec & item)
         case ItemSpecKinds::Section:   text = guid + uToUtf8(usprintf(" %02X", item.sectionType)); break;
         case ItemSpecKinds::Volume:    text = "volume " + guid; break;
         case ItemSpecKinds::Region:    text = "region " + uToUtf8(item.name); break;
-        case ItemSpecKinds::Microcode: text = uToUtf8(usprintf("microcode %X", item.number)); break;
-        case ItemSpecKinds::Address:   text = uToUtf8(usprintf("at %X", item.number)); break;
+        case ItemSpecKinds::Microcode: text = uToUtf8(usprintf("microcode %" PRIX64, item.number)); break;
+        case ItemSpecKinds::Address:   text = uToUtf8(usprintf("at %" PRIX64, item.number)); break;
         case ItemSpecKinds::Place:     text = placeToText(item.pointer); break;
         case ItemSpecKinds::Path:
             text = "item ";

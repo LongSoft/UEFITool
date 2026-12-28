@@ -332,10 +332,8 @@ void ChangesReader::readItem(const JsonValue & value, ItemSpec & item)
     }
     else if (fields.has("microcode")) {
         item.kind = ItemSpecKinds::Microcode;
-        UINT64 cpuId = 0;
-        if (!readUtefHex(fields.text("microcode"), cpuId) || cpuId > UINT32_MAX)
+        if (!readUtefHex(fields.text("microcode"), item.number))
             fields.refuseForm("microcode");
-        item.number = (UINT32)cpuId;
     }
     else if (fields.has("guid"))
         readFile(fields, item);

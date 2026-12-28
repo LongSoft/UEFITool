@@ -55,7 +55,7 @@ static std::string inUpperCase(const UString & text)
 }
 
 // Whether a microcode update is for a CPU ID, which can also be given in the long form for AMD's
-static bool isMicrocodeFor(const TreeModel & model, const UModelIndex & index, const UINT32 cpuId)
+static bool isMicrocodeFor(const TreeModel & model, const UModelIndex & index, const UINT64 cpuId)
 {
     UINT32 own = 0;
     if (!microcodeCpuIdOf(model, index, own))
@@ -424,6 +424,7 @@ static ItemSpec specByContents(const TreeModel & model, const UModelIndex & inde
 {
     ItemSpec item;
     VOLUME_RECORD volumeRecord = { };
+    UINT32 cpuId = 0;
     switch (model.type(index)) {
         case Types::File:
             if (fileGuidOf(model, index, item.guid))
@@ -446,8 +447,9 @@ static ItemSpec specByContents(const TreeModel & model, const UModelIndex & inde
             break;
         case Types::IntelMicrocode:
         case Types::AmdMicrocode:
-            if (microcodeCpuIdOf(model, index, item.number))
+            if (microcodeCpuIdOf(model, index, cpuId))
                 item.kind = ItemSpecKinds::Microcode;
+            item.number = cpuId;
             break;
     }
     return item;

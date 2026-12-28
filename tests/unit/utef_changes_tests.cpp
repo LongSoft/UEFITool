@@ -422,7 +422,8 @@ TEST_CASE("a line with a wrong or missing field is refused")
         { keep + "{\"region\":\"ME\"}}", "\"region\" has a wrong value" },
         { keep + "{\"microcode\":\"906EA\"}}", "\"microcode\" has a wrong value" },
         { keep + "{\"microcode\":\"0x0906ea\"}}", "\"microcode\" has a wrong value" },
-        { keep + "{\"microcode\":\"0x1000906ea\"}}", "\"microcode\" has a wrong value" },
+        { keep + "{\"microcode\":\"0xffffffffffffffff\"}}", "" }, // Right, though no update has it
+        { keep + "{\"microcode\":\"0x10000000000000000\"}}", "\"microcode\" has a wrong value" },
         { keep + "{\"volume\":\"8c8ce578-8a3d-4f1c-9935-896185c32dd3\"}}", "\"volume\" has a wrong value" },
         { keep + "{\"region\":\"me\",\"volume\":\"" + guidOf('A') + "\"}}",
           "\"region\" isn't known here, and could be a condition" },
