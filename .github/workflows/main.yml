@@ -267,6 +267,7 @@ jobs:
             cmake -S tests -B build-tests
             cmake --build build-tests --parallel 4
             ctest --test-dir build-tests --output-on-failure
+            EOF
       - name: Upload to artifacts
         uses: actions/upload-artifact@v6
         with:

@@ -119,7 +119,7 @@ JOBS = {
                             'cmake --build build-tests --parallel 4\n'
                             'ctest --test-dir build-tests --output-on-failure\n'
                             'EOF'),
-    ], '36e47a9c74effeaddde812606ebfa7cf6f36ffcab57809fdbf6f38e877340906'),
+    ], '932396121d082d0fe26fee9d56ea3ae1df6afc4a8164d7b3d9be885b9abdd163'),
     'build_release_windows_32': Job('powershell', {'CL': '-MP'}, [
         Step('Create UEFIExtract build directory', TREE,
              'cmake -E make_directory @@workspace@@/build/UEFIExtract'),
