@@ -82,6 +82,8 @@ static UINT8 biosInfoEntrySubtype(const BIOS_INFO_ENTRY & entry)
         return Subtypes::NotInFitBiosInfoEntry;
     if (entry.Attributes & BIOS_INFO_POST_IBB)
         return Subtypes::PostIbbBiosInfoEntry;
+    if (entry.Attributes & BIOS_INFO_NON_IBB)
+        return Subtypes::UnknownBiosInfoEntry;
     return Subtypes::IbbBiosInfoEntry;
 }
 

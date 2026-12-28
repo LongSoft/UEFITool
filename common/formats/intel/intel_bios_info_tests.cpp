@@ -83,6 +83,7 @@ TEST_CASE("A BIOS info table in an executable is an item between paddings, with 
     entries.push_back(biosInfoEntry(INTEL_FIT_TYPE_TXT_POLICY, 0x40, 0, 0xFF400000));
     entries.push_back(std::string(0x10, '\0'));
     entries.push_back(biosInfoEntry(0x30, 0, 0x10, 0xFF500000));
+    entries.push_back(biosInfoEntry(INTEL_FIT_TYPE_BIOS_STARTUP_MODULE, 0x20, 0x10000, 0xFF600000));
     const std::string table = biosInfoTable(entries);
     const UByteArray image = imageWithSection(
         ffsSection(EFI_SECTION_TE, teImageWith(std::string(0x20, '\x5A') + table + std::string(0x30, '\x3C'))));
@@ -100,7 +101,7 @@ TEST_CASE("A BIOS info table in an executable is an item between paddings, with 
     CHECK(model.name(tableItem) == UString("BIOSIF table"));
     CHECK(model.text(tableItem).isEmpty());
     CHECK(model.header(tableItem).size() == 0x10);
-    CHECK(str(model.info(tableItem)).find("\nEntries: 9") != std::string::npos);
+    CHECK(str(model.info(tableItem)).find("\nEntries: 10") != std::string::npos);
 
     const struct {
         const char* name;
@@ -120,6 +121,7 @@ TEST_CASE("A BIOS info table in an executable is an item between paddings, with 
         { "TXT Policy", "Policy", "\nAttributes: 40h (unknown 40h)\n", 1 },
         { "Empty", "Unused", "\nType: 00h (unused)\n", 0 },
         { "Platform Manufacturer 30h", "Unknown", "\nType: 30h (Platform Manufacturer 30h)\n", 1 },
+        { "BIOS Startup Module", "Unknown", "\nAttributes: 20h (non-IBB)\n", 1 },
     };
     const int count = (int)(sizeof(expected) / sizeof(expected[0]));
     REQUIRE(model.rowCount(tableItem) == count);
