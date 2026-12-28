@@ -1484,6 +1484,11 @@ class Timing(unittest.TestCase):
 
 
 class Cli(unittest.TestCase):
+    def test_a_separator_of_lines_inside_of_a_text_splits_no_line(self):
+        lines = ('{"kind":"start","format":"utef"}', '{"kind":"problem","text":"no Na\u2028med"}',
+                 '{"kind":"end","exit":"refused","exit_code":2}')
+        self.assertEqual(harness.utef_faults(''.join(line + '\n' for line in lines).encode(), 2), '')
+
     def test_a_build_that_is_not_there_is_left_out_unless_it_was_asked_for(self):
         with tempfile.TemporaryDirectory() as builds, mock.patch.object(harness, 'BUILDS', builds):
             for name in ('UEFIExtract', 'UEFIBuild'):

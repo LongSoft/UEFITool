@@ -2698,7 +2698,7 @@ def utef_faults(printed, code, image=None, data_path=None, has_info=False):
     if b'\r' in printed or not printed.endswith(b'\n'):
         return 'wrong line ends'
     try:
-        lines = [json.loads(line) for line in printed.decode('utf-8').splitlines()]
+        lines = [json.loads(line) for line in utefschema.lines_of(printed.decode('utf-8'))]
     except ValueError as e:
         return 'not all lines are JSON: %s' % e
     kinds, start, end = [line['kind'] for line in lines], lines[0], lines[-1]

@@ -60,6 +60,8 @@ class Faults(unittest.TestCase):
         self.assertEqual(self.faults(case, Outcome(0, start, '')), ['wrong start or end'])
         note = start + '{"kind":"note"}\n' + stream[len(start):]
         self.assertEqual(self.faults(case, Outcome(0, note, '')), ['line 2: line lacks text'])
+        note = start + '{"kind":"note","text":"Na\u2028med"}\n' + stream[len(start):]
+        self.assertEqual(self.faults(case, Outcome(0, note, '')), [])
         found = self.faults(case, Outcome(0, 'Saved as new.bin\n' + stream, ''))
         self.assertEqual([text.split(':')[0] for text in found], ['not all lines are JSON'])
 

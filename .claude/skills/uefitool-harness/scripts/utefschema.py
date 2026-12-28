@@ -75,10 +75,16 @@ def faults(value, rules, root, place='line'):
     return out
 
 
+def lines_of(text):
+    """The lines of a stream. Only a line feed ends one: str.splitlines also splits at characters that JSON allows
+    inside of a text"""
+    return text.removesuffix('\n').split('\n')
+
+
 def stream_faults(text, schema, limit=3):
     """The first faults of the lines of a stream, with their numbers"""
     out = []
-    for number, line in enumerate(text.splitlines(), 1):
+    for number, line in enumerate(lines_of(text), 1):
         out += ['line %d: %s' % (number, fault) for fault in faults(json.loads(line), schema, schema)]
         if len(out) >= limit:
             break

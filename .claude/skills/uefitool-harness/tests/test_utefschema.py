@@ -43,6 +43,12 @@ class Lines(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'uniqueItems'):
             utefschema.faults([], {'uniqueItems': True}, SCHEMA)
 
+    def test_only_a_line_feed_ends_a_line(self):
+        # JSON allows these inside of a text, and str.splitlines takes each for the end of a line
+        text = json.dumps({'kind': 'note', 'text': 'a\u2028b\u2029c\x85d'}, ensure_ascii=False) + '\n'
+        self.assertEqual(utefschema.stream_faults(text * 2, SCHEMA), [])
+        self.assertEqual(utefschema.lines_of(text * 2), [text[:-1]] * 2)
+
     def test_a_stream_names_its_wrong_lines(self):
         text = '\n'.join(json.dumps(line) for line in ({'kind': 'end'}, {'kind': 'what'}, {'kind': 'note'})) + '\n'
         self.assertEqual(utefschema.stream_faults(text, SCHEMA), ["line 2: line.kind is 'what'",

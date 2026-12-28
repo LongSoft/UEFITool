@@ -213,7 +213,7 @@ def stream_faults(printed, code):
     if '\r' in printed or not printed.endswith('\n'):
         return ['wrong line ends']
     try:
-        lines = [json.loads(line) for line in printed.splitlines()]
+        lines = [json.loads(line) for line in utefschema.lines_of(printed)]
     except ValueError as e:
         return ['not all lines are JSON: %s' % e]
     kinds = [line['kind'] for line in lines]
