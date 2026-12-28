@@ -161,4 +161,34 @@ TEST_CASE("the GUID database names the GUIDs of its file and no others")
     initGuidDatabase(UString(""));
     CHECK(guidDatabaseLookup(listed).isEmpty());
 }
+
+TEST_CASE("the GUID database reads Windows line ends and names with a comma, and exports each name in one line")
+{
+    const char path[] = "databases_tests.csv";
+    {
+        std::ofstream file(path, std::ios::binary | std::ios::trunc);
+        file << "8C8CE578-8A3D-4F1C-9935-896185C32DD3,FFSv2 volume\r\n"
+                "7A9354D9-0468-444A-81CE-0BF617D890DF,Second, with a comma\r\n";
+    }
+    UINT32 entries = 0;
+    initGuidDatabase(path, &entries);
+    CHECK(entries == 2);
+    EFI_GUID first = { };
+    EFI_GUID second = { };
+    REQUIRE(ustringToGuid(UString("8C8CE578-8A3D-4F1C-9935-896185C32DD3"), first));
+    REQUIRE(ustringToGuid(UString("7A9354D9-0468-444A-81CE-0BF617D890DF"), second));
+    CHECK(str(guidDatabaseLookup(first)) == "FFSv2 volume");
+    CHECK(str(guidDatabaseLookup(second)) == "Second, with a comma");
+
+    // A name from an image can have a line end, behind which another GUID would get a name
+    GuidDatabase exported;
+    exported[first] = UString("First\n7A9354D9-0468-444A-81CE-0BF617D890DF,Forged");
+    REQUIRE(guidDatabaseExportToFile(path, exported) == U_SUCCESS);
+    initGuidDatabase(path, &entries);
+    std::remove(path);
+    CHECK(entries == 1);
+    CHECK(str(guidDatabaseLookup(first)) == "First?7A9354D9-0468-444A-81CE-0BF617D890DF,Forged");
+    CHECK(guidDatabaseLookup(second).isEmpty());
+    initGuidDatabase(UString(""));
+}
 }

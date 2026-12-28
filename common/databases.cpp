@@ -63,30 +63,19 @@ static GuidDatabase readGuidDatabase(const UString & path)
     while (!file.eof()) {
         std::string line;
         std::getline(file, line);
+        if (!line.empty() && line[line.size() - 1] == '\r')
+            line.erase(line.size() - 1); // Files made on Windows
 
         // Use sharp symbol as commentary
         if (line.size() == 0 || line[0] == '#')
             continue;
 
-        // GUID and name are comma-separated
-        std::vector<UString> lineParts;
-        std::string::size_type prev = 0;
-        std::string::size_type comma = line.find(',');
-        while (comma != std::string::npos) {
-            lineParts.push_back(UString(line.substr(prev, comma - prev).c_str()));
-            prev = comma + 1;
-            comma = line.find(',', prev);
-        }
-        lineParts.push_back(UString(line.substr(prev).c_str()));
-
-        if (lineParts.size() < 2)
-            continue;
-
+        // The name is all that follows the comma behind the GUID, and can have commas of its own
+        const std::string::size_type comma = line.find(',');
         EFI_GUID guid;
-        if (!ustringToGuid(lineParts[0], guid))
+        if (comma == std::string::npos || !ustringToGuid(uFromUtf8(line.substr(0, comma)), guid))
             continue;
-
-        db[guid] = lineParts[1];
+        db[guid] = uFromUtf8(line.substr(comma + 1));
     }
 
     return db;
@@ -139,7 +128,7 @@ USTATUS guidDatabaseExportToFile(const UString & outPath, GuidDatabase & db)
 {
     std::string text;
     for (GuidDatabase::iterator it = db.begin(); it != db.end(); it++) {
-        text += uToUtf8(guidToUString(it->first, false)) + ',' + uToUtf8(it->second) + '\n';
+        text += uToUtf8(guidToUString(it->first, false)) + ',' + uToUtf8(inOneLine(it->second)) + '\n';
     }
     return writeBufferIntoFile(outPath, UByteArray(text.data(), (int)text.size()), true);
 }
