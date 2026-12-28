@@ -37,6 +37,8 @@ qmake on PATH, and Homebrew's qt@5. The fuzz build uses CC and CXX, Homebrew's L
   extract-compare DIR [--every N] [--sets S,S] [NAME...] [--filter RX]   compare the reports and dumps that the
                                            root build's UEFIExtract writes with those of the one in a folder
                                            that copy-programs made
+  utef-check [--every N] [--sets S,S] [NAME...] [--filter RX]   hold the trees that the root build's UEFIExtract
+                                           writes in UTEF against its schema and the rules on their items
   layout-compare OLD NEW [--show N]        compare the logs that two runs of layout-check --keep-logs left:
                                            built now, fails now, fails for another reason, another image
   tasks-check [--tasks N | --task NAME --task NAME...] [--every N] [--sets S,S] [NAME...] [--filter RX]
@@ -198,7 +200,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bigendian, boottest, buildertool, buildstate, commits, coverage, distill, elfread  # noqa: E402
 import extractcompare, gallery, guicheck  # noqa: E402
 import info_audit, layoutcheck, lint, passes, platforms, rebuildcheck, replacecheck, rewrap  # noqa: E402
-import shape, snapread, steps, taskscheck, unitruns, usagewords, utefschema, vendorcheck  # noqa: E402
+import shape, snapread, steps, taskscheck, unitruns, usagewords, utefschema, uteftree, vendorcheck  # noqa: E402
 import verifier, verifycheck  # noqa: E402
 
 HOME = os.path.expanduser('~')
@@ -969,6 +971,28 @@ def cmd_extract_compare(a):
                     print(line)
     print('extract-compare: %d of %d images differ' % (differ, count) + left_out_text(a, others))
     if differ:
+        sys.exit(1)
+
+
+def cmd_utef_check(a):
+    """Holds the trees that UEFIExtract writes for other programs against the schema and the rules of the format"""
+    require_current([], a.as_built, ['root'])
+    program, schema = console_tool('root', 'UEFIExtract'), utefschema.load(REPO)
+    wrong = count = others = total = 0
+    for set_name, names in chosen_names(a.sets, a.names, a.filter).items():
+        images = part_of_images(a, set_name, names)
+        others += len(names) - len(images)
+        count += len(images)
+        with ProcessPoolExecutor(a.jobs) as pool:
+            results = pool.map(uteftree.check_image, [(program, image, schema) for image in images], chunksize=2)
+            for image, (items, found) in zip(images, results):
+                total += items
+                wrong += bool(found)
+                for line in found and ['%s: %d faults' % (os.path.basename(image), len(found))] + [
+                        '  ' + line for line in found[:a.show]]:
+                    print(line)
+    print('utef-check: %d of %d images with faults, %d items' % (wrong, count, total) + left_out_text(a, others))
+    if wrong or not total:
         sys.exit(1)
 
 
@@ -2733,6 +2757,9 @@ def utef_faults(printed, code, image=None, data_path=None, has_info=False):
     unfit = utefschema.stream_faults(printed.decode('utf-8'), utefschema.load(REPO))
     if unfit:
         return 'against the schema: ' + unfit[0]
+    unfit = uteftree.tree_faults(lines)
+    if unfit:
+        return 'against the rules: ' + unfit[0]
 
     def file_of(data):
         return {'sha256': hashlib.sha256(data).hexdigest(), 'size': len(data)}
@@ -3707,6 +3734,12 @@ def main():
     s.add_argument('--steps', type=int, default=4,
                    help='how many changes to try in each image, up to %d' % LAYOUT_STEPS)
     s = sub.add_parser('extract-compare'); s.add_argument('dir', help='a folder that copy-programs made')
+    s.add_argument('names', nargs='*'); s.add_argument('--filter', metavar='REGEX')
+    s.add_argument('--sets', default='corpus,crafted,fuzzregress')
+    s.add_argument('--every', type=int, default=40, help='take only each Nth image of the corpus')
+    s.add_argument('--jobs', type=int, default=6); s.add_argument('--show', type=int, default=10)
+    s.add_argument('--as-built', action='store_true')
+    s = sub.add_parser('utef-check')
     s.add_argument('names', nargs='*'); s.add_argument('--filter', metavar='REGEX')
     s.add_argument('--sets', default='corpus,crafted,fuzzregress')
     s.add_argument('--every', type=int, default=40, help='take only each Nth image of the corpus')

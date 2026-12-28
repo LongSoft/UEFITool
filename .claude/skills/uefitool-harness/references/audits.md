@@ -78,6 +78,11 @@ Read this when lint or an audit reports something you don't know, when a tool cr
   extract-compare DIR --every 40` names each file that is new, gone or different, and the first line that differs
   in a text. Every difference has to be one the change is for. Never run UEFIExtract on the corpus by hand: it
   follows a link to its image and writes next to the real file, so copy the image first.
+- **Trees in UTEF:** `harness.py utef-check` holds what `UEFIExtract IMAGE utef` writes against the schema and
+  against the rules on items that a schema can't say (`scripts/uteftree.py`): offsets, places, the order of the
+  items, joined data and the items that continue them. Run it after a change to `common/utef/`, to the tree or to
+  a parser that splits an item, once with `--every 40` and with `--every 1` before a release. A new rule of
+  `common/utef/utef.md` on items goes into that script, with a test that breaks it.
 
 ## Warnings about what is missing
 
