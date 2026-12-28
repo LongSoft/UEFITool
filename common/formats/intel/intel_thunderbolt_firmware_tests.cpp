@@ -256,7 +256,8 @@ TEST_CASE("The signature of Thunderbolt firmware covers all but the places of it
         REQUIRE(parser.parse(chip(firmware)) == U_SUCCESS);
         const UModelIndex item = firstItem(model, Types::ThunderboltFirmware);
         REQUIRE(item.isValid());
-        const char* const ranges[] = { "0h+9h", "Ah+206h", "23Ah+DD6h", "1094h+7Ch", "1218h+1F8h", "1514h+2ECh" };
+        const char* const ranges[] = { "0h+9h",     "Ah+206h",    "23Ah+DD6h", "1014h+80h",
+                                       "1094h+7Ch", "1218h+1F8h", "1514h+2ECh" };
         std::string expected;
         for (size_t j = 0; j < sizeof(ranges) / sizeof(ranges[0]); j++)
             expected += std::string("SHA-256 signature valid ") + ranges[j] + " own 1414h+100h\n";

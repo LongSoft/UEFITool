@@ -290,9 +290,12 @@ static bool startsEarlier(const ItemRange & first, const ItemRange & second)
     return first.offset < second.offset;
 }
 
-// What lies between the places in the signed part
-static std::vector<ItemRange> coveredRanges(std::vector<ItemRange> places, const UINT32 signedSize)
+// What the signature covers: what lies between the places in the signed part, and the header, which is in one of
+// the places, but is hashed in front of the rest
+static std::vector<ItemRange> coveredRanges(std::vector<ItemRange> places, const SignatureParts & parts)
 {
+    const UINT32 signedSize = parts.signedSize;
+    const bool hasPlaces = !places.empty();
     std::sort(places.begin(), places.end(), startsEarlier);
     const ItemRange end = { signedSize, 0 };
     places.push_back(end);
@@ -304,6 +307,11 @@ static std::vector<ItemRange> coveredRanges(std::vector<ItemRange> places, const
             covered.push_back(range);
         }
         start = std::max(start, places[i].offset + places[i].size);
+    }
+    if (hasPlaces) {
+        const ItemRange header = { parts.headerOffset, (UINT32)sizeof(parts.header) };
+        covered.push_back(header);
+        std::sort(covered.begin(), covered.end(), startsEarlier);
     }
     return covered;
 }
@@ -406,7 +414,7 @@ USTATUS parseIntelThunderboltFirmware(ParserContext & context, const UByteArray 
 
     const UModelIndex index = addControllerFirmware(context, data, localOffset, parent, item);
     const ItemRange own = { parts.signatureOffset, (UINT32)signedBy.signature.size() };
-    addSignatureRecords(context, index, coveredRanges(places, parts.signedSize), signedBy.algorithm, result, own);
+    addSignatureRecords(context, index, coveredRanges(places, parts), signedBy.algorithm, result, own);
     // The firmware of the USB-C controller can lie in it
     (void)parseRawArea(context, index);
     return U_SUCCESS;
