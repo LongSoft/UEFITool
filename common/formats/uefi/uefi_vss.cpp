@@ -171,6 +171,17 @@ static bool isAuthenticated(const VSS_VARIABLE_HEADER & header)
         || areSizesUnwritten;
 }
 
+// The size of a name in UCS-2 with the zero at its end, or all of the bytes if there is none
+static UINT32 sizeUpToZero(const ByteReader & reader, const UINT32 offset, const UINT32 maxSize)
+{
+    UINT16 letter = 0;
+    for (UINT32 size = sizeof(letter); size <= maxSize; size += sizeof(letter)) {
+        if (reader.read(offset + size - sizeof(letter), letter) && letter == 0)
+            return size;
+    }
+    return maxSize;
+}
+
 // The name of an Intel variable has no size, and ends with a zero in front of the data
 static bool readIntelVariable(const UByteArray & variables, const UINT32 offset, VssVariable & variable)
 {
@@ -184,8 +195,7 @@ static bool readIntelVariable(const UByteArray & variables, const UINT32 offset,
     variable.subtype = Subtypes::IntelVssEntry;
     variable.guid = header.VendorGuid;
     variable.name = uFromUcs2(variables.constData() + offset + sizeof(header), restSize);
-    const UINT32 nameSize =
-        std::min<UINT32>(((UINT32)variable.name.length() + 1) * (UINT32)sizeof(UINT16), restSize);
+    const UINT32 nameSize = sizeUpToZero(reader, offset + (UINT32)sizeof(header), restSize);
     variable.headerSize = (UINT32)sizeof(header) + nameSize;
     variable.dataSize = restSize - nameSize;
     return true;

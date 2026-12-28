@@ -424,6 +424,24 @@ TEST_CASE("The name of an Intel variable ends with the variable when it has no z
     }
 }
 
+TEST_CASE("The name of an Intel variable is as long as its letters are in the store, whatever letters they are")
+{
+    VSS_INTEL_VARIABLE_HEADER header = { };
+    header.State = NVRAM_VSS_INTEL_VARIABLE_VALID;
+    // One letter takes one byte in UTF-8, one two and one three
+    const std::string name("S\0\xE9\0\xAC\x20\0\0", 8);
+    header.TotalSize = (UINT32)(sizeof(header) + name.size() + 8);
+    const UByteArray image = toBytes(nvramVolume(storeOf("$VSS", variableOf(header, name + "contents"))));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex variable = model.index(0, 0, firstItem(model, Types::VssStore));
+    REQUIRE(variable.isValid());
+    CHECK(str(model.text(variable)) == "S\xC3\xA9\xE2\x82\xAC");
+    CHECK(model.headerSize(variable) == sizeof(header) + name.size());
+    CHECK(model.body(variable) == toBytes("contents"));
+}
+
 TEST_CASE("A variable that runs past the end of its store has a message, and those before it are kept")
 {
     VSS_AUTH_VARIABLE_HEADER auth = { };
