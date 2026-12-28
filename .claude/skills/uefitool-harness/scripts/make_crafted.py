@@ -70,18 +70,29 @@ def capsule_with_unparseable_image():
         '0000000000000002000000000008000000000011000002000000')
 
 
-# Base images of the crafted images made from corpus images, by SHA-256
-EVSA_BASE = '92d36980ae6619b64f2288f3fc0da8a934e1a1977b2c5d9a4e8123c3db13bbf8'
-INSYDE_BASE = '9a12db4381ce5ee989716e7dae0fce6fbc25d4f38e9530a1b364b0a07009f0df'
-FLASH_MAP_VARIABLE_BASE = '0000000000000000000000000000000000000000000000000000000000000000'
+# The file of the corpus that gives the SHA-256 of each base image, a corpus image that crafted ones are made from.
+# The repository names no image of a corpus, by its hash either.
+BASE_IMAGES = os.path.join('crafted', 'base-images.json')
+EVSA_BASE = 'evsa'
+INSYDE_BASE = 'insyde'
+FLASH_MAP_VARIABLE_BASE = 'flash-map-variable'
 
 
-def corpus_image(corpus, sha256):
-    """The path of the corpus image with this SHA-256, from corpus.json, or None."""
+def read_json(path):
+    """The content of a JSON file, or None"""
     try:
-        records = json.load(open(os.path.join(corpus, 'corpus.json')))
+        with open(path, encoding='utf-8') as f:
+            return json.load(f)
     except (OSError, ValueError):
         return None
+
+
+def corpus_image(corpus, base):
+    """The path of the corpus image that BASE_IMAGES gives for this base, or None. corpus.json has its name."""
+    sha256 = (read_json(os.path.join(corpus, BASE_IMAGES)) or {}).get(base)
+    if not sha256:
+        return None
+    records = read_json(os.path.join(corpus, 'corpus.json')) or []
     names = [r['name'] for r in records if r.get('sha256') == sha256]
     return os.path.join(corpus, 'images', names[0]) if names else None
 
@@ -1460,7 +1471,7 @@ def builders(corpus):
         if corpus_image(corpus, source):
             images[name] = lambda build=build: build(corpus)
         else:
-            print(f'{name}: skipped, its base image is not in the corpus')
+            print(f'{name}: skipped, {BASE_IMAGES} names no image of the corpus for "{source}"')
     return images
 
 

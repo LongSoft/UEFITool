@@ -16,7 +16,8 @@ Real firmware images, kept local because they are vendor binaries: never commit 
   downloads/       original downloads, projects-picked/ for samples from other sources
   extracted/       unpacked archives, one fresh directory per archive (nothing is ever executed)
   snapshots/       baselines per backend
-  crafted/         images/, snapshots/ and README.md (which image pins down which fix)
+  crafted/         images/, snapshots/, README.md (which image pins down which fix) and base-images.json
+                   (name -> sha256 of the images that crafted ones are made from)
   fuzz-regressions/  images/ and snapshots/ of former fuzzer findings
 ~/UEFITool-corpus-tools/      (UEFITOOL_CORPUS_TOOLS)
   BIOSUtilities/   a clone of platomav/BIOSUtilities

@@ -22,8 +22,8 @@ compression or signature scheme, whose support waits for one (AGENTS.md, real sa
    whose behavior it pins down: the fix, or an earlier commit when the image pins behavior added before it.
    The hash only exists once that commit is made, and a reword of the branch changes it.
 
-- Images made from a corpus image find it by SHA-256 through `corpus.json`, so no corpus file name is in the
-  repository.
+- Images made from a corpus image find it through `crafted/base-images.json` of the corpus, which gives a SHA-256
+  for each name the script uses. The repository holds neither the file name nor the hash of a corpus image.
 - Follow format rules read from a build tool's source, and write the image in `make_crafted.py`; don't build or
   run third-party build tools for it. Name in a comment what each offset of a research table points at.
 - A parser fix that reads a layout in another way also needs `check --sets crafted`. The script can have the same

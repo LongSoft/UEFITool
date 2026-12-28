@@ -3,6 +3,7 @@ have them, and corpus-based images are skipped without the corpus. Run: harness.
 import contextlib
 import hashlib
 import io
+import json
 import os
 import shutil
 import struct
@@ -54,6 +55,31 @@ class Images(unittest.TestCase):
             self.assertEqual(build(other)[0], self.hashes)
         finally:
             shutil.rmtree(other)
+
+
+class BaseImages(unittest.TestCase):
+    """The images some crafted ones are made from are named in the corpus, never in the script"""
+    def setUp(self):
+        self.corpus = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.corpus)
+        os.makedirs(os.path.join(self.corpus, 'crafted'))
+        self.write('corpus.json', [{'name': 'one.bin', 'sha256': '11' * 32},
+                                   {'name': 'two.bin', 'sha256': '22' * 32}])
+
+    def write(self, name, content):
+        with open(os.path.join(self.corpus, name), 'w') as f:
+            json.dump(content, f)
+
+    def test_a_base_image_is_found_by_the_file_of_the_corpus(self):
+        self.write(make_crafted.BASE_IMAGES, {'evsa': '22' * 32})
+        found = make_crafted.corpus_image(self.corpus, 'evsa')
+        self.assertEqual(found, os.path.join(self.corpus, 'images', 'two.bin'))
+
+    def test_an_image_nothing_names_is_not_there(self):
+        self.assertIsNone(make_crafted.corpus_image(self.corpus, 'evsa'))
+        self.write(make_crafted.BASE_IMAGES, {'insyde': '22' * 32, 'evsa': '33' * 32})
+        self.assertIsNone(make_crafted.corpus_image(self.corpus, 'flash-map-variable'))
+        self.assertIsNone(make_crafted.corpus_image(self.corpus, 'evsa'))
 
 
 class Options(unittest.TestCase):
