@@ -265,6 +265,25 @@ TEST_CASE("The patches of a section are one change, and those that find nothing 
     CHECK(outside.problems[0].line == 1);
 }
 
+TEST_CASE("A patch line changes all sections that fit, or those that it says")
+{
+    const std::string a = fileWith('A', 0x20);
+    const Parsed image(volumeOf(a, fileWith('B', 0x20), padFile(0x100)) + volumeOf(a, padFile(0x100)));
+    const std::string patch = " P:41:42";
+    const std::string sections = guidOf('A') + " 19";
+    CHECK(resolved(image, sections + patch).changes.size() == 2);
+    CHECK(resolved(image, sections + " all" + patch).changes.size() == 2);
+    const std::vector<UModelIndex> both = matchesOf(image.model, specOf(sections));
+    REQUIRE(both.size() == 2);
+    const ResolvedList second = resolved(image, sections + " 2/2" + patch);
+    REQUIRE(second.changes.size() == 1);
+    CHECK(second.changes[0].index == both[1]);
+    // A line that says which one it means has to find it
+    CHECK(holds(textsOf(resolved(image, sections + " 2/3" + patch).problems), "1 2 items fit"));
+    CHECK(holds(textsOf(resolved(image, guidOf('C') + " 19 all" + patch).problems), "isn't in the image"));
+    CHECK(resolved(image, guidOf('C') + " 19" + patch + "\nremove " + guidOf('B')).problems.empty());
+}
+
 TEST_CASE("A line names the raw file or section that holds an image as any other")
 {
     const std::string pe = peWithSection();

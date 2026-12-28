@@ -124,6 +124,14 @@ static bool readChoice(const std::string & word, ItemSpec & item)
     return which >= 1 && which <= count;
 }
 
+// Whether a word can only be meant as a choice, even if it is none that can be done, such as 3/2
+static bool looksLikeChoice(const std::string & word)
+{
+    static const char digits[] = "0123456789";
+    const bool hasBoth = word.find('/') != std::string::npos && word.find_first_of(digits) != std::string::npos;
+    return word == "all" || (hasBoth && word.find_first_not_of(std::string(digits) + "/") == std::string::npos);
+}
+
 static bool readRows(const std::string & word, std::vector<UINT32> & rows)
 {
     size_t start = 0;
@@ -302,7 +310,8 @@ bool LineReader::readPatch(const std::string & patchText, BytePatch & patch)
     return true;
 }
 
-// Lines of the older patch files, whose reader skipped what it didn't know
+// Lines of the older patch files, whose reader skipped what it didn't know. A choice isn't skipped, or the patches
+// would change more sections than the line says
 void LineReader::readPatches()
 {
     if (words.size() < FEWEST_PATCH_WORDS) {
@@ -317,9 +326,21 @@ void LineReader::readPatches()
         addProblem(word(1) + " isn't the type of a section, which is a hex number of two digits");
         return;
     }
-    for (size_t i = 2; i < words.size(); i++) {
+    next = 2;
+    line.item.isAll = take("all", 0);
+    if (!line.item.isAll && readChoice(word(next), line.item))
+        next++;
+    if (wordsLeft() == 0)
+        addNote("The line is skipped, as it has no patch");
+    for (size_t i = next; i < words.size(); i++) {
         const std::string patchText = word(i);
         const std::string begin = patchText.substr(0, 2);
+        if (looksLikeChoice(patchText)) {
+            addProblem(patchText
+                       + " doesn't say which sections to patch. That stands once behind their type, such as "
+                         "2/3 for the second one of three, or \"all\"");
+            return;
+        }
         if (begin != "P:" && begin != "O:") {
             addNote(patchText + " is skipped, as patches begin with P: or O:");
             continue;

@@ -108,6 +108,8 @@ TEST_CASE("Every form of a line is read with all it says")
         { "remove item 0.12.3", "6: 7" + none + " 0.0.12.3 0 0/0 []" },
         { GUID_TEXT + " 10 P:75.8:EB.8", "0: 2 " + GUID_TEXT + " 10  0 0 0/0 [] 1:0:75.8:EB.8" },
         { GUID_TEXT + " 10 O:1f:EB P:00:01", "0: 2 " + GUID_TEXT + " 10  0 0 0/0 [] 0:1F::EB 1:0:00:01" },
+        { GUID_TEXT + " 10 2/3 P:75:EB", "0: 2 " + GUID_TEXT + " 10  0 0 2/3 [] 1:0:75:EB" },
+        { GUID_TEXT + " 10 all P:75:EB", "0: 2 " + GUID_TEXT + " 10  0 1 0/0 [] 1:0:75:EB" },
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         CAPTURE(cases[i].line);
@@ -166,9 +168,16 @@ TEST_CASE("One list reads alike with the line ends, marks and spaces of any edit
 
 TEST_CASE("What the old tool skipped in patches is skipped with a note")
 {
-    const ReadList read(GUID_TEXT + " 10\n" + GUID_TEXT + " 10 P:75:EB X:1:2 O:4:00 junk\n" + GUID_TEXT + "\n");
+    const ReadList read(GUID_TEXT
+                        + " 10\n"
+                        + GUID_TEXT
+                        + " 10 P:75:EB X:1:2 O:4:00 // junk\n"
+                        + GUID_TEXT
+                        + "\n"
+                        + GUID_TEXT
+                        + " 10 1/2\n");
     CHECK(read.problems.empty());
-    REQUIRE(ReadList::linesOf(read.notes) == "1 2 2 3 ");
+    REQUIRE(ReadList::linesOf(read.notes) == "1 2 2 2 3 4 ");
     REQUIRE(read.list.lines.size() == 1);
     REQUIRE(read.list.lines[0].patches.size() == 2);
     CHECK(read.list.lines[0].patches[0].isPattern);
@@ -208,6 +217,12 @@ TEST_CASE("What doesn't fit is a problem of its line, and the others are still r
         "image 0001",
         "image",
         GUID_TEXT + " 1G P:75:EB",
+        GUID_TEXT + " 10 0/2 P:75:EB", // Nobody who wants one section gets all of them patched
+        GUID_TEXT + " 10 3/2 P:75:EB",
+        GUID_TEXT + " 10 1/ P:75:EB",
+        GUID_TEXT + " 10 all 1/2 P:75:EB",
+        GUID_TEXT + " 10 P:75:EB 1/2",
+        GUID_TEXT + " 10 P:75:EB all",
         GUID_TEXT + " 10 P:7:E", // Odd digits
         GUID_TEXT + " 10 P:75:EBA",
         GUID_TEXT + " 10 P:7G:EB",
