@@ -37,6 +37,8 @@ TEST_CASE("Dell's SIST block is an item of its volume, and only version 1 of it 
     block = std::string(0x40, '\xA5') + block + std::string(0x1000 - block.size(), '\0');
     std::string first = block;
     put(first, 0x44, 1, 4);
+    std::string third = block;
+    put(third, 0x44, 3, 4);
     const std::string notBlank = block.substr(0, block.size() - 1) + "x";
 
     const struct {
@@ -45,6 +47,8 @@ TEST_CASE("Dell's SIST block is an item of its volume, and only version 1 of it 
     } cases[] = {
         { block,
           "Version: 2\nData size: 810h (2064)\nSignature: not verified, how version 2 is signed isn't known\n" },
+        { third,
+          "Version: 3\nData size: 810h (2064)\nSignature: not verified, how version 3 is signed isn't known\n" },
         { first, "Version: 1\nData size: 810h (2064)\nSignature: invalid\n" },
         { notBlank, NULL },
     };

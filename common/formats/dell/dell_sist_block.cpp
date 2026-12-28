@@ -46,8 +46,10 @@ USTATUS parseDellSistBlock(ParserContext & context, const UByteArray & data, con
     ItemInfo info;
     info.number("Version", header.Version);
     info.size("Data size", header.Size);
-    if (!isSigned)
-        info.notVerified("Signature", "how version 2 is signed isn't known");
+    if (!isSigned) {
+        const UString reason = usprintf("how version %u is signed isn't known", (UINT32)header.Version);
+        info.notVerified("Signature", reason.toLocal8Bit());
+    }
     const UINT32 headerSize = DELL_SIGNATURE_SIZE + sizeof(header);
     const UModelIndex index =
         context.model->addItem(localOffset, Types::DellSistBlock, 0, UString("Dell SIST block"), UString(),
