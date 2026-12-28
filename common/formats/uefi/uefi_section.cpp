@@ -1271,7 +1271,6 @@ USTATUS parseRawSectionBody(ParserContext & context, const UModelIndex & index)
     }
     if (parentFileGuid == PHOENIX_EVSA_FILE_GUID) {
         model->setText(parentFile, UString("Phoenix NVRAM EVSA"));
-        context.addPin(parentFile, PinReasons::WrittenAtRunTime);
         return parseNvramStores(context, index);
     }
     if (isAmiHashFile(parentFileGuid))

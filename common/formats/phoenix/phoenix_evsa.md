@@ -16,7 +16,9 @@ refers to entries with them, which other variables can share.
 
 ## Where it is
 
-In NVRAM volumes, often several behind each other.
+- In NVRAM volumes, often several behind each other. The flash map leads to them.
+- In the raw section of the file DAB78572-E8D1-4C3F-9A1E-F27E9CAF686D, which it fills. That store holds the default
+  settings, so firmware only reads it, and the file can move.
 
 ## Example
 

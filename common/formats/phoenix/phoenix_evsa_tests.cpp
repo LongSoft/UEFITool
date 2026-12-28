@@ -112,7 +112,7 @@ static bool holds(const TreeModel & model, const UModelIndex & index, const std:
     return str(model.info(index)).find(text) != std::string::npos;
 }
 
-TEST_CASE("A file with a store is pinned, as firmware writes to it where it is")
+TEST_CASE("The file with the default settings holds a store and can move, as firmware only reads it")
 {
     const std::string guid(PHOENIX_EVSA_FILE_GUID.constData(), sizeof(EFI_GUID));
     const std::string guids[] = { guid, std::string(sizeof(EFI_GUID), '\x61') };
@@ -124,10 +124,9 @@ TEST_CASE("A file with a store is pinned, as firmware writes to it where it is")
         TreeModel model;
         FfsParser parser(&model);
         REQUIRE(parser.parse(image) == U_SUCCESS);
-        // Only the file with the GUID of a store holds one, and only that file is pinned
-        const int stores = i == 0 ? 1 : 0;
-        CHECK(countItems(model, Types::EvsaStore) == stores);
-        CHECK(pinCount(model, firstItem(model, Types::File), PinReasons::WrittenAtRunTime) == (size_t)stores);
+        // Another file with the same data holds none
+        CHECK((countItems(model, Types::EvsaStore) == 1) == (i == 0));
+        CHECK(pinCount(model, firstItem(model, Types::File), PinReasons::WrittenAtRunTime) == 0);
     }
 }
 
