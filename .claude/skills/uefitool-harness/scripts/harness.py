@@ -2610,9 +2610,10 @@ def cmd_same_code(a):
         verdict = 'does not differ from' if same else 'differs from'
         print('same-code: %s %s %s:%s in more than layout' % (a.file, verdict, a.ref, a.as_path))
         sys.exit(0 if same else 1)
-    paths = lint.own_sources(REPO)
-    changed = subprocess.run(['git', 'diff', '--name-only', a.ref, '--'] + paths, cwd=REPO, capture_output=True,
-                             text=True, check=True).stdout.split()
+    # Asked of git and not of the folders, which don't show what was deleted
+    names = subprocess.run(['git', 'diff', '--name-only', '--no-renames', '-z', a.ref], cwd=REPO,
+                           capture_output=True, text=True, check=True).stdout.split('\0')
+    changed = [name for name in names if lint.is_own_source(name)]
     differ = []
     for p in changed:
         old = subprocess.run(['git', 'show', '%s:%s' % (a.ref, p)], cwd=REPO, capture_output=True, text=True,

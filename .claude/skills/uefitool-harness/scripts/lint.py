@@ -93,6 +93,12 @@ BYTE_TYPES = {'char', 'UINT8', 'INT8', 'CHAR8', 'BOOLEAN', 'uint8_t', 'int8_t', 
 PACKED = re.compile(r'#pragma\s+pack\s*\(\s*push\s*,\s*1\s*\)(.*?)#pragma\s+pack\s*\(\s*pop\s*\)', re.S)
 
 
+def is_own_source(path):
+    """Whether a repo-relative path is one of the project's own C and C++ sources"""
+    return (path.startswith(tuple(d + '/' for d in DIRS)) and path.endswith(('.cpp', '.h', '.c'))
+            and not SKIP.search(path))
+
+
 def own_sources(repo):
     """Repo-relative paths of the project's own C and C++ sources"""
     out = []
@@ -100,7 +106,7 @@ def own_sources(repo):
         for root, _, files in os.walk(os.path.join(repo, d)):
             for f in files:
                 path = os.path.relpath(os.path.join(root, f), repo)
-                if f.endswith(('.cpp', '.h', '.c')) and not SKIP.search(path):
+                if is_own_source(path):
                     out.append(path)
     return sorted(out)
 

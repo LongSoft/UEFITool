@@ -1856,6 +1856,35 @@ class CompileStaged(unittest.TestCase):
             self.assertEqual(self.compile([], [])[1], 0)
 
 
+class SameCode(unittest.TestCase):
+    def test_sources_that_changed_came_or_went_are_named(self):
+        with tempfile.TemporaryDirectory() as repo:
+            files = {'common/a.cpp': 'int a;\n', 'common/b.cpp': 'int b;\n', 'common/c.cpp': 'int c;\n',
+                     'common/third-party/d.c': 'int d;\n', 'common/e.md': 'A page\n'}
+            for name, text in files.items():
+                os.makedirs(os.path.dirname(os.path.join(repo, name)), exist_ok=True)
+                with open(os.path.join(repo, name), 'w') as f:
+                    f.write(text)
+            git = lambda *args: harness.run(['git', '-C', repo] + list(args)).stdout.strip()
+            git('init', '-q')
+            git('add', '-A')
+            before = git('write-tree')
+            with open(os.path.join(repo, 'common', 'a.cpp'), 'w') as f:
+                f.write('int  a;\n')
+            # The same bytes under a new name, which git would show as one renamed file
+            os.rename(os.path.join(repo, 'common', 'b.cpp'), os.path.join(repo, 'common', 'new.cpp'))
+            for name in ('common/third-party/d.c', 'common/e.md'):
+                os.remove(os.path.join(repo, name))
+            git('add', '-A')
+            with mock.patch.object(harness, 'REPO', repo), contextlib.redirect_stdout(io.StringIO()) as out, \
+                    self.assertRaises(SystemExit) as end:
+                harness.cmd_same_code(argparse.Namespace(ref=before, file=None))
+        self.assertEqual(end.exception.code, 1)
+        self.assertEqual(out.getvalue().splitlines()[:-1], ['differs: common/b.cpp (added or removed)',
+                                                            'differs: common/new.cpp (added or removed)'])
+        self.assertIn('3 files changed', out.getvalue())
+
+
 class NothingChecked(unittest.TestCase):
     """A check that looked at nothing is no pass"""
     def setUp(self):
