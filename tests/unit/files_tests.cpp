@@ -26,6 +26,7 @@
 #include "../../common/files.h"
 #include "../../common/filesystem.h"
 #include "image_helpers.h"
+#include "parsed_image.h"
 #include "test_folder.h"
 #include "unit_tests.h"
 
@@ -118,9 +119,9 @@ TEST_CASE("A file that has the other name already stays as it was")
 TEST_CASE("Files that belong together are written both or not at all")
 {
     TestFolder folder(FOLDER);
-    const NewFile first = { folder.file("a.bin", "old"), toBytes("new") };
-    const NewFile second = { folder.file("b.bin"), toBytes("more") };
-    const NewFile wrong = { FOLDER, toBytes("abc") };
+    const NewFile first = { folder.file("a.bin", "old"), toBytes("new"), false };
+    const NewFile second = { folder.file("b.bin"), toBytes("more"), false };
+    const NewFile wrong = { FOLDER, toBytes("abc"), false };
     std::vector<NewFile> files;
     CHECK(writeFiles(files));
     files.push_back(first);
@@ -133,13 +134,88 @@ TEST_CASE("Files that belong together are written both or not at all")
     CHECK(contentOf(second.name) == "more");
 }
 
+TEST_CASE("A new file under a name that the program made up never replaces another one")
+{
+    TestFolder folder(FOLDER);
+    const std::string taken = folder.file("a.1.bin", "from somebody else");
+    const NewFile list = { folder.file("a", "old list"), toBytes("new list"), false };
+    const NewFile onTaken = { taken, toBytes("data"), true };
+    const NewFile onFree = { folder.file("a.2.bin"), toBytes("data"), true };
+    CHECK_FALSE(writeFiles({ onTaken, list }));
+    CHECK_FALSE(writeFiles({ onFree, onTaken, list }));
+    CHECK(contentOf(taken) == "from somebody else");
+    CHECK(contentOf(list.name) == "old list");
+    CHECK_FALSE(isThere(onFree.name));
+    CHECK(writeFiles({ onFree, list }));
+    CHECK(contentOf(onFree.name) == "data");
+    CHECK(contentOf(list.name) == "new list");
+    // One that can't get its own bytes leaves no empty file either
+    const FileRename withoutFile = { folder.file("missing.bin"), folder.file("a.3.bin"), true };
+    CHECK_FALSE(renameFiles(std::vector<FileRename>(1, withoutFile)));
+    CHECK_FALSE(isThere(withoutFile.to));
+}
+
+TEST_CASE("A file below a folder is read only if nothing on the way is a link")
+{
+    TestFolder folder(FOLDER);
+    folder.file("a.bin", "abc");
+    folder.file("empty.bin", "");
+    UByteArray bytes;
+    std::string problem;
+    CHECK(readFileBelow(FOLDER, "a.bin", bytes, problem));
+    CHECK(textOf(bytes) == "abc");
+    CHECK(readFileBelow(std::string(FOLDER) + "/", "a.bin", bytes, problem));
+    CHECK(readFileBelow(".", std::string(FOLDER) + "/a.bin", bytes, problem));
+    CHECK(textOf(bytes) == "abc");
+    CHECK(readFileBelow(FOLDER, "empty.bin", bytes, problem));
+    CHECK(bytes.isEmpty());
+    CHECK(problem == "");
+    for (const char* const wrong : { "missing.bin", "missing/a.bin", "a.bin/b" }) {
+        CAPTURE(wrong);
+        CHECK_FALSE(readFileBelow(FOLDER, wrong, bytes, problem));
+        CHECK(problem == " can't be read");
+    }
+    CHECK_FALSE(readFileBelow(".", FOLDER, bytes, problem)); // A folder has no bytes
+    CHECK(problem == " can't be read");
+    CHECK_FALSE(readFileBelow(std::string(FOLDER) + "/missing", "a.bin", bytes, problem));
+}
+
+#if !defined(_WIN32)
+
+TEST_CASE("A link in the name of a file below a folder is refused, and one in front of the folder isn't")
+{
+    TestFolder folder(FOLDER);
+    const std::string file = folder.file("a.bin", "abc");
+    const std::string toFile = folder.file("link.bin");
+    const std::string toFolder = folder.file("folder");
+    const std::string pipe = folder.file("pipe");
+    REQUIRE(symlink("a.bin", toFile.c_str()) == 0);
+    REQUIRE(symlink(".", toFolder.c_str()) == 0);
+    REQUIRE(mkfifo(pipe.c_str(), S_IRUSR | S_IWUSR) == 0);
+    UByteArray bytes;
+    std::string problem;
+    for (const char* const wrong : { "link.bin", "folder/a.bin" }) {
+        CAPTURE(wrong);
+        CHECK_FALSE(readFileBelow(FOLDER, wrong, bytes, problem));
+        CHECK(problem == " is behind a link, which could lead out of the folder of the list");
+    }
+    CHECK(readFileBelow(toFolder, "a.bin", bytes, problem));
+    // It would wait for somebody who writes to the pipe
+    CHECK_FALSE(readFileBelow(FOLDER, "pipe", bytes, problem));
+    CHECK(problem == " can't be read");
+    for (const std::string & name : { toFile, toFolder, pipe })
+        CHECK(removeFile(name));
+}
+
+#endif
+
 TEST_CASE("If the last file can't get its name, those in front of it give theirs back")
 {
     TestFolder folder(FOLDER);
-    const FileRename replacing = { folder.file("a.new", "new"), folder.file("a.bin", "old") };
-    const FileRename adding = { folder.file("b.new", "more"), folder.file("b.bin") };
-    const FileRename onFolder = { folder.file("c.new", "last"), FOLDER };
-    const FileRename withoutFile = { folder.file("missing.bin"), folder.file("d.bin", "older") };
+    const FileRename replacing = { folder.file("a.new", "new"), folder.file("a.bin", "old"), false };
+    const FileRename adding = { folder.file("b.new", "more"), folder.file("b.bin"), false };
+    const FileRename onFolder = { folder.file("c.new", "last"), FOLDER, false };
+    const FileRename withoutFile = { folder.file("missing.bin"), folder.file("d.bin", "older"), false };
     const FileRename wrong[] = { onFolder, withoutFile };
     for (size_t i = 0; i < sizeof(wrong) / sizeof(wrong[0]); i++) {
         CAPTURE(wrong[i].from);
@@ -160,9 +236,9 @@ TEST_CASE("If the last file can't get its name, those in front of it give theirs
 TEST_CASE("A file in the middle that can't get its name leaves the older one there")
 {
     TestFolder folder(FOLDER);
-    const FileRename withoutFile = { folder.file("missing.bin"), folder.file("a.bin", "old") };
-    const FileRename onFolder = { folder.file("b.new", "new"), FOLDER };
-    const FileRename last = { folder.file("c.new", "last"), folder.file("c.bin", "older") };
+    const FileRename withoutFile = { folder.file("missing.bin"), folder.file("a.bin", "old"), false };
+    const FileRename onFolder = { folder.file("b.new", "new"), FOLDER, false };
+    const FileRename last = { folder.file("c.new", "last"), folder.file("c.bin", "older"), false };
     const FileRename wrong[] = { withoutFile, onFolder };
     for (size_t i = 0; i < sizeof(wrong) / sizeof(wrong[0]); i++) {
         CAPTURE(wrong[i].from);

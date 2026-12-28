@@ -26,6 +26,11 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 // Reads all of a file. False if it can't be read, or is too large for a byte array
 bool readFile(const std::string & name, UByteArray & bytes);
 
+// Reads a file below a folder, by a name with "/" between its parts that a list from anywhere can hold. No part of
+// it may be a link, which could lead to another place. If it can't be read, the problem says why
+bool readFileBelow(const std::string & folder, const std::string & name, UByteArray & bytes,
+                   std::string & problem);
+
 // Reads each file once, however often it is asked for, so that all who do get the same bytes and share them
 class FilesByName {
 public:
@@ -52,6 +57,7 @@ bool isSameFile(const std::string & first, const std::string & second);
 struct NewFile {
     std::string name;
     UByteArray bytes;
+    bool replacesNone; // Its name isn't one that the user gave, so nothing may have it yet
 };
 
 // Writes files under other names first and then gives them their own, so that nobody finds a part of one. If one
@@ -61,6 +67,7 @@ bool writeFiles(const std::vector<NewFile> & files);
 struct FileRename {
     std::string from;
     std::string to;
+    bool replacesNone;
 };
 
 // Gives all files their new names, or none: what had a name before gets it back if a later one can't be given.

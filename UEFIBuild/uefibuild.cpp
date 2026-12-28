@@ -242,8 +242,8 @@ UINT8 BuilderRun::checkOutput(const std::string & name)
 
 UINT8 BuilderRun::save(const BuildOutcome & outcome, const std::string & log)
 {
-    const NewFile newImage = { arguments.output, outcome.image };
-    const NewFile newLog = { logName(), UByteArray(log.data(), (int)log.size()) };
+    const NewFile newImage = { arguments.output, outcome.image, false };
+    const NewFile newLog = { logName(), UByteArray(log.data(), (int)log.size()), false };
     // An older image has to be there until the new one takes its name, so that one is the last
     std::vector<NewFile> newFiles;
     newFiles.push_back(newLog);

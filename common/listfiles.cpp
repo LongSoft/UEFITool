@@ -81,7 +81,7 @@ std::string ListSaver::nameOfNewFile(const UByteArray & bytes)
             return nameAlone(files[i].name);
         taken.insert(files[i].name);
     }
-    NewFile file = { std::string(), bytes };
+    NewFile file = { std::string(), bytes, true };
     for (unsigned number = 1; file.name.empty(); number++) {
         const std::string name = listName + "." + std::to_string(number) + ".bin";
         UByteArray older;
@@ -125,7 +125,7 @@ std::vector<NewFile> listToFiles(const ParsedImage & image, const std::vector<Im
         named[i].source = uFromUtf8(saver.nameFor(named[i]));
     std::vector<NewFile> files = saver.files;
     const ChangeList list = changeListOf(image, named);
-    NewFile file = { listName, UByteArray() };
+    NewFile file = { listName, UByteArray(), false };
     if (isUtefName(listName))
         file.bytes = writeUtefChanges(image, list, "UEFITool", version);
     else

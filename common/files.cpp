@@ -19,9 +19,13 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include <cstdio>
 
 #if defined(_WIN32)
+#if !defined(NOMINMAX)
+#define NOMINMAX // Else the header makes macros of min and max
+#endif
 #include <windows.h>
 
 #include <io.h>
+#include <winioctl.h>
 #else
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -144,6 +148,54 @@ static FILE* openToRead(const std::string & name)
                   "rb");
 }
 
+// Whether a folder or a file is a link to another one. Other things look like links to the system too, such as
+// the files of a cloud that aren't here yet
+static bool isLink(const HANDLE handle)
+{
+    BY_HANDLE_FILE_INFORMATION info = { };
+    if (!GetFileInformationByHandle(handle, &info))
+        return true;
+    if ((info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) == 0)
+        return false;
+    std::vector<UINT64> data(MAXIMUM_REPARSE_DATA_BUFFER_SIZE / sizeof(UINT64)); // Aligned for the tag
+    DWORD size = 0;
+    if (!DeviceIoControl(handle, FSCTL_GET_REPARSE_POINT, NULL, 0, &data[0], MAXIMUM_REPARSE_DATA_BUFFER_SIZE,
+                         &size, NULL))
+        return true;
+    const DWORD tag = (DWORD)data[0];
+    return IsReparseTagNameSurrogate(tag) != 0;
+}
+
+// Nothing on the way can be renamed or removed as long as it is open, so the name leads to what was looked at
+static FILE* openBelow(const std::string & folder, const std::string & name, bool & leadsAway)
+{
+    const DWORD noRemoval = FILE_SHARE_READ | FILE_SHARE_WRITE;
+    const DWORD asItIs = FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT;
+    std::string front = folder;
+    if (front[front.size() - 1] != '/' && front[front.size() - 1] != '\\')
+        front += "/";
+    std::vector<HANDLE> opened;
+    bool isRight = true;
+    for (size_t start = 0; isRight && start < name.size();) {
+        const size_t end = std::min(name.find('/', start), name.size());
+        const HANDLE handle = CreateFileW(toSystem(front + name.substr(0, end)).c_str(), GENERIC_READ, noRemoval,
+                                          NULL, OPEN_EXISTING, asItIs, NULL);
+        isRight = handle != INVALID_HANDLE_VALUE;
+        if (isRight) {
+            opened.push_back(handle);
+            leadsAway = isLink(handle);
+            isRight = !leadsAway;
+        }
+        start = end + 1;
+    }
+    FILE* file = NULL;
+    if (isRight && !isNoFile(front + name))
+        file = openToRead(front + name);
+    for (const HANDLE handle : opened)
+        CloseHandle(handle);
+    return file;
+}
+
 // Fails if anything has the name already
 static FILE* createNew(const std::string & name)
 {
@@ -207,6 +259,36 @@ static FILE* openToRead(const std::string & name)
     return fopen(name.c_str(), "rb");
 }
 
+// Goes from one folder to the next one by what is open, so nobody can put another one in its place meanwhile
+static FILE* openBelow(const std::string & folder, const std::string & name, bool & leadsAway)
+{
+    int current = open(folder.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    for (size_t start = 0; current != -1 && start < name.size();) {
+        const size_t end = std::min(name.find('/', start), name.size());
+        const std::string part = name.substr(start, end - start);
+        // Opening a pipe would wait for somebody who writes to it
+        int flags = O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK;
+        if (end < name.size())
+            flags |= O_DIRECTORY;
+        const int next = openat(current, part.c_str(), flags);
+        struct stat info;
+        if (next == -1 && fstatat(current, part.c_str(), &info, AT_SYMLINK_NOFOLLOW) == 0)
+            leadsAway = S_ISLNK(info.st_mode);
+        close(current);
+        current = next;
+        start = end + 1;
+    }
+    if (current == -1)
+        return NULL;
+    struct stat info;
+    FILE* file = NULL;
+    if (fstat(current, &info) == 0 && S_ISREG(info.st_mode))
+        file = fdopen(current, "rb");
+    if (!file)
+        close(current);
+    return file;
+}
+
 // Fails if anything has the name already
 static FILE* createNew(const std::string & name)
 {
@@ -250,11 +332,9 @@ static bool isAbsolute(const std::string & name)
 
 #endif
 
-bool readFile(const std::string & name, UByteArray & bytes)
+// Reads a file to its end and closes it
+static bool readAll(FILE* const file, UByteArray & bytes)
 {
-    FILE* const file = openToRead(name);
-    if (!file)
-        return false;
     std::string content;
     std::vector<char> part(0x10000);
     size_t size = fread(&part[0], 1, part.size(), file);
@@ -268,6 +348,24 @@ bool readFile(const std::string & name, UByteArray & bytes)
     if (isRead)
         bytes = UByteArray(content.data(), (int)content.size());
     return isRead;
+}
+
+bool readFile(const std::string & name, UByteArray & bytes)
+{
+    FILE* const file = openToRead(name);
+    return file && readAll(file, bytes);
+}
+
+bool readFileBelow(const std::string & folder, const std::string & name, UByteArray & bytes, std::string & problem)
+{
+    bool leadsAway = false;
+    FILE* const file = openBelow(folder, name, leadsAway);
+    if (file && readAll(file, bytes))
+        return true;
+    problem = " can't be read";
+    if (leadsAway)
+        problem = " is behind a link, which could lead out of the folder of the list";
+    return false;
 }
 
 bool FilesByName::read(const std::string & name, UByteArray & bytes)
@@ -351,18 +449,33 @@ static bool setAside(const std::string & name, std::string & otherName)
     return false;
 }
 
+// Takes a name that nothing may have yet, with an empty file until the right one gets it
+static bool takeName(const std::string & name)
+{
+    FILE* const file = createNew(name);
+    if (file)
+        fclose(file);
+    return file != NULL;
+}
+
 bool renameFiles(const std::vector<FileRename> & renames)
 {
     std::vector<std::string> older; // Where the files are that had the names before, empty for none
     size_t named = 0;
     for (; named < renames.size(); named++) {
         const bool isLast = named + 1 == renames.size();
+        const bool replacesNone = renames[named].replacesNone;
         std::string olderName;
-        if (!isLast && !setAside(renames[named].to, olderName))
+        if (replacesNone && !takeName(renames[named].to))
+            break;
+        if (!replacesNone && !isLast && !setAside(renames[named].to, olderName))
             break;
         older.push_back(olderName);
-        if (!renameFile(renames[named].from, renames[named].to))
-            break;
+        if (renameFile(renames[named].from, renames[named].to))
+            continue;
+        if (replacesNone)
+            removeFile(renames[named].to);
+        break;
     }
     if (named < renames.size()) {
         for (size_t i = older.size(); i > 0; i--) {
@@ -385,7 +498,7 @@ bool writeFiles(const std::vector<NewFile> & files)
     std::vector<FileRename> renames;
     bool isWritten = true;
     for (size_t i = 0; isWritten && i < files.size(); i++) {
-        const FileRename rename = { writeUnderOtherName(files[i]), files[i].name };
+        const FileRename rename = { writeUnderOtherName(files[i]), files[i].name, files[i].replacesNone };
         isWritten = !rename.from.empty();
         if (isWritten)
             renames.push_back(rename);
@@ -399,7 +512,7 @@ bool writeFiles(const std::vector<NewFile> & files)
 
 bool writeFile(const std::string & name, const UByteArray & bytes)
 {
-    const NewFile file = { name, bytes };
+    const NewFile file = { name, bytes, false };
     return writeFiles(std::vector<NewFile>(1, file));
 }
 

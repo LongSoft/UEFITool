@@ -2044,8 +2044,8 @@ QString UEFITool::writeTree(const QString & path, const QString & dataPath) cons
     writer.write(stream, &data, false);
     const std::string text = stream.str();
     std::vector<NewFile> files;
-    files.push_back({ uToUtf8(dataPath), data });
-    files.push_back({ uToUtf8(path), UByteArray(text.data(), (int)text.size()) });
+    files.push_back({ uToUtf8(dataPath), data, false });
+    files.push_back({ uToUtf8(path), UByteArray(text.data(), (int)text.size()), false });
     if (!writeFiles(files))
         return tr("Can't write %1").arg(path);
     return QString();
