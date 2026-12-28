@@ -1,7 +1,8 @@
 # Third-party code
 
 This folder holds the code of other projects that the engine and the GUI need. Every library is a copy of a
-release, so that UEFITool builds without anything else installed. The licenses are in `THIRD-PARTY-LICENSES.txt` at
+release, so that UEFITool builds without anything else installed. Two more stand where they are used: the hex view in
+`UEFITool/QHexView`, and the framework of the unit tests in `tests/third_party/doctest`. The licenses are in `THIRD-PARTY-LICENSES.txt` at
 the top of the repository.
 
 The code here keeps the style of its project: it is neither formatted nor checked by the repository's own rules.
@@ -18,6 +19,8 @@ The code here keeps the style of its project: it is neither formatted nor checke
 | `xz` | [XZ Embedded](https://github.com/tukaani-project/xz-embedded) | commit `52f2742` | XZ streams |
 | `zlib` | [zlib](https://github.com/madler/zlib) | 1.4 | zlib and GZip data, CRC-32 |
 | `zstd` | [Zstandard](https://github.com/facebook/zstd) | 1.5.7 | Files of coreboot packed with Zstandard |
+| `UEFITool/QHexView` | [QHexView](https://github.com/Dax89/QHexView) | 5.1.4 | The hex view of the GUI |
+| `tests/third_party/doctest` | [doctest](https://github.com/doctest/doctest) | 2.5.3 | The unit tests |
 
 ## How changes are marked
 
@@ -105,7 +108,7 @@ BaseTools' `LzmaCompress`, and differ from them in this:
 The decoder of XZ streams with the LZMA2 filter: `xz.h` from the project's `linux/include/linux`, `xz_config.h` from
 its `userspace`, and from `linux/lib/xz` the stream and LZMA2 decoders, the CRC-32 check and their headers. The BCJ
 filters and the CRC-64 and SHA-256 checks are left out, because no firmware known uses them: a stream that needs one
-fails. The project has no releases, so the version is the commit the files were copied from. Nothing is changed.
+fails. The commit is newer than the last version the project gave a number. Nothing is changed.
 
 `xzDecompress` in `common/utility.cpp` is the call the engine makes.
 
@@ -124,3 +127,15 @@ builds with the image builder need `compress`, which it packs with.
 - **`common/portability_macros.h`:** `ZSTD_DISABLE_ASM` is defined, as the file with assembler isn't here.
 
 `common/compression/zstandard.*` has the calls the engine makes.
+
+## QHexView
+
+- **Warnings:** two comparisons in `src/qhexview.cpp` have a cast, and the unused `vscroll` there and `len` in
+  `src/model/qhexutils.cpp` are gone.
+- **`src/qhexview.cpp`:** `positionFromLineCol` sets the column in every case, and macOS is told by `Q_OS_MACOS`.
+- **`src/model/qhexutils.cpp`:** `isspace` is declared for the compiler of the Windows XP build.
+- **`CMakeLists.txt`:** the example and the dialogs aren't built.
+
+## doctest
+
+The header alone, without changes.

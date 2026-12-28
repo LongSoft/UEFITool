@@ -466,6 +466,7 @@ void QHexView::copyFormat(const QHexCopyFormat& cf) const {
                            ? this->selectedBytes()
                            : m_hexdocument->read(m_hexcursor->offset(), 1);
 
+    // UEFITool: both sides of the comparison are unsigned
     const bool IS_LONG =
         cf.line_break && (static_cast<quint64>(bytes.length()) > m_options.line_length);
     const QString INDENT_CHAR = cf.use_tabs ? "\t" : " ";
@@ -715,6 +716,7 @@ void QHexView::ensureVisible() {
     // Ensure we don't scroll past the beginning or end
     if(tgtscroll < 0)
         tgtscroll = 0;
+    // UEFITool: both sides of the comparison are unsigned
     else if(static_cast<quint64>(tgtscroll) > this->lines() - vlines)
         tgtscroll = this->lines() - vlines;
 
@@ -1188,6 +1190,7 @@ qint64 QHexView::positionFromLineCol(qint64 line, qint64 col,
                     m_hexdocument->length());
     }
 
+    // UEFITool: the caller reads it in this case too
     adjcol = 0;
     return 0;
 }

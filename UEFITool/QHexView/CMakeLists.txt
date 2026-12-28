@@ -2,6 +2,7 @@ cmake_minimum_required(VERSION 3.13)
 
 project(QHexView)
 
+# UEFITool: neither the example nor the dialogs are needed
 option(QHEXVIEW_BUILD_EXAMPLE "Build Example Application" OFF)
 option(QHEXVIEW_USE_QT5 "Enable Qt5 build" OFF)
 option(QHEXVIEW_ENABLE_DIALOGS "BuiltIn dialogs" OFF)
