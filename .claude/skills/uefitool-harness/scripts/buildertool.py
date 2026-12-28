@@ -7,6 +7,7 @@ failed, and a run that leaves no new image says why on stderr.
 import collections
 import json
 import os
+import shutil
 import subprocess
 
 import make_crafted
@@ -23,7 +24,8 @@ ELSEWHERE = '33333333-0000-0000-0000-000000000009'
 FREEFORM, DRIVER, PE32 = 0x02, 0x07, 0x10
 NEW_BODY = b'a new body of another size'
 SPACED = 'new image \u00fc.bin'
-SCHEMA = utefschema.load(os.path.join(os.path.dirname(os.path.abspath(__file__)), *['..'] * 4))
+REPO = os.path.join(os.path.dirname(os.path.abspath(__file__)), *['..'] * 4)
+SCHEMA = utefschema.load(REPO)
 NAMED_VOLUME = '44444444-0000-0000-0000-000000000040'
 TWIN = '33333333-0000-0000-0000-000000000003'  # Of two files
 OLD_REGION, NEW_REGION = b'platform data...' * 0x100, b'other platform..' * 0x100
@@ -245,6 +247,45 @@ def faults(case, outcome, before, after):
         elif after[name] != before[name]:
             out.append('%s changed' % name)
     return out
+
+
+# Examples of the exchange format: a list of changes, what the program says about it, and the words it needs
+# for that
+EXAMPLES = (('changes_done.utef', 'outcome.utef', ['--log']),
+            ('changes_no_room.utef', 'outcome_no_room.utef', []),
+            ('changes_question.utef', 'outcome_question.utef', []))
+
+
+def outcome_faults(example, printed):
+    """What differs between an example of an outcome and what the program printed, but for the program's version"""
+    try:
+        old, new = [[json.loads(line) for line in utefschema.lines_of(data.decode('utf-8'))]
+                    for data in (example, printed)]
+    except ValueError:
+        return ['no stream']
+    for lines in (old, new):
+        lines[0].pop('program_version', None)
+    if len(old) != len(new):
+        return ['%d lines, not %d' % (len(new), len(old))]
+    return ['line %d is another one' % n for n, (a, b) in enumerate(zip(old, new), 1) if a != b]
+
+
+def check_examples(tool, folder):
+    """Runs the lists among the examples and yields the name, the exit code and the faults of each outcome"""
+    examples = os.path.join(REPO, 'common', 'utef', 'examples')
+    os.makedirs(folder)
+    with open(os.path.join(examples, 'tree.utef'), encoding='utf-8') as f:
+        size = json.loads(f.readline())['image']['size']
+    with open(os.path.join(examples, 'tree.utef.data'), 'rb') as f, \
+            open(os.path.join(folder, 'image.bin'), 'wb') as image:
+        image.write(f.read(size))
+    for changes, outcome, words in EXAMPLES:
+        shutil.copyfile(os.path.join(examples, changes), os.path.join(folder, changes))
+        r = subprocess.run([tool, 'image.bin', changes, '-o', outcome + '.bin', '--utef'] + words, cwd=folder,
+                           capture_output=True, timeout=120)
+        with open(os.path.join(examples, outcome), 'rb') as f:
+            wrong = outcome_faults(f.read(), r.stdout)
+        yield outcome, r.returncode, wrong or stream_faults(r.stdout.decode('utf-8'), r.returncode)
 
 
 def body_faults(extract, folder):

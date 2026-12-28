@@ -362,7 +362,8 @@ An outcome points to the items of the image as it was before the changes.
 - **`risk`** is the name that `--allow` takes. `allowed` says whether it was given. With a question that isn't
   allowed there is no new image, and the program can be started again with the answer.
 - **`causes`** are the items that are the reason for a line of the log. `written` are ranges of the new image, only
-  if there is one, and `packed_size` is the size that the data of the item was packed to.
+  if there is one. `packed_size` is the size of the whole item, with its header, after its data was packed again. It
+  is there exactly if that happened, and never 0.
 - **`exit` fits the lines:** `refused` has at least one `refusal`, and can have questions. `open-questions` has at
   least one open question and no `refusal`, and `done` has neither. Any other `exit` can have both.
 
@@ -495,7 +496,8 @@ in `examples/`:
 | `tree.utef`, `tree.utef.data` | find 17 items. The SHA-256 of the image is that of the first 4096 bytes of the data file |
 | `findings.utef` | take the item of the second message, which points into the PE32 image, as `0.0.0.0.0.0.0.1` |
 | `changes.utef` | find the item of each change in the tree. The first one means `0.0.0.0.0.0.1.0`, and the last one, a patch, no item at all |
-| `outcome.utef`, `outcome_no_room.utef`, `outcome_question.utef` | read a saved image, a refusal, and two questions of which one is open |
+| `outcome.utef`, `outcome_no_room.utef`, `outcome_question.utef` | read a saved image, a refusal, and an open question. Their `list` is the hash of the file in the next row |
+| `changes_done.utef`, `changes_no_room.utef`, `changes_question.utef` | apply each to the image of `tree.utef`. A builder saves an image, has no room, and asks before it saves one |
 | `run.utef` | list the one message, and point it to the driver |
 | `no_image.utef` | say what the problem was |
 | `newer.utef` | read the same 17 items as in `tree.utef`, a packing it doesn't know as `unknown`, and skip a field it doesn't know |

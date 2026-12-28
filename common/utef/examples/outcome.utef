@@ -1,10 +1,30 @@
-{"kind":"start","format":"utef","version":1,"content":"outcome","program":"UEFIBuild","program_version":"0.42.0","image":{"sha256":"5489182cdf7d3d1cdaf5ee0745daa6b05f15c4c657b2a244b99a13d0cb708421","size":4096}}
+{"kind":"start","format":"utef","version":1,"content":"outcome","program":"UEFIBuild","program_version":"0.42.0","image":{"sha256":"5489182cdf7d3d1cdaf5ee0745daa6b05f15c4c657b2a244b99a13d0cb708421","size":4096},"list":{"form":"utef","sha256":"b5d2f7522ff00a3f52d2718e0e6e08df207690b5a8eaea07f25816209df1ca89"}}
 {"kind":"resolved","line":2,"items":[{"place":[{"at":120,"size":421},{"at":812,"size":36}],"type":"section","path":"0.0.0.0.0.0.1.0"}]}
 {"kind":"resolved","line":3,"items":[{"place":[{"at":544,"size":65}],"type":"file","guid":"000000A7-1111-4111-8111-0000000000A7","path":"0.0.1"}]}
 {"kind":"resolved","line":4,"items":[{"place":[{"at":568,"size":41}],"type":"section","path":"0.0.1.0"}]}
-{"kind":"note","text":"1 section packed again"}
+{"kind":"note","text":"1 section packed again","item":{"place":[{"at":120,"size":421}],"type":"section","guid":"EE4E5898-3914-4259-9D6E-DC7BD79403CF","path":"0.0.0.0"}}
 {"kind":"log","result":"replaced","item":{"place":[{"at":120,"size":421},{"at":812,"size":36}],"type":"section","path":"0.0.0.0.0.0.1.0"},"text":"Body replaced"}
+{"kind":"log","result":"unchanged","item":{"place":[{"at":120,"size":421},{"at":812,"size":36}],"type":"section","path":"0.0.0.0.0.0.1.0"},"text":"Section size: 24h is still right"}
 {"kind":"log","result":"unchanged","item":{"place":[{"at":120,"size":421},{"at":788,"size":96}],"type":"file","guid":"000000A2-1111-4111-8111-0000000000A2","path":"0.0.0.0.0.0.1"},"text":"File size: 60h is still right"}
-{"kind":"log","result":"packed","item":{"place":[{"at":120,"size":421}],"type":"section","guid":"EE4E5898-3914-4259-9D6E-DC7BD79403CF","path":"0.0.0.0"},"text":"Packed again","causes":[{"place":[{"at":120,"size":421},{"at":812,"size":36}],"type":"section","path":"0.0.0.0.0.0.1.0"}],"packed_size":395}
+{"kind":"log","result":"unchanged","item":{"place":[{"at":120,"size":421},{"at":788,"size":96}],"type":"file","guid":"000000A2-1111-4111-8111-0000000000A2","path":"0.0.0.0.0.0.1"},"text":"File data checksum: AAh is still right"}
+{"kind":"log","result":"unchanged","item":{"place":[{"at":120,"size":421},{"at":788,"size":96}],"type":"file","guid":"000000A2-1111-4111-8111-0000000000A2","path":"0.0.0.0.0.0.1"},"text":"File header checksum: 54h is still right"}
+{"kind":"log","result":"unchanged","item":{"place":[{"at":120,"size":421},{"at":4,"size":4096}],"type":"volume","guid":"000000A5-1111-4111-8111-0000000000A5","path":"0.0.0.0.0.0"},"text":"Volume length: 1000h is still right"}
+{"kind":"log","result":"unchanged","item":{"place":[{"at":120,"size":421},{"at":4,"size":4096}],"type":"volume","guid":"000000A5-1111-4111-8111-0000000000A5","path":"0.0.0.0.0.0"},"text":"Volume header checksum: D686h is still right"}
+{"kind":"log","result":"unchanged","item":{"place":[{"at":120,"size":421},{"at":0,"size":4100}],"type":"section","path":"0.0.0.0.0"},"text":"Section size: 1004h is still right"}
+{"kind":"log","result":"tried","item":{"place":[{"at":120,"size":421}],"type":"section","guid":"EE4E5898-3914-4259-9D6E-DC7BD79403CF","path":"0.0.0.0"},"text":"Packing with lc3 lp0 pb2, matches found by 4 bytes and taken at 273: 190h bytes, 3h too many"}
+{"kind":"log","result":"tried","item":{"place":[{"at":120,"size":421}],"type":"section","guid":"EE4E5898-3914-4259-9D6E-DC7BD79403CF","path":"0.0.0.0"},"text":"Packing with lc3 lp0 pb2, matches found by 3 bytes and taken at 273: 190h bytes, 3h too many"}
+{"kind":"log","result":"tried","item":{"place":[{"at":120,"size":421}],"type":"section","guid":"EE4E5898-3914-4259-9D6E-DC7BD79403CF","path":"0.0.0.0"},"text":"Packing with lc3 lp0 pb2, matches found by 2 bytes and taken at 273: 190h bytes, 3h too many"}
+{"kind":"log","result":"tried","item":{"place":[{"at":120,"size":421}],"type":"section","guid":"EE4E5898-3914-4259-9D6E-DC7BD79403CF","path":"0.0.0.0"},"text":"Packing with lc3 lp0 pb0, matches found by 2 bytes and taken at 273: 18Bh bytes, 2h to spare"}
+{"kind":"log","result":"packed","item":{"place":[{"at":120,"size":421}],"type":"section","guid":"EE4E5898-3914-4259-9D6E-DC7BD79403CF","path":"0.0.0.0"},"text":"Packed again","causes":[{"place":[{"at":120,"size":421},{"at":812,"size":36}],"type":"section","path":"0.0.0.0.0.0.1.0"}],"written":[{"at":144,"size":397}],"packed_size":421}
+{"kind":"log","result":"unchanged","item":{"place":[{"at":120,"size":421}],"type":"section","guid":"EE4E5898-3914-4259-9D6E-DC7BD79403CF","path":"0.0.0.0"},"text":"Section size: 1A5h is still right"}
+{"kind":"log","result":"unchanged","item":{"place":[{"at":96,"size":445}],"type":"file","guid":"000000A3-1111-4111-8111-0000000000A3","path":"0.0.0"},"text":"File size: 1BDh is still right"}
+{"kind":"log","result":"unchanged","item":{"place":[{"at":96,"size":445}],"type":"file","guid":"000000A3-1111-4111-8111-0000000000A3","path":"0.0.0"},"text":"File data checksum: AAh is still right"}
+{"kind":"log","result":"unchanged","item":{"place":[{"at":96,"size":445}],"type":"file","guid":"000000A3-1111-4111-8111-0000000000A3","path":"0.0.0"},"text":"File header checksum: EBh is still right"}
 {"kind":"log","result":"replaced","item":{"place":[{"at":568,"size":41}],"type":"section","path":"0.0.1.0"},"text":"Body replaced","written":[{"at":572,"size":37}]}
-{"kind":"end","exit":"done","exit_code":0,"new_image":{"sha256":"e2a082db94f9c09222f50d2004b60e93ca7c5c671f7aa3cb9f9edafda3077b5b","size":4096}}
+{"kind":"log","result":"unchanged","item":{"place":[{"at":568,"size":41}],"type":"section","path":"0.0.1.0"},"text":"Section size: 29h is still right"}
+{"kind":"log","result":"unchanged","item":{"place":[{"at":544,"size":65}],"type":"file","guid":"000000A7-1111-4111-8111-0000000000A7","path":"0.0.1"},"text":"File size: 41h is still right"}
+{"kind":"log","result":"unchanged","item":{"place":[{"at":544,"size":65}],"type":"file","guid":"000000A7-1111-4111-8111-0000000000A7","path":"0.0.1"},"text":"File data checksum: AAh is still right"}
+{"kind":"log","result":"unchanged","item":{"place":[{"at":544,"size":65}],"type":"file","guid":"000000A7-1111-4111-8111-0000000000A7","path":"0.0.1"},"text":"File header checksum: 69h is still right"}
+{"kind":"log","result":"unchanged","item":{"place":[{"at":0,"size":4096}],"type":"volume","guid":"000000A4-1111-4111-8111-0000000000A4","path":"0.0"},"text":"Volume length: 1000h is still right"}
+{"kind":"log","result":"unchanged","item":{"place":[{"at":0,"size":4096}],"type":"volume","guid":"000000A4-1111-4111-8111-0000000000A4","path":"0.0"},"text":"Volume header checksum: D686h is still right"}
+{"kind":"end","exit":"done","exit_code":0,"new_image":{"sha256":"e773023a312caaea848a5135b9b257ee17514bba5ea7d45999787f0820d8b567","size":4096}}

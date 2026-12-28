@@ -88,10 +88,16 @@ def lines_of(text):
 
 
 def stream_faults(text, schema, limit=3):
-    """The first faults of the lines of a stream, with their numbers"""
-    out = []
+    """The first faults of the lines of a stream, with their numbers. One rule is about two lines, so the schema
+    can't say it: the field "line" counts in the list that the line "start" names"""
+    out, has_list = [], False
     for number, line in enumerate(lines_of(text), 1):
-        out += ['line %d: %s' % (number, fault) for fault in faults(json.loads(line), schema, schema)]
+        read = json.loads(line)
+        has_list = has_list or (number == 1 and 'list' in read)
+        found = faults(read, schema, schema)
+        if 'line' in read and not has_list:
+            found.append('has a line of a list that "start" doesn\'t name')
+        out += ['line %d: %s' % (number, fault) for fault in found]
         if len(out) >= limit:
             break
     return out[:limit]

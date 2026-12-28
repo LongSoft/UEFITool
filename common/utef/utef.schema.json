@@ -846,7 +846,7 @@
     "item": {"$ref": "#/$defs/item"},
     "causes": {"type": "array", "items": {"$ref": "#/$defs/item"}, "minItems": 1},
     "written": {"type": "array", "items": {"$ref": "#/$defs/range"}, "minItems": 1},
-    "packed_size": {"$ref": "#/$defs/number"}
+    "packed_size": {"$ref": "#/$defs/count"}
    },
    "required": ["kind", "result", "text"],
    "patternProperties": {"^x-": true},

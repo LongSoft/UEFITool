@@ -70,6 +70,28 @@ class Faults(unittest.TestCase):
         self.assertEqual(self.faults(case, Outcome(0, '', ''), {'new.bin': b'a'}, {'new.bin': b'b'}), [])
 
 
+class Examples(unittest.TestCase):
+    """The outcomes among the examples of the exchange format are what the program writes"""
+    start = b'{"kind":"start","program_version":"%s"}\n'
+
+    def test_only_the_version_of_the_program_may_differ(self):
+        end = b'{"kind":"end","exit":"done"}\n'
+        self.assertEqual(buildertool.outcome_faults(self.start % b'1.0' + end, self.start % b'2.0' + end), [])
+        self.assertEqual(buildertool.outcome_faults(self.start % b'1.0' + end, self.start % b'1.0'),
+                         ['1 lines, not 2'])
+        self.assertEqual(buildertool.outcome_faults(self.start % b'1' + end, self.start % b'1' + b'end\n'),
+                         ['no stream'])
+        other = self.start % b'1' + b'{"kind":"end"}\n'
+        self.assertEqual(buildertool.outcome_faults(self.start % b'1' + end, other), ['line 2 is another one'])
+
+    def test_each_outcome_has_its_list(self):
+        folder = os.path.join(buildertool.REPO, 'common', 'utef', 'examples')
+        outcomes = {name for name in os.listdir(folder) if name.startswith('outcome')}
+        self.assertEqual(outcomes, {outcome for _, outcome, _ in buildertool.EXAMPLES})
+        for changes, _, _ in buildertool.EXAMPLES:
+            self.assertTrue(os.path.exists(os.path.join(folder, changes)), changes)
+
+
 class Cases(unittest.TestCase):
     def test_every_exit_code_has_a_case(self):
         with tempfile.TemporaryDirectory() as folder:

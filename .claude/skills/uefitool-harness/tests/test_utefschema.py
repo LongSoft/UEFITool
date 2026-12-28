@@ -23,6 +23,20 @@ class Lines(unittest.TestCase):
             with open(os.path.join(EXAMPLES, name), encoding='utf-8') as f:
                 self.assertEqual(utefschema.stream_faults(f.read(), SCHEMA), [], name)
 
+    def test_numbers_of_lines_need_the_list_they_count_in(self):
+        start = {'kind': 'start', 'format': 'utef', 'version': 1, 'content': 'outcome', 'program': 'A',
+                 'program_version': '1', 'image': {'sha256': '0' * 64, 'size': 1}}
+        remark = {'kind': 'remark', 'level': 'info', 'line': 2, 'text': 'a'}
+        end = {'kind': 'end', 'exit': 'done', 'exit_code': 0}
+
+        def faults(*lines):
+            return utefschema.stream_faults(''.join(json.dumps(line) + '\n' for line in lines), SCHEMA)
+        self.assertEqual(faults(start, remark, end), ['line 2: has a line of a list that "start" doesn\'t name'])
+        named = dict(start, list={'form': 'text', 'sha256': '0' * 64})
+        self.assertEqual(faults(named, remark, end), [])
+        del remark['line']
+        self.assertEqual(faults(start, remark, end), [])
+
     def test_each_rule_finds_what_breaks_it(self):
         end = {'kind': 'end', 'exit': 'done', 'exit_code': 0}
         self.assertEqual(self.faults(end), [])

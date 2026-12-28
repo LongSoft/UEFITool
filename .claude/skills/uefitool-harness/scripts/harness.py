@@ -188,8 +188,8 @@ qmake on PATH, and Homebrew's qt@5. The fuzz build uses CC and CXX, Homebrew's L
                                            its log
   selftest                                 run the tests of every skill's scripts
 """
-import argparse, ast, base64, collections, contextlib, fcntl, gzip, hashlib, json, os, re, shlex, shutil
-import subprocess, sys
+import argparse, ast, base64, collections, contextlib, fcntl, gzip, hashlib, itertools, json, os, re, shlex
+import shutil, subprocess, sys
 import tempfile, time
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 
@@ -3289,7 +3289,9 @@ def cmd_cli(a):
                                          ', '.join(empty)[:80]))
         finally:
             os.chmod(os.path.join(work, 'ro'), 0o700)
-        for name, code, wrong in buildertool.check(builder, extract, os.path.join(work, 'builder')):
+        runs = itertools.chain(buildertool.check(builder, extract, os.path.join(work, 'builder')),
+                               buildertool.check_examples(builder, os.path.join(work, 'examples')))
+        for name, code, wrong in runs:
             ok = ok and not wrong
             print('%-6s %-26s %-6s exit %-3d %s' % (build, 'build: ' + name, 'FAILED' if wrong else 'ok', code,
                                                      ', '.join(wrong)[:80]))
