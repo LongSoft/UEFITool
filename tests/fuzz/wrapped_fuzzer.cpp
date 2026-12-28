@@ -45,6 +45,7 @@
 #include "../../common/compression/zstandard.h"
 #include "../../common/compression/zstandard_pack.h"
 #include "../../common/formats/uefi/uefi_pkcs7.h"
+#include "../../common/parsercontext.h"
 #include "../../common/third-party/zlib/zlib.h"
 
 #if defined(FUZZ_TARGET_JPEG) || defined(FUZZ_TARGET_PICTURES)
@@ -275,8 +276,11 @@ extern "C" int LLVMFuzzerTestOneInput(const unsigned char* data, size_t size)
         parseAndCheck(FuzzImage::fmpCapsule(signature));
         return 0;
     }
-    (void)verifyPkcs7Signature(signature, FuzzImage::pkcs7SignedText() + UByteArray("\x01\0\0\0\0\0\0\0", 8));
-    (void)verifyPkcs7SignatureOfContent(signature);
+    TreeModel model;
+    ParserContext context(&model);
+    const UByteArray signedData = FuzzImage::pkcs7SignedText() + UByteArray("\x01\0\0\0\0\0\0\0", 8);
+    (void)verifyPkcs7Signature(context, signature, signedData);
+    (void)verifyPkcs7SignatureOfContent(context, signature);
 #elif defined(FUZZ_TARGET_DEFLATE)
     if (size < 2 || size > 64 * 1024 + 1)
         return 0;
