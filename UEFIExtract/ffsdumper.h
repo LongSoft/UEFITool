@@ -83,14 +83,12 @@ public:
     explicit UEFIDumper()
         : model(),
           ffsParser(&model),
-          ffsReport(&model),
-          currentBuffer(),
-          initialized(false),
           dumped(false)
     { }
     ~UEFIDumper() { }
 
-    USTATUS dump(const UByteArray & buffer, const UString & path);
+    // The problem is for people, and there is one whenever the result isn't U_SUCCESS
+    USTATUS dump(const UByteArray & buffer, const UString & path, UString & problem);
     void setBruteForce(const bool enabled) { ffsParser.setBruteForce(enabled); }
 
 private:
@@ -98,12 +96,9 @@ private:
 
     TreeModel model;
     FfsParser ffsParser;
-    FfsReport ffsReport;
 
     UString dumpPath;
     std::map<std::string, int> lastNumbers; // Of the items with the same name
-    UByteArray currentBuffer;
-    bool initialized;
     bool dumped;
 };
 

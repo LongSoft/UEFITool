@@ -235,7 +235,9 @@ static int run(int argc, const char* const* argv)
     if (argc == 3 && !std::strcmp(argv[2], "unpack")) {
         UEFIDumper uefidumper;
         uefidumper.setBruteForce(bruteForce);
-        return (uefidumper.dump(buffer, UString(argv[1])) != U_SUCCESS);
+        UString problem;
+        result = uefidumper.dump(buffer, UString(argv[1]), problem);
+        return result ? fail(result, problem) : 0;
     }
 
     // Create model and ffsParser

@@ -3158,6 +3158,12 @@ def cmd_cli(a):
             with open(path, 'wb') as f:
                 f.write(make_crafted.volume([]))
         os.chmod(os.path.join(work, 'ro'), 0o500)
+        for name, data in (('unpacked.bin', make_crafted.volume([])), ('text.bin', b'text'), ('empty.bin', b'')):
+            with open(os.path.join(work, name), 'wb') as f:
+                f.write(data)
+        os.mkdir(os.path.join(work, 'unpacked.bin.dump'))
+        with open(os.path.join(work, 'unpacked.bin.dump', 'older.txt'), 'wb') as f:
+            f.write(b'older')
         typed = os.path.join(work, 'typed.bin')
         with open(typed, 'wb') as f:
             f.write(dump_image)
@@ -3174,6 +3180,12 @@ def cmd_cli(a):
                   'invalid section type'),
                  ('section type with a sign', [extract, image, guid, '-t', '-10'], 'invalid section type'),
                  ('mode as the section type', [extract, image, guid, '-t', 'body'], 'invalid section type'),
+                 ('unpack: folder is there', [extract, os.path.join(work, 'unpacked.bin'), 'unpack'],
+                  'already exists'),
+                 ('unpack: no firmware', [extract, os.path.join(work, 'text.bin'), 'unpack'],
+                  'No known firmware found'),
+                 ('empty image', [extract, os.path.join(work, 'empty.bin'), 'report'], 'is empty'),
+                 ('unpack: empty image', [extract, os.path.join(work, 'empty.bin'), 'unpack'], 'is empty'),
                  ('GUID not found', [extract, image, guid], False),
                  ('pattern not in item', [extract, typed, '33333333-0000-0000-0000-000000000001', '-p',
                                           b'packed data'.hex()], False),

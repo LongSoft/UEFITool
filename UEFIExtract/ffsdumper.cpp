@@ -456,58 +456,43 @@ USTATUS FfsDumper::dumpPublicKeys(const std::vector<std::pair<UString, UByteArra
     return U_SUCCESS;
 }
 
-USTATUS UEFIDumper::dump(const UByteArray & buffer, const UString & inPath)
+USTATUS UEFIDumper::dump(const UByteArray & buffer, const UString & path, UString & problem)
 {
-    UString path = UString(inPath) + UString(".dump");
-
-    if (initialized) {
-        // Check if called with a different buffer as before
-        if (buffer != currentBuffer) {
-            // Reinitialize if so
-            initialized = false;
-        }
-    }
-
-    if (!initialized) {
-        // Fill currentBuffer
-        currentBuffer = buffer;
-
-        // Parse FFS structure
-        USTATUS result = ffsParser.parse(buffer);
-        if (result)
-            return result;
-
-        ffsParser.outputInfo();
-
-        // Create ffsReport
-        FfsReport ffsReport(&model);
-        std::vector<UString> report = ffsReport.generate(ffsParser.getBruteForceFinds());
-        if (report.size()) {
-            result = writeReport(inPath, report);
-            if (result)
-                return result;
-        }
-
-        initialized = true;
-    }
-
-    // Check for dump directory existence
-    if (isExistOnFs(path))
+    // Nothing is written if there is a folder already, also not the report
+    dumpPath = path + UString(".dump");
+    if (isExistOnFs(dumpPath)) {
+        problem = usprintf("\"%s\" already exists", dumpPath.toLocal8Bit());
         return U_DIR_ALREADY_EXIST;
-
-    // Create dump directory
-    if (!makeDirectory(path))
-        return U_DIR_CREATE;
-
-    dumpPath = path;
-    dumped = false;
-    USTATUS result = recursiveDump(model.index(0, 0));
-    if (result)
+    }
+    USTATUS result = ffsParser.parse(buffer);
+    if (result) {
+        problem =
+            usprintf("cannot parse \"%s\": %s", path.toLocal8Bit(), errorCodeToUString(result).toLocal8Bit());
         return result;
-    if (!dumped)
-        return U_ITEM_NOT_FOUND;
+    }
+    ffsParser.outputInfo();
 
-    return U_SUCCESS;
+    const std::vector<UString> report = FfsReport(&model).generate(ffsParser.getBruteForceFinds());
+    if (!report.empty()) {
+        result = writeReport(path, report);
+        if (result) {
+            problem = usprintf("cannot write \"%s.report.txt\"", path.toLocal8Bit());
+            return result;
+        }
+    }
+    if (!makeDirectory(dumpPath)) {
+        problem = usprintf("cannot create \"%s\"", dumpPath.toLocal8Bit());
+        return U_DIR_CREATE;
+    }
+
+    dumped = false;
+    result = recursiveDump(model.index(0, 0));
+    if (!result && !dumped)
+        result = U_ITEM_NOT_FOUND;
+    if (result)
+        problem = usprintf("cannot dump into \"%s\": %s", dumpPath.toLocal8Bit(),
+                           errorCodeToUString(result).toLocal8Bit());
+    return result;
 }
 
 USTATUS UEFIDumper::recursiveDump(const UModelIndex & index)
