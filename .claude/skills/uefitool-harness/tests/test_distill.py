@@ -57,6 +57,31 @@ class LcovBranches(unittest.TestCase):
                          {'bf:common/ffsparser.cpp:10:0:0', 'bf:common/meparser.cpp:5:0:1'})
 
 
+class ProfileBranches(unittest.TestCase):
+    """The tools of LLVM as small scripts. Those of another version refuse the profiles of an older build"""
+
+    def branches(self, merge='', export="printf 'SF:/repo/a.cpp\\nBRDA:1,0,0,2\\n'", is_there=True):
+        with tempfile.TemporaryDirectory() as folder:
+            tools = []
+            for name, commands in (('merge', merge or ': > "$4"'), ('export', export)):
+                tools.append(os.path.join(folder, name))
+                with open(tools[-1], 'w') as f:
+                    f.write('#!/bin/sh\n%s\n' % commands)
+                os.chmod(tools[-1], 0o755)
+            raw = os.path.join(folder, '00000.profraw')
+            if is_there:
+                open(raw, 'w').close()
+            return distill.profile_branches(*tools, 'binary', raw, [], '/repo')
+
+    def test_a_profile_gives_its_branches(self):
+        self.assertEqual(self.branches(), {'a.cpp:1:0:0'})
+
+    def test_a_profile_that_cannot_be_read_is_not_one_without_branches(self):
+        self.assertIsNone(self.branches(is_there=False))
+        self.assertIsNone(self.branches(merge='exit 1'))
+        self.assertIsNone(self.branches(export='exit 1'))
+
+
 class Cover(unittest.TestCase):
     def test_the_cheapest_images_that_cover_everything(self):
         features = {'big': {1, 2, 3, 4}, 'a': {1, 2}, 'b': {3, 4}, 'c': {5}, 'same': {1}}

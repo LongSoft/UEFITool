@@ -1289,6 +1289,34 @@ class FasterSuites(unittest.TestCase):
         self.assertIn('full corpus only: n1', out)
         self.assertIn('quick set: n2', out)
 
+    def test_distill_stops_when_no_profile_can_be_read(self):
+        # An llvm-profdata of another version refuses them all, and every image looked like one that brings nothing
+        folder = os.path.join(CORPUS, 'snapshots')
+        self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
+        for backend in ('qt', 'bruteforce-nonqt'):
+            os.makedirs(os.path.join(folder, backend))
+            for name in ('one', 'two'):
+                with gzip.open(os.path.join(folder, backend, name + '.snap.gz'), 'wt') as f:
+                    f.write(OLD)
+        binary = os.path.join(harness.BUILDS, 'cov', 'uefitool_snapshot')
+        os.makedirs(os.path.dirname(binary), exist_ok=True)
+        open(binary, 'w').close()
+        self.addCleanup(shutil.rmtree, os.path.dirname(binary))
+        read = {'one': {'line 1'}, 'two': None}
+        a, table = argparse.Namespace(work=self.dir, jobs=1), harness.distill.Features()
+        paths = {name: name for name in read}
+        with mock.patch.object(harness.distill, 'profile',
+                               lambda binary, images, *rest: {image: (image, 1.0) for image in images}), \
+                mock.patch.object(harness.distill, 'profile_branches',
+                                  lambda profdata, cov, binary, raw, *rest: read[raw]), \
+                mock.patch.object(harness.coverage, 'llvm_tool', lambda folder, name: name), \
+                mock.patch.object(harness, 'distill_sources', lambda repo: []):
+            out = run_quietly(harness.distill_features, ['one', 'two'], paths, a, table)
+            self.assertIn('bf:          1 images without a profile that can be read: two', out)
+            read['one'] = None
+            with self.assertRaisesRegex(SystemExit, 'build --only cov --clean'):
+                run_quietly(harness.distill_features, ['one', 'two'], paths, a, table)
+
     def test_a_run_takes_the_other_outputs_of_the_same_parse_along(self):
         commands = []
 

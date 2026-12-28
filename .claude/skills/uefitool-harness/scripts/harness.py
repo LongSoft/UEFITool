@@ -3427,9 +3427,14 @@ def distill_features(names, paths, a, table):
         runs = distill.profile(binary, [paths[n] for n in names], os.path.join(a.work, prefix or 'normal'),
                                a.jobs, options)
 
+        unread = []
+
         def one(name):
             raw, took = runs[paths[name]]
             branches = distill.profile_branches(profdata, cov, binary, raw, sources, REPO, prefix)
+            if branches is None:
+                unread.append(name)
+                branches = set()
             tree = distill.tree_features(snapread.read(os.path.join(CORPUS, 'snapshots', backend,
                                                                     name + '.snap.gz')), prefix)
             return name, took, branches | tree
@@ -3439,6 +3444,11 @@ def distill_features(names, paths, a, table):
                 masks[name] |= table.mask(features)
                 seconds[name] += took
         print('%-12s %d images in %.0f s' % (prefix or 'normal', len(names), time.time() - started), flush=True)
+        if unread:
+            print('%-12s %d images without a profile that can be read: %s'
+                  % (prefix or 'normal', len(unread), ', '.join(sorted(unread))))
+        if unread and len(unread) == len(names):
+            sys.exit('no profile can be read. After an update of LLVM: harness.py build --only cov --clean')
     return masks, seconds
 
 

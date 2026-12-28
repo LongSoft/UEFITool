@@ -248,17 +248,17 @@ def profile(binary, images, prof_dir, jobs, options=(), timeout=900):
 
 
 def profile_branches(profdata_tool, cov_tool, binary, raw, sources, repo, prefix=''):
-    """The branch directions one profile takes in the sources"""
+    """The branch directions one profile takes in the sources, None for a profile that can't be read"""
     data = raw[:-len('.profraw')] + '.profdata'
     if not os.path.exists(raw):
-        return set()
+        return None
     merged = subprocess.run([profdata_tool, 'merge', '-sparse', '-o', data, raw],
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     os.remove(raw)
     if merged.returncode != 0:
-        # A run that crashed or timed out can leave a damaged profile: the image counts as reaching nothing
-        return set()
+        # A run that crashed or timed out can leave a damaged profile
+        return None
     r = subprocess.run([cov_tool, 'export', '-format=lcov', '-skip-functions', '-instr-profile', data, binary]
                        + sources, capture_output=True, text=True)
     os.remove(data)
-    return lcov_branches(r.stdout, repo, prefix)
+    return lcov_branches(r.stdout, repo, prefix) if r.returncode == 0 else None
