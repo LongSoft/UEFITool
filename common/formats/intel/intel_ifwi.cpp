@@ -128,7 +128,7 @@ static void addIfwiPartitionEntries(ItemInfo & info, const IFWI_HEADER_ENTRY & d
 // Whether an entry other than the data partition's places a partition
 static bool ifwiEntryUsed(const IFWI_HEADER_ENTRY & entry)
 {
-    return entry.Offset != 0 && entry.Offset != IFWI_ENTRY_OFFSET_ERASED;
+    return entry.Offset != 0 && entry.Offset != IFWI_ENTRY_OFFSET_ERASED && entry.Size != 0;
 }
 
 static IfwiPartitionInfo ifwiPartition(const UINT8 type, const UINT8 subtype, const UINT32 offset,

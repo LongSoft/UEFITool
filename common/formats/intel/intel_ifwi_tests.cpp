@@ -291,6 +291,20 @@ TEST_CASE("A partition table that is cut short in the ME region is an error")
     }
 }
 
+TEST_CASE("A boot partition of an IFWI layout without a size is unused, and there is no message about it")
+{
+    std::string image =
+        ifwi17ImageWith(Subtypes::MeRegion, meRegionFile(std::string(0x10, '\xFF'), 0x20).substr(0x10));
+    const size_t secondBoot = 0x1000 + offsetof(IFWI_17_LAYOUT_HEADER, BootPartition) + sizeof(IFWI_HEADER_ENTRY);
+    put(image, secondBoot, 0x4000, 4);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(toBytes(image)) == U_SUCCESS);
+    CHECK(countItems(model, Types::IfwiPartition) == 2);
+    CHECK_FALSE(hasMessage(parser, "too small"));
+    CHECK_FALSE(hasMessage(parser, "IFWI partition"));
+}
+
 TEST_SUITE_END();
 
 }
