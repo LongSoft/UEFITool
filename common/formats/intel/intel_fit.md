@@ -19,6 +19,9 @@ The parser works in three steps:
   top file with the reset vector.
 - Some images have reset code of their own behind the last volume, so the last VTF doesn't end at 4 GB. If its pointer
   leads to no FIT, the one at the end of the image is tried, and a message says so.
+- The dump of a flash can lack the volume with the VTF. With a flash descriptor at its start it is a whole flash, so the
+  pointer at its end is followed if it leads to a FIT, and the addresses of all items follow from it. An update can have
+  the flash in parts, so there its end tells nothing.
 - The FIT itself is mostly in a raw or padding file of its own. Some vendors have it in the data of an executable, which
   is split around it then.
 - A second boot block, which a top swap exchanges with the first one, has a pointer and a FIT of its own. Its FIT says

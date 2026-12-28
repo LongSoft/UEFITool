@@ -493,6 +493,52 @@ TEST_CASE("A FIT pointer at the end of the image goes on the item holding all of
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
+TEST_CASE("The pointer at the end of a flash without a volume top file is followed if it leads to a FIT")
+{
+    // The BIOS region is behind the descriptor and another region. The file with the FIT is the first in its
+    // volume, so the table is 60h bytes into the region. The missing volume top file stays an error next to the
+    // SEC core
+    const UINT32 biosPlace = 0x2000;
+    const UINT32 fitPlace = biosPlace + 0x60;
+    const UINT32 flashSize = 0x10000;
+    std::vector<std::vector<UINT16>> regions;
+    regions.push_back(region(2, 1, 1));
+    regions.push_back(region(1, 2, 15));
+    const std::vector<std::pair<UINT64, UINT8>> entries(
+        1,
+        std::make_pair((UINT64)topAddress(flashSize, biosPlace + 0x48),
+                       (UINT8)INTEL_FIT_TYPE_BIOS_STARTUP_MODULE));
+    std::vector<std::string> files;
+    files.push_back(ffsFile(0x46, EFI_FV_FILETYPE_RAW, fitTable(entries)));
+    files.push_back(ffsFile(0x21, EFI_FV_FILETYPE_SECURITY_CORE, teSection(0, 0, 0)));
+    std::string flash = intelDescriptor(regions) + std::string(0x1000, '\x5A') + ffsVolume(files, 0x8000);
+    REQUIRE(flash.find("_FIT_   ") == fitPlace);
+    flash.resize(flashSize, '\0');
+    put(flash, flashSize - INTEL_FIT_POINTER_OFFSET, topAddress(flashSize, fitPlace), 4);
+    std::string other = flash;
+    put(other, flashSize - INTEL_FIT_POINTER_OFFSET, topAddress(flashSize, fitPlace + 0x10), 4);
+    // Only the descriptor says that the file is the whole flash. An update capsule can have it in parts, and then
+    // its end tells nothing about the bytes further in front
+    const std::string capsule = uefiCapsule(std::string(EFI_CAPSULE_GUID.constData(), sizeof(EFI_GUID)), 0, flash);
+    const std::string images[] = { flash, other, flash.substr(biosPlace), capsule };
+    for (size_t i = 0; i < sizeof(images) / sizeof(images[0]); i++) {
+        CAPTURE(i);
+        const UByteArray image = toBytes(images[i]);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        const bool isFollowed = i == 0;
+        const std::vector<ADDRESS_MAPPING_RECORD> mappings = mappingsOf(model, model.index(0, 0));
+        REQUIRE(mappings.empty() != isFollowed);
+        if (isFollowed)
+            CHECK(mappings[0].addressDiff == 0x100000000ULL - flashSize);
+        CHECK(hasMessage(parser, "FIT found at address FFFF2060h") == isFollowed);
+        CHECK(hasMessage(parser, "Not a single Volume Top File is found"));
+        CHECK(referencesOf(model, firstItem(model, Types::IntelFitEntry)).empty() != isFollowed);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
 TEST_CASE("A FIT entry pointing at an area of FFh or 00h bytes finds it empty, not a manifest it can't parse")
 {
     const std::vector<size_t> listed(1, 0);

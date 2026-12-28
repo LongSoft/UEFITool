@@ -21,8 +21,11 @@
 #include "parsercontext.h"
 #include "treemodel.h"
 
-// Maps the image into the address space by its last volume top file, the end of a cut flash or its IBB loaders,
-// then parses the reset vector data and the FIT, verifies the protected ranges and checks the bases of executables
+// Whether something tells the addresses of the image, so that the second pass can map it
+bool hasKnownAddresses(const ParserContext & context);
+// Maps the image into the address space by its last volume top file, the end of a cut flash, its IBB loaders or
+// the FIT pointer at its end, then parses the reset vector data and the FIT, verifies the protected ranges and
+// checks the bases of executables
 USTATUS performSecondPass(ParserContext & context, const UModelIndex & index);
 // Adds the references the parsers kept until the tree is whole, as they can lead to an item found later
 void addDeferredReferences(ParserContext & context);

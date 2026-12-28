@@ -75,6 +75,15 @@ static bool lastVtfLeadsToFit(const ParserContext & context)
                           0x100000000ULL - model->base(imageState.lastVtf) - model->fullSize(imageState.lastVtf));
 }
 
+// The FIT pointer at the end of the image leads to a FIT, if that end is at 4 GB
+static bool imageEndLeadsToFit(const ParserContext & context, UINT32 & pointer)
+{
+    const UINT32 size = (UINT32)context.openedImage.size();
+    return size >= INTEL_FIT_POINTER_OFFSET
+        && ByteReader(context.openedImage).read(size - INTEL_FIT_POINTER_OFFSET, pointer)
+        && fitSignatureAt(context, pointer, 0x100000000ULL - size);
+}
+
 // Older firmware has code or text where others have these fields, so a field is a reference only if it leads to an
 // item. A field of FFh bytes isn't set, though the last byte below 4 GB has that address
 static void addFoundReference(ParserContext & context, const UModelIndex & source, const UINT32 field,
@@ -429,14 +438,46 @@ static void mapBootBlock(ParserContext & context, const UModelIndex & index)
     checkMappedImage(context, index);
 }
 
+// The end of the image is at 4 GB, and the FIT pointer there is the one to follow
+static void takeImageEnd(ParserContext & context, const UModelIndex & index, const UINT32 pointer)
+{
+    const TreeModel* model = context.model;
+    ImageState & imageState = context.imageState;
+    imageState.addressDiff = 0x100000000ULL - (UINT64)context.openedImage.size();
+    imageState.fitPointer = pointer;
+    // The pointer lies in the deepest item holding all four of its bytes, or in the root itself: the last volume
+    // can end inside it
+    const UINT32 pointerBase = (UINT32)context.openedImage.size() - INTEL_FIT_POINTER_OFFSET;
+    imageState.fitPointerSource = model->findByBase(pointerBase);
+    while (imageState.fitPointerSource.isValid()
+           && (UINT64)model->base(imageState.fitPointerSource) + model->fullSize(imageState.fitPointerSource)
+               < (UINT64)pointerBase + sizeof(UINT32))
+        imageState.fitPointerSource = model->parent(imageState.fitPointerSource);
+    if (!imageState.fitPointerSource.isValid())
+        imageState.fitPointerSource = index;
+    imageState.fitPointerField = pointerBase - model->base(imageState.fitPointerSource);
+}
+
+bool hasKnownAddresses(const ParserContext & context)
+{
+    const ImageState & imageState = context.imageState;
+    if (imageState.lastVtf.isValid() || imageState.bootBlock.isValid() || imageState.cutFlashEnd != 0)
+        return true;
+    // Only the descriptor says that the file is the whole flash. An update can have it in parts, and then its end
+    // tells nothing about the bytes further in front
+    const UModelIndex root = context.model->index(0, 0);
+    const bool isFlash =
+        context.model->type(root) == Types::Image && context.model->subtype(root) == Subtypes::IntelImage;
+    UINT32 pointer = 0;
+    return isFlash && imageEndLeadsToFit(context, pointer);
+}
+
 USTATUS performSecondPass(ParserContext & context, const UModelIndex & index)
 {
     TreeModel* model = context.model;
     ImageState & imageState = context.imageState;
     // Sanity check
-    const bool hasAddresses =
-        imageState.lastVtf.isValid() || imageState.bootBlock.isValid() || imageState.cutFlashEnd != 0;
-    if (!index.isValid() || !hasAddresses)
+    if (!index.isValid() || !hasKnownAddresses(context))
         return U_INVALID_PARAMETER;
 
     // The CSE of Apollo Lake and Gemini Lake loads the startup code from the flash itself: an IBB loader partition
@@ -469,6 +510,16 @@ USTATUS performSecondPass(ParserContext & context, const UModelIndex & index)
         addAddressMapping(context, index);
         checkProtectedRanges(context, index);
         checkImageBases(context, index, imageState.addressDiff);
+        return U_SUCCESS;
+    }
+
+    // The dump of a flash can lack the volume with the VTF and still end with the bytes the processor starts from
+    UINT32 imageEndPointer = 0;
+    const bool isEndPointerGood = imageEndLeadsToFit(context, imageEndPointer);
+    if (!imageState.lastVtf.isValid()) {
+        takeImageEnd(context, index, imageEndPointer);
+        addAddressMapping(context, index);
+        checkMappedImage(context, index);
         return U_SUCCESS;
     }
 
@@ -505,33 +556,15 @@ USTATUS performSecondPass(ParserContext & context, const UModelIndex & index)
     // Most images have the FIT pointer at the end of the last VTF. Some keep reset code of their own after the
     // last volume, and there the end of the image is the top of the address space
     readFitPointer(context, imageState.lastVtf);
-    UINT32 imageEndPointer = 0;
-    if (!fitSignatureAt(context, imageState.fitPointer, imageState.addressDiff)
-        && context.openedImage.size() >= INTEL_FIT_POINTER_OFFSET
-        && ByteReader(context.openedImage)
-               .read(context.openedImage.size() - INTEL_FIT_POINTER_OFFSET, imageEndPointer)) {
-        const UINT64 imageEndDiff = 0x100000000ULL - (UINT64)context.openedImage.size();
-        if (imageEndDiff != imageState.addressDiff && fitSignatureAt(context, imageEndPointer, imageEndDiff)) {
-            context.msgWarning(
-                AddressMessages::FitPointerMovesImageEnd,
-                UString("The FIT pointer of the last VTF leads nowhere, but the one at the end of the image "
-                        "does, so the image ends at 4 GB"),
-                index);
-            imageState.addressDiff = imageEndDiff;
-            imageState.fitPointer = imageEndPointer;
-            // The pointer lies in the deepest item holding all four of its bytes, or in the root itself: the last
-            // volume can end inside it
-            const UINT32 pointerBase = (UINT32)context.openedImage.size() - INTEL_FIT_POINTER_OFFSET;
-            imageState.fitPointerSource = model->findByBase(pointerBase);
-            while (imageState.fitPointerSource.isValid()
-                   && (UINT64)model->base(imageState.fitPointerSource)
-                           + model->fullSize(imageState.fitPointerSource)
-                       < (UINT64)pointerBase + sizeof(UINT32))
-                imageState.fitPointerSource = model->parent(imageState.fitPointerSource);
-            if (!imageState.fitPointerSource.isValid())
-                imageState.fitPointerSource = index;
-            imageState.fitPointerField = pointerBase - model->base(imageState.fitPointerSource);
-        }
+    const UINT64 imageEndDiff = 0x100000000ULL - (UINT64)context.openedImage.size();
+    if (isEndPointerGood
+        && imageEndDiff != imageState.addressDiff
+        && !fitSignatureAt(context, imageState.fitPointer, imageState.addressDiff)) {
+        context.msgWarning(AddressMessages::FitPointerMovesImageEnd,
+                           UString("The FIT pointer of the last VTF leads nowhere, but the one at the end of the "
+                                   "image does, so the image ends at 4 GB"),
+                           index);
+        takeImageEnd(context, index, imageEndPointer);
     }
 
     addAddressMapping(context, index);
