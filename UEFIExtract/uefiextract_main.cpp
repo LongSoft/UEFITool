@@ -148,6 +148,18 @@ template <typename T> static T valueFor(const std::vector<T> & values, const siz
     return values.size() == 1 ? values[0] : values[item];
 }
 
+// A section type is one or two hex digits, with or without 0x in front of them
+static bool readSectionType(const char* const text, UINT8 & sectionType)
+{
+    const bool hasPrefix = !std::strncmp(text, "0x", 2) || !std::strncmp(text, "0X", 2);
+    const char* const digits = hasPrefix ? text + 2 : text;
+    const size_t count = std::strlen(digits);
+    if (count < 1 || count > 2 || std::strspn(digits, "0123456789ABCDEFabcdef") != count)
+        return false;
+    sectionType = (UINT8)std::strtoul(digits, NULL, 16);
+    return true;
+}
+
 static int run(int argc, const char* const* argv)
 {
     initGuidDatabase("guids.csv");
@@ -359,9 +371,8 @@ static int run(int argc, const char* const* argv)
                     return fail(U_INVALID_PARAMETER, usprintf("unknown mode \"%s\"", arg));
             }
             else if (readType == READ_SECTION) {
-                char* converted = const_cast<char*>(arg);
-                UINT8 sectionType = (UINT8)std::strtol(arg, &converted, 16);
-                if (converted == arg)
+                UINT8 sectionType = 0;
+                if (!readSectionType(arg, sectionType))
                     return fail(U_INVALID_PARAMETER, usprintf("invalid section type \"%s\"", arg));
                 sectionTypes.push_back(sectionType);
             }
