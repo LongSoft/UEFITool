@@ -100,6 +100,14 @@ void UtefTreeWriter::write(std::ostream & out, const UByteArray* data) const
     out << start.str() << "\n" << walk.lines.str() << utefEnd("done", 0).str() << "\n";
 }
 
+// The format has this one code for whatever a stream lacks, so that a program can look for it
+static JsonObject leftOut(const std::string & text)
+{
+    JsonObject line;
+    line.text("kind", "message").text("level", "warning").text("code", "items-left-out").text("text", text);
+    return line;
+}
+
 UtefTreeWriter::Walk UtefTreeWriter::walkTo(const UModelIndex & end) const
 {
     Walk walked = {
@@ -111,9 +119,7 @@ UtefTreeWriter::Walk UtefTreeWriter::walkTo(const UModelIndex & end) const
         (void)writeMessages(walked, UModelIndex(), std::string());
     if (!walked.isCut)
         return walked;
-    JsonObject line;
-    line.text("kind", "message").text("level", "warning").text("code", "items-left-out");
-    line.text("text", "The tree goes beyond the limits of the format. What would follow is left out");
+    JsonObject line = leftOut("The tree goes beyond the limits of the format. What would follow is left out");
     if (walked.cutBelow.isValid())
         line.object("item", utefPointer(image.model, walked.cutBelow));
     (void)walked.lines.add(line, true);
@@ -174,9 +180,7 @@ bool UtefTreeWriter::writeItemsBelow(Walk & walked, const Item & item, const UIN
         }
         below.path = front + std::to_string(row);
         if (isCutOff && (UINT64)model.offset(below.index) + model.fullSize(below.index) > model.fullSize(parent)) {
-            JsonObject line;
-            line.text("kind", "message").text("level", "info").text("code", "joined-data-left-out");
-            line.text("text", "Only the items in the first part of the data are here");
+            JsonObject line = leftOut("Only the items in the first part of the data are here");
             return walked.lines.add(line.object("item", utefPointer(model, parent)), true);
         }
         if (!writeItem(walked, below))

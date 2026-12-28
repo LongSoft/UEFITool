@@ -294,7 +294,7 @@ TEST_CASE("a partition in two parts that lies in unpacked data is written with i
     }
     const std::vector<JsonValue> messages = ofKind(lines, "message");
     REQUIRE(messages.size() == 1);
-    CHECK(textIn(messages[0], "code") == "joined-data-left-out");
+    CHECK(textIn(messages[0], "code") == "items-left-out");
     CHECK(textIn(*messages[0].field("item"), "path") == "0.1");
 }
 

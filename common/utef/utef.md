@@ -197,7 +197,7 @@ whole image: its `path` is `"0"`, its `at` is 0, and it has no `packing`, `inner
     image too. No other items have them. In the data the two can have the other order, as the rest can lie in front
     of the item that it continues.
   - Data is joined only directly in the image, never in an `inner`. A writer that can't say where the rest is
-    leaves out `inner` and the items in it, and says so in a message.
+    leaves out `inner` and the items in it, and says so in a message with the code `items-left-out`.
 
 ### The data file
 
@@ -450,7 +450,9 @@ Readers refuse what is beyond these, and writers stay within them:
 - **Looking for the items** of many lines can take long, and depends on the reader's own tree. A program can stop
   at a bound of its own then. That says nothing about the stream, so it isn't refused.
 - **Writers** cut a text that is too long and put `...` behind it. If items have no room, the writer leaves out the
-  first one of them and all behind it, and says so in a message about the nearest item above.
+  first one of them and all behind it, and says so in a message about the nearest item above. Its code is
+  `items-left-out`, in the streams of every program and whatever is missing. A reader that concludes something from what
+  isn't there looks for this code first.
 
 ## Changing the format
 
