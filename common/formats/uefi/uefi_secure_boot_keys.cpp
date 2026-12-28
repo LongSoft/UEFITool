@@ -248,13 +248,22 @@ static UByteArray signedVariable(const KeyFile & file, const UINT8 attributes, c
     return data + time + value;
 }
 
-// Some signatures hold what they cover, and others only its hash
+// Some signatures hold what they cover, and others only its hash. One that holds something else can be right for
+// that, but isn't one of the variable
 static Pkcs7Signature verifyVariable(ParserContext & context, const UByteArray & signature,
-                                     const UByteArray & data)
+                                     const UByteArray & written, const UByteArray & appended)
 {
-    if (pkcs7Content(signature) == data)
-        return verifyPkcs7SignatureOfContent(context, signature);
-    return verifyPkcs7Signature(context, signature, data);
+    const UByteArray content = pkcs7Content(signature);
+    if (!content.isEmpty()) {
+        Pkcs7Signature result = verifyPkcs7SignatureOfContent(context, signature);
+        if (result.notVerified == NULL && content != written && content != appended)
+            result.result = IntegrityResults::Invalid;
+        return result;
+    }
+    const Pkcs7Signature result = verifyPkcs7Signature(context, signature, written);
+    if (result.result == IntegrityResults::Valid)
+        return result;
+    return verifyPkcs7Signature(context, signature, appended);
 }
 
 static void addVariableSignature(ParserContext & context, ItemInfo & info, const KeyFile & file,
@@ -264,12 +273,9 @@ static void addVariableSignature(ParserContext & context, ItemInfo & info, const
         info.text("Signature", UString("none"));
         return;
     }
-    Pkcs7Signature result =
-        verifyVariable(context, signature, signedVariable(file, KEY_VARIABLE_ATTRIBUTES, time, value));
-    if (result.result != IntegrityResults::Valid) {
-        const UByteArray appended = signedVariable(file, KEY_VARIABLE_APPEND_ATTRIBUTES, time, value);
-        result = verifyVariable(context, signature, appended);
-    }
+    const Pkcs7Signature result =
+        verifyVariable(context, signature, signedVariable(file, KEY_VARIABLE_ATTRIBUTES, time, value),
+                       signedVariable(file, KEY_VARIABLE_APPEND_ATTRIBUTES, time, value));
     if (result.notVerified != NULL)
         info.notVerified("Signature", result.notVerified);
     else

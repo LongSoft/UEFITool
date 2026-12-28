@@ -80,9 +80,9 @@ The signature is a [PKCS#7 signature](uefi_pkcs7.md) that covers these one after
 4. the time;
 5. the lists.
 
-Most signatures leave these out, and others hold them. Many files have no signature: the firmware writes the first
-values before Secure Boot is on, when nothing checks it. The result is only shown in the info for that reason, without a
-message when it's wrong.
+Most signatures leave these out, and others hold them. One that holds something else is invalid. Many files have no
+signature: the firmware writes the first values before Secure Boot is on, when nothing checks it. The result is
+only shown in the info for that reason, without a message when it's wrong.
 
 ## Not known or not done
 

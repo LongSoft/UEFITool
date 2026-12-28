@@ -173,6 +173,18 @@ TEST_CASE("The signature of a file with keys is invalid for other lists, another
     }
 }
 
+TEST_CASE("The signature of a file with keys is invalid when it holds something else that it signs")
+{
+    TreeModel model;
+    FfsParser parser(&model);
+    const std::string signature = pkcs7SignatureHolding(pkcs7SignedData());
+    REQUIRE(parser.parse(imageWith(bytesOfHex(DBX_FILE_GUID), keyFile(signature, hashList()))) == U_SUCCESS);
+    const UModelIndex keys = firstItem(model, Types::SecureBootKeys);
+    REQUIRE(keys.isValid());
+    CHECK(holds(model, keys, "Signature: invalid\n"));
+    CHECK(holds(model, keys, "Signer: TestCert\n"));
+}
+
 TEST_CASE("A file with keys and no signature shows the certificate it holds")
 {
     TreeModel model;
