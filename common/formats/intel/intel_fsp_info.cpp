@@ -45,8 +45,10 @@ static bool readInfoHeader(const ByteReader & reader, const UINT64 offset, INTEL
         || length > INTEL_FSP_INFO_MAX_SIZE
         || !reader.readArray(offset, length, bytes))
         return false;
+    // The fields behind the smallest size lie in groups of 4 bytes. One that the header ends in isn't there
+    const size_t wholeSize = bytes.size() / sizeof(UINT32) * sizeof(UINT32);
     memset(&header, 0, sizeof(header));
-    memcpy(&header, &bytes[0], std::min(bytes.size(), sizeof(header)));
+    memcpy(&header, &bytes[0], std::min(wholeSize, sizeof(header)));
     return header.Reserved1[0] == 0 && header.Reserved1[1] == 0 && header.HeaderRevision != 0;
 }
 

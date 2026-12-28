@@ -209,6 +209,35 @@ TEST_CASE("An FSP info header can be longer than the fields that are known")
     CHECK_FALSE(holds(str(model.info(item)), "5A5A"));
 }
 
+TEST_CASE("A field that an FSP info header ends in isn't there")
+{
+    const struct {
+        size_t length;
+        const char* last; // The last of the offsets that are there as a whole
+        const char* next;
+    } cases[] = {
+        { 0x49, "FspSiliconInit", "FspMultiPhaseSiInit" },   { 0x4B, "FspSiliconInit", "FspMultiPhaseSiInit" },
+        { 0x4C, "FspMultiPhaseSiInit", "FspMultiPhaseMem" }, { 0x52, "FspMultiPhaseSiInit", "FspMultiPhaseMem" },
+        { 0x55, "FspMultiPhaseMemInit", "FspSmmInit" },      { 0x57, "FspMultiPhaseMemInit", "FspSmmInit" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(cases[i].length);
+        std::string header = headerOf(6, 0x23, 0x1003, cases[i].length);
+        put(header, 0x44, 1, 4);
+        for (size_t k = 0x48; k < header.size(); k++)
+            header[k] = '\1';
+        const UByteArray image = imageOf(header);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        const UModelIndex item = firstItem(model, Types::FspInfoHeader);
+        REQUIRE(item.isValid());
+        CHECK(holds(str(model.info(item)), std::string("\n") + cases[i].last + " offset: "));
+        CHECK_FALSE(holds(str(model.info(item)), std::string("\n") + cases[i].next));
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
 TEST_CASE("The item of an FSP info header ends behind the last header that fits")
 {
     const std::string header = headerOf(6, 0x23, 0x2003, 0x58);
