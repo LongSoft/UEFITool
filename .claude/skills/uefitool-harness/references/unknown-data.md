@@ -89,7 +89,7 @@ FFFFFFFFh, and test the finding with one copy changed on purpose. It has to fail
 
 - Texts in the data name the libraries in it as well, and those mislead. Look for a copyright line or a build path.
 - Controller firmware shows its processor by its first bytes: jumps of an 8051, or a table of vectors of an ARM
-  core. Disassemble it at the address it is loaded to, not at its offset.
+  core.
 - The code that loads the data tells offsets from sizes and gives the order of the checks. Search it for the tag as
   a constant, in both byte orders.
 - For an unknown packing, an unpacked release of another version is the plaintext, and the firmware's own decoder
