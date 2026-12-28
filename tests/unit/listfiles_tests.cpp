@@ -15,6 +15,9 @@
 #include <cstdlib>
 #include <string>
 #include <vector>
+#if !defined(_WIN32)
+#include <sys/stat.h>
+#endif
 
 #include "../../common/buildsession.h"
 #include "../../common/files.h"
@@ -259,6 +262,35 @@ TEST_CASE("The files of a list in the exchange format have to be what it says th
     CHECK(files.unreadable[1].line == 4);
     CHECK(str(files.unreadable[1].text) == "a.bin has another SHA-256 than the list says");
 }
+
+#if !defined(_WIN32)
+TEST_CASE("A list in the exchange format that comes from a pipe can name no files, as it has no folder")
+{
+    TestFolder folder(FOLDER);
+    folder.file("a.bin", "first");
+    const std::string pipe = folder.path + "/pipe";
+    REQUIRE(mkfifo(pipe.c_str(), S_IRUSR | S_IWUSR) == 0);
+    ChangeList list;
+    list.isUtef = true;
+    ChangeLine line;
+    line.line = 2;
+    line.kind = ChangeKinds::Replace;
+    line.bytes = toBytes("new");
+    list.lines.push_back(line);
+    line.line = 3;
+    line.bytes.clear();
+    line.file = UString("a.bin");
+    list.lines.push_back(line);
+    const ListFiles files = readListFiles(pipe, list);
+    CHECK(removeFile(pipe));
+    REQUIRE(files.unreadable.size() == 1);
+    CHECK(files.unreadable[0].line == 3);
+    CHECK(str(files.unreadable[0].text) == "a.bin can't be read, as the list comes from a pipe and has no folder");
+    REQUIRE(files.bytes.size() == 2);
+    CHECK(textOf(files.bytes[0]) == "new");
+    CHECK(files.bytes[1].isEmpty());
+}
+#endif
 
 TEST_CASE("The lines of a list get the files they name, and those that can't be read are named")
 {

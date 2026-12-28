@@ -50,7 +50,9 @@ const FileOfList & ListFileReader::read(const std::string & name)
     if (found != known.end())
         return found->second;
     FileOfList & file = known[name];
-    if (isFromAnyone)
+    if (isFromAnyone && isNoFile(listName))
+        file.problem = " can't be read, as the list comes from a pipe and has no folder";
+    else if (isFromAnyone)
         (void)readFileBelow(folderOf(listName), name, file.bytes, file.problem);
     else if (!readFile(besideFile(listName, name), file.bytes))
         file.problem = " can't be read";
