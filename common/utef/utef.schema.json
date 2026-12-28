@@ -66,7 +66,7 @@
    "pattern": "^([0-9a-f.]{2})+$"
   },
   "file-name": {
-   "description": "A file below the folder of the list. The text has more rules",
+   "description": "A file below the folder of the list. utef.md has more rules, for writers as well",
    "type": "string",
    "maxLength": 4096,
    "pattern": "^[^/\\\\:\\u0000-\\u001f\\u007f-\\u009f]+(/[^/\\\\:\\u0000-\\u001f\\u007f-\\u009f]+)*$"
@@ -86,7 +86,7 @@
    "additionalProperties": false
   },
   "which": {
-   "description": "One of several items, such as the second of three, or all of them",
+   "description": "One of several items, such as the second of three, or all of them. The first number is never the larger one",
    "type": "string",
    "pattern": "^(all|[1-9][0-9]*/[1-9][0-9]*)$"
   },
@@ -247,7 +247,9 @@
      "if": {"properties": {"content": {"enum": ["outcome"]}}, "required": ["content"]},
      "else": {"properties": {"list": false, "plan": false}}
     },
-    {"if": {"required": ["data"]}, "then": {"required": ["image"]}}
+    {"if": {"required": ["data"]}, "then": {"required": ["image"]}},
+    {"if": {"required": ["program"]}, "then": {"required": ["program_version"]}},
+    {"if": {"required": ["program_version"]}, "then": {"required": ["program"]}}
    ]
   },
   "line-end": {

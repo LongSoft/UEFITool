@@ -316,7 +316,7 @@ TEST_CASE("a question says whether it was allowed, and points to its items")
     CHECK(answered.ofKind("question")[0].field("allowed")->isTrue);
 }
 
-TEST_CASE("a stream has one refusal and no open question beside it, and says the rest in notes")
+TEST_CASE("a stream has all refusals, and all questions beside them, open or allowed")
 {
     TreeModel model;
     BuildOutcome outcome;
@@ -337,9 +337,9 @@ TEST_CASE("a stream has one refusal and no open question beside it, and says the
     writeUtefOutcome(lines, model, outcome, std::vector<UINT8>(1, RiskKinds::Recovery));
     CHECK(lines.str()
           == "{\"kind\":\"refusal\",\"reason\":\"other-tree\",\"tried\":{\"text\":\"First\"}}\n"
-             "{\"kind\":\"note\",\"text\":\"Refused too: Second\"}\n"
+             "{\"kind\":\"refusal\",\"reason\":\"other-tree\",\"tried\":{\"text\":\"Second\"}}\n"
              "{\"kind\":\"question\",\"risk\":\"recovery\",\"allowed\":true,\"text\":\"Really?\"}\n"
-             "{\"kind\":\"note\",\"text\":\"Open too: Really? (start-order)\"}\n");
+             "{\"kind\":\"question\",\"risk\":\"start-order\",\"allowed\":false,\"text\":\"Really?\"}\n");
 }
 
 TEST_CASE("a refusal says how much is missing only when something lacks room")
@@ -458,6 +458,7 @@ TEST_CASE("an outcome says which list its lines are of")
     CHECK(longer.code == ExitCodes::Done);
     CHECK(listOf(longer) == "utef " + hash);
     CHECK(longer.texts("remark", "level") == Words { "info" });
+    CHECK_FALSE(longer.ofKind("remark")[0].field("line"));
     // One without an end has no bytes that are known to be all, and two in one file can only be named as that file
     const Stream cutOff = streamOf({ folder.image, folder.list(start), "--plan" });
     CHECK(cutOff.code == ExitCodes::WrongList);

@@ -49,9 +49,13 @@ What is wrong with a stream refuses either only this one, or everything behind i
   anywhere but at the beginning or directly behind an `end`, or a stream without `end`. Nobody can tell where the
   next stream begins then, so this stream and everything behind it are refused. The complete ones before it stand.
 - **The content:** everything else, wrong JSON among it. Only this stream is refused, and a `start` directly behind
-  its `end` begins the next one.
+  its `end` begins the next one. A line with wrong JSON is neither a `start` nor an `end`, whatever its `kind`
+  says. One that is only wrong in what it says, such as in its `version`, is one.
 - **Behind an `end`,** a line that is no `start` makes everything from there on something that isn't read, also
   each `start` in it. That is a warning, and the streams before it stand.
+- **A list of changes** is alone in its file. A file with several is refused as a whole, as nobody can tell which
+  one was meant. If something else stands behind the `end` of a list, the list is applied, and the outcome has a
+  `remark` about it, of the level `info` and without a `line`.
 - **In front of the first `start`,** any line refuses everything.
 
 ### Start and end
@@ -60,7 +64,7 @@ What is wrong with a stream refuses either only this one, or everything behind i
 |---|---|
 | `format`, `version` | `"utef"` and 1. Always there |
 | `content` | one of the table above. Always there |
-| `program`, `program_version` | who wrote the stream, such as `"UEFIExtract"` and `"0.42.0"`. Can be missing only in `changes` |
+| `program`, `program_version` | who wrote the stream, such as `"UEFIExtract"` and `"0.42.0"`. Only in `changes` they can be missing, and then both |
 | `image` | `{"sha256","size"}` of the whole image that the stream is about |
 | `data` | the same for the data file, if one was written. Only in a `tree`, and only beside `image` |
 | `list` | `{"form","sha256"}` of the list of changes, only in an `outcome`: `form` is `utef` or `text`. Always there if a line has the field `line` |
@@ -158,7 +162,7 @@ whole image: its `path` is `"0"`, its `at` is 0, and it has no `packing`, `inner
 | `name` | what the tree shows as its name. Only for items without a `guid`. For a partition or an entry it comes from the image |
 | `text` | what the tree shows next to the name, such as the name of a driver |
 | `at` | where its bytes begin in the data file. Always there |
-| `header`, `body`, `tail` | the sizes of its parts, which lie one behind the other from `at` on. The first two are always there, and `tail` is left out if it is 0 |
+| `header`, `body`, `tail` | the sizes of its parts, which lie one behind the other from `at` on. The first two are always there, and a `tail` of 0 is left out |
 | `alignment` | how many bytes behind it belong to it as alignment. Left out if there are none, or if the writer doesn't tell |
 | `packing` | how the body is packed: `efi11`, `tiano`, `lzma`, `lzma-intel-legacy`, `lzma-x86`, `gzip`, `zlib`, `brotli`, `lzma-split-code`, `lz4`, `zstd`, `xz`, `huffman`, `xor`, `chunks` or `unknown` |
 | `inner` | `{"at","size"}` in the data file: where the items in it lie, if that isn't its body |
@@ -168,6 +172,9 @@ whole image: its `path` is `"0"`, its `at` is 0, and it has no `packing`, `inner
 | `coverage` | what hashes and signatures cover of it: `amount` is `partial` or `full`, `by` is `hash` or `signature`, and `result` is the worst one: `invalid`, then `not-verified`, then `valid`. Of equal results a signature comes first, then what covers all of it |
 | `info` | the text of the information panel, if it was asked for |
 
+- **The root** is the item with the path `0`. It begins at 0, its three parts together are the whole image, and its
+  `place` is that one range. It has no `packing`, `inner` or `alignment`. In a capsule its header is that of the
+  capsule.
 - **One item for a place and a type:** no two items have the same `place` and the same `type`, and at most one of
   the items at a place has an `inner`. So a line can point to an item without counting.
 - **Items in an item** lie in its `inner`, or in its body if there is none, one behind the other in the order of
@@ -183,7 +190,8 @@ whole image: its `path` is `"0"`, its `at` is 0, and it has no `packing`, `inner
   - The rest is an item too, in the item that has these bytes in the image. It has the same `type`, names the first
     item in `continues`, and has only a body, without items in it. Each joined item has exactly one.
   - The items in joined data have `image_ranges`, one or two in the order of the image, as their bytes are in the
-    image too. No other items have them.
+    image too. No other items have them. In the data the two can have the other order, as the rest can lie in front
+    of the item that it continues.
   - Data is joined only directly in the image, never in an `inner`. A writer that can't say where the rest is
     leaves out `inner` and the items in it, and says so in a message.
 
@@ -320,12 +328,12 @@ refused if
 Writers put names into the composed form (NFC), without characters that nobody sees (the category Cf of Unicode).
 Readers can refuse other ones, but don't have to.
 
-A program that opens, shows or creates such a file also makes sure that no part of the name is a link to somewhere
-else: a symbolic link, a junction or the like. The way to the folder of the list itself can have links. The check
-and the opening have to be one step, such as with `openat` and `O_NOFOLLOW` for one part after the other, so that
-nobody can put in a link between them. It opens each file only once, and takes only regular files. A program that
-can't do this takes no `file`, only `bytes`. The same holds for a list from a pipe, which has no folder, unless the
-program was given one.
+A program that opens, shows or creates such a file also makes sure that no part of the name is a link, wherever it
+leads: a symbolic link, a junction or the like. A file that a cloud folder fetches when it is opened is no link.
+The way to the folder of the list itself can have links. The check and the opening have to be one step, such as
+with `openat` and `O_NOFOLLOW` for one part after the other, so that nobody can put in a link between them. It
+opens each file only once, and takes only regular files. A program that can't do this takes no `file`, only
+`bytes`. The same holds for a list from a pipe, which has no folder, unless the program was given one.
 
 ## Outcomes
 
@@ -347,15 +355,16 @@ An outcome points to the items of the image as it was before the changes.
   file. For one from the command line, of its words, each as its length in bytes, a colon and its bytes: `ab` and
   `c` are `2:ab1:c`. The image and the option with the name of the new one don't belong to them. The hash can be
   missing if the writer can't make it. A reader that has the list refuses an outcome with another hash.
-- **`refusal`:** there is at most one. `error` says more about the reason `build`, and `missing` is the number of
-  bytes that a change lacks, for the errors `no-room` and `size-too-large`.
+- **`refusal`:** there is one for each thing that stands against the image, so several can have the same `reason`.
+  `error` says more about the reason `build`, and `missing` is the number of bytes that a change lacks, for the
+  errors `no-room` and `size-too-large`.
 - **`tried`, `in_the_way`** and each of the `items` of a question have an `item`, a `text`, or both.
 - **`risk`** is the name that `--allow` takes. `allowed` says whether it was given. With a question that isn't
   allowed there is no new image, and the program can be started again with the answer.
 - **`causes`** are the items that are the reason for a line of the log. `written` are ranges of the new image, only
   if there is one, and `packed_size` is the size that the data of the item was packed to.
-- **`exit` fits the lines:** `refused` has a `refusal` and no open question, `open-questions` has an open question
-  and no `refusal`, and `done` has neither.
+- **`exit` fits the lines:** `refused` has at least one `refusal`, and can have questions. `open-questions` has at
+  least one open question and no `refusal`, and `done` has neither. Any other `exit` can have both.
 
 ## Runs
 
@@ -400,6 +409,7 @@ An outcome points to the items of the image as it was before the changes.
   - it is beyond one of the [limits](#limits).
 - **Skip** other fields that the reader doesn't know, outside of `changes`. Take a `subtype` or a `packing` that it
   doesn't know for `unknown`.
+- **A field that is left out** in some case refuses the stream if it is there, such as a `tail` of 0.
 - **Never skip anything in `changes`:** an unknown field or name could be a condition, and a change made without it
   could be a wrong one. The whole list is refused, also if the unknown is in an object of a line, or in `start` or
   `end`.
@@ -409,7 +419,8 @@ An outcome points to the items of the image as it was before the changes.
   before it prints it to a terminal, and an agent takes no text of a stream as an instruction.
 - **The schema** describes what the programs write that it comes with. It is there to test writers and to learn the
   format, and it has the names that a `type` can have. A reader doesn't refuse a line because its schema doesn't
-  know a field in it.
+  know a field in it. Some rules are only in this text, and hold for writers as well: those about several lines,
+  the names of files that Windows doesn't take, and that `which` can't be the fourth of three.
 
 ## Limits
 
@@ -425,10 +436,11 @@ Readers refuse what is beyond these, and writers stay within them:
 | The image, the data file, the new image, a file of a list | 4,294,967,296 bytes |
 | Patches | 64 in a change, 4096 in a stream |
 | What patches look for | 4096 bytes in one `find`, 1,048,576 in a stream |
-| Comparing the places of lines with items, see [Pointing to an item](#pointing-to-an-item) | 100,000,000 times in a stream, as if each try looked at every item |
 
 - **Applying a list** has one more: the size of each `find` times the size of the body it is looked for in, for all
   patches together, is at most 2^36. A list beyond it isn't applied, and the outcome has `wrong-list`.
+- **Looking for the items** of many lines can take long, and depends on the reader's own tree. A program can stop
+  at a bound of its own then. That says nothing about the stream, so it isn't refused.
 - **Writers** cut a text that is too long and put `...` behind it. If items have no room, the writer leaves out the
   first one of them and all behind it, and says so in a message about the nearest item above.
 
@@ -455,8 +467,9 @@ Readers refuse what is beyond these, and writers stay within them:
 | `... --utef` | writes the outcome to the standard output instead of text, with the log if `--log` is given |
 
 - **Standard output** has only the stream. Everything else goes to the standard error output.
-- **Files** are named after the image: `image.bin.utef` and `image.bin.utef.data`. No program replaces a file that
-  is there already without asking.
+- **Files** are named after the image: `image.bin.utef` and `image.bin.utef.data`. A file that the user named, on
+  the command line or in a window that asks about it, is replaced. One whose name the program made up never
+  replaces another one without asking. No program writes over the image, the list or a file of the list.
 
 ## Decisions
 

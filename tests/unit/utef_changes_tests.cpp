@@ -157,6 +157,14 @@ TEST_CASE("each wrong list of the examples is refused for its own reason")
     }
 }
 
+// The first line of a list, with one of the two fields that name its program
+static std::string startWith(const std::string & field)
+{
+    return "{\"kind\":\"start\",\"format\":\"utef\",\"version\":1,\"content\":\"changes\",\""
+        + field
+        + "\":\"1\"}\n";
+}
+
 TEST_CASE("a stream that isn't a whole list of changes is refused")
 {
     const std::string start = startLine;
@@ -192,6 +200,10 @@ TEST_CASE("a stream that isn't a whole list of changes is refused")
           "1 The list has a version" },
         { "{\"kind\":\"start\",\"format\":\"other\",\"version\":1,\"content\":\"changes\"}\n" + change + endLine,
           "1 The format" },
+        { startWith("program") + change + endLine,
+          "1 The fields \"program\" and \"program_version\" stand only together" },
+        { startWith("program_version") + change + endLine,
+          "1 The fields \"program\" and \"program_version\" stand only together" },
         { contentOf("tree.utef"), "1 The file has no changes in it" },
         { start + "[]\n" + endLine, "2 The line doesn't begin with {" },
         { start + change + "{\"kind\":\"end\",\"exit\":\"wrong-file\"}\n",
@@ -214,6 +226,35 @@ static std::string imageStart(const UINT64 size)
         + "}}\n";
 }
 
+TEST_CASE("a line with wrong JSON begins and ends no list, and one with a wrong value does")
+{
+    const std::string whole = std::string(startLine) + "{\"kind\":\"end\"}\n";
+    const std::string brokenStart = "{\"kind\":\"start\",\"version\":1e2}\n";
+    const std::string brokenEnd = "{\"kind\":\"end\",\"x-a\":1,\"x-a\":1}\n";
+    const std::string wrongStart = "{\"kind\":\"start\",\"version\":0}\n";
+    const std::string wrongEnd = "{\"kind\":\"end\",\"exit\":5}\n";
+    const struct {
+        std::string text;
+        std::vector<std::string> problems;
+    } cases[] = {
+        { whole + brokenStart + whole, { } }, // Nothing behind such a line is read
+        { whole + wrongStart, { "0 The file has several lists" } },
+        { startLine + brokenEnd + whole, { "2 field \"x-a\" is there twice", "3 Another list begins in front" } },
+        { startLine + wrongEnd + whole,
+          { "2 The field \"exit\" has a wrong value", "0 The file has several lists" } },
+        { brokenStart + whole, { "1 a number isn't whole", "2 Another list begins in front" } },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const ReadList read(cases[i].text);
+        CAPTURE(textsOf(read.problems));
+        REQUIRE(read.problems.size() == cases[i].problems.size());
+        for (size_t k = 0; k < read.problems.size(); k++)
+            CHECK(textsOf(std::vector<ListRemark>(1, read.problems[k])).find(cases[i].problems[k]) == 0);
+        CHECK(read.notes.empty() != cases[i].problems.empty());
+    }
+}
+
 TEST_CASE("what stands behind a whole list is a note, and the list is known by its own bytes")
 {
     const std::string whole = std::string(startLine) + endLine;
@@ -222,7 +263,7 @@ TEST_CASE("what stands behind a whole list is a note, and the list is known by i
         CAPTURE(behind);
         const ReadList read(whole + behind);
         CHECK(textsOf(read.problems) == "");
-        CHECK(textsOf(read.notes) == "3 What stands behind the end of the list isn't read\n");
+        CHECK(textsOf(read.notes) == "0 What stands behind the end of the list isn't read\n");
         CHECK(read.list.streamSize == whole.size());
         CHECK((read.list.startCount == 2) == (behind == another));
     }

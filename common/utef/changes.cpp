@@ -118,6 +118,8 @@ void ChangesReader::readStart(Fields & fields)
     if (fields.text("content") != "changes")
         fields.refuse("The file has no changes in it, but something else");
     isOther = !fields.isRight();
+    if (fields.has("program") != fields.has("program_version"))
+        fields.refuse("The fields \"program\" and \"program_version\" stand only together");
     (void)fields.words("program", false);
     (void)fields.words("program_version", false);
     const JsonValue* const image = fields.take("image", JsonKinds::Object, false);
@@ -425,7 +427,7 @@ void ChangesReader::readBehindEnd(const std::string & text, const size_t start)
         lineStart = lineEnd + 1;
     }
     if (start < text.size())
-        addNote(number + 1, "What stands behind the end of the list isn't read");
+        addNote(0, "What stands behind the end of the list isn't read"); // It is no line of the list
 }
 
 void ChangesReader::read(const std::string & text)

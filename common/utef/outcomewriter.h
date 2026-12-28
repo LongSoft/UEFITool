@@ -39,8 +39,7 @@ void writeUtefRemarks(UtefLines & lines, const TreeModel & model, const std::vec
 // The items that the lines of a list mean
 void writeUtefResolved(UtefLines & lines, const TreeModel & model, const std::vector<ResolvedLine> & resolved);
 
-// The first refusal, the questions with whether they are allowed, and the notes. Beside a refusal, open questions
-// and all further refusals are notes
+// The refusals, the questions with whether they are allowed, and the notes
 void writeUtefOutcome(UtefLines & lines, const TreeModel & model, const BuildOutcome & outcome,
                       const std::vector<UINT8> & allowed);
 

@@ -101,7 +101,8 @@ void writeUtefResolved(UtefLines & lines, const TreeModel & model, const std::ve
     }
 }
 
-static void writeRefusal(UtefLines & lines, const TreeModel & model, const BuildRefusal & refusal)
+static void writeRefusal(UtefLines & lines, const TreeModel & model, const BuildRefusal & refusal,
+                         const bool isNeeded)
 {
     JsonObject object;
     object.text("kind", "refusal").text("reason", utefReasonName(refusal.kind));
@@ -115,14 +116,13 @@ static void writeRefusal(UtefLines & lines, const TreeModel & model, const Build
         object.object("tried", lineToObject(model, refusal.tried));
     if (!isEmpty(refusal.inTheWay))
         object.object("in_the_way", lineToObject(model, refusal.inTheWay));
-    lines.add(object.text("ways_out", uToUtf8(refusal.waysOut)), true);
+    lines.add(object.text("ways_out", uToUtf8(refusal.waysOut)), isNeeded);
 }
 
-static void writeNote(UtefLines & lines, const TreeModel & model, const OutcomeLine & note,
-                      const std::string & text)
+static void writeNote(UtefLines & lines, const TreeModel & model, const OutcomeLine & note)
 {
     JsonObject object;
-    object.text("kind", "note").text("text", text);
+    object.text("kind", "note").text("text", uToUtf8(note.text));
     if (note.index.isValid())
         object.object("item", utefPointer(model, note.index));
     lines.add(object);
@@ -131,21 +131,12 @@ static void writeNote(UtefLines & lines, const TreeModel & model, const OutcomeL
 void writeUtefOutcome(UtefLines & lines, const TreeModel & model, const BuildOutcome & outcome,
                       const std::vector<UINT8> & allowed)
 {
-    // A stream has one refusal at most, and no open question beside it. Notes say the rest
-    const bool isRefused = !outcome.refusals.empty();
-    if (isRefused)
-        writeRefusal(lines, model, outcome.refusals[0]);
-    for (size_t i = 1; i < outcome.refusals.size(); i++) {
-        const OutcomeLine & tried = outcome.refusals[i].tried;
-        writeNote(lines, model, tried, "Refused too: " + uToUtf8(tried.text));
-    }
+    // A refused outcome needs one of them. A long list of changes can have more than a stream has room for
+    for (size_t i = 0; i < outcome.refusals.size(); i++)
+        writeRefusal(lines, model, outcome.refusals[i], i == 0);
     for (const BuildQuestion & question : outcome.questions) {
         const std::string risk = uToUtf8(riskName(question.risk));
         const bool isAllowed = std::find(allowed.begin(), allowed.end(), question.risk) != allowed.end();
-        if (isRefused && !isAllowed) {
-            writeNote(lines, model, OutcomeLine(), "Open too: " + uToUtf8(question.text) + " (" + risk + ")");
-            continue;
-        }
         std::vector<JsonObject> items;
         for (const OutcomeLine & line : question.items) {
             if (!isEmpty(line))
@@ -156,7 +147,7 @@ void writeUtefOutcome(UtefLines & lines, const TreeModel & model, const BuildOut
         lines.add(object.text("text", uToUtf8(question.text)).list("items", utefListForLine(items)), true);
     }
     for (const OutcomeLine & note : outcome.notes)
-        writeNote(lines, model, note, uToUtf8(note.text));
+        writeNote(lines, model, note);
 }
 
 void writeUtefLog(UtefLines & lines, const TreeModel & model, const std::vector<BuildLogEntry> & log,
