@@ -247,7 +247,8 @@ def export_tree(repo, source, dest):
         git(repo, 'checkout-index', '-a', '-f', '--prefix=' + tmp + '/')
     else:
         with tarfile.open(fileobj=io.BytesIO(git(repo, 'archive', '--format=tar', source))) as tar:
-            tar.extractall(tmp, filter='data')
+            # Not every Python 3.10 has the filters
+            tar.extractall(tmp, **({'filter': 'data'} if hasattr(tarfile, 'data_filter') else {}))
     wanted = set()
     for root, _, files in os.walk(tmp):
         for f in files:

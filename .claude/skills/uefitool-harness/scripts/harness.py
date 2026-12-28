@@ -230,10 +230,10 @@ BUILD_OPTIONS = {
             '-DCMAKE_CXX_FLAGS=-fprofile-instr-generate -fcoverage-mapping'],
 }
 BUILD_TYPES = {'cov': 'Debug'}
-# All but the programs themselves, and WebAssembly, which has a build of its own
 # Image names for the console tools: spaces, letters outside of ASCII, characters that a shell or a text reads
 AWKWARD_NAMES = ("two  spaces and 'quotes'.bin", 'B\u00edos \u6f22\u5b57.bin', '100% {0} $HOME;.bin', '.hidden')
 LAYOUT_STEPS = 24  # So many different changes the snapshot tool knows for --layout-log
+# All but the programs themselves, and WebAssembly, which has a build of its own
 UNIT_BUILDS = [kind for kind in BUILD_OPTIONS if kind != 'root'] + ['wasm'] + list(bigendian.KINDS)
 # Those whose tests can fail alone: the fuzzers' build and the one for coverage show nothing that these don't. The
 # tests on a big-endian processor need a machine for them
@@ -554,12 +554,11 @@ def work_names(wdir, statuses=('changed', 'new')):
     return sorted(f[:-5] for f in os.listdir(diffs) if f.endswith('.diff')) if os.path.isdir(diffs) else []
 
 
-def write_stamp(wdir, backend, started, **extra):
+def write_stamp(wdir, backend, started):
     """What a check of a work dir ran and when, for ctest to tell whether it proves a corpus test"""
     os.makedirs(wdir, exist_ok=True)
     with open(os.path.join(wdir, 'stamp.json'), 'w') as f:
-        json.dump(dict(tool=fingerprint(tool_path(backend)), options=BACKENDS[backend][2], started=started,
-                       **extra), f)
+        json.dump(dict(tool=fingerprint(tool_path(backend)), options=BACKENDS[backend][2], started=started), f)
 
 
 def run_backend(set_name, backend):
@@ -2158,7 +2157,7 @@ def covered_by_check(wdir, gold_dir, names, tool):
             stamp = json.load(f)
     except (OSError, ValueError):
         return None
-    if stamp.get('tool') != fingerprint(tool) or stamp['tool'] is None or stamp.get('quick'):
+    if stamp.get('tool') != fingerprint(tool) or stamp['tool'] is None:
         return None
 
     def touched(name):
@@ -3415,8 +3414,8 @@ def distill_features(names, paths, a, table):
 
 
 def check_seconds(names):
-    """Each image's parse time over the corpus backends of the last check, when that check took the whole
-    corpus; None otherwise"""
+    """Each image's parse time, added up over the corpus backends that a check left results of, which can be
+    different checks. None without any, or when one of them didn't take the whole corpus"""
     totals, complete = dict.fromkeys(names, 0.0), False
     for backend in SETS['corpus'][1]:
         results = os.path.join(BUILDS, 'check-work', 'corpus-' + backend, 'results.json')

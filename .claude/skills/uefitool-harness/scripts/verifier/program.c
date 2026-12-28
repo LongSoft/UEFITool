@@ -1,5 +1,6 @@
 // The verifier as a program for files, which proves it on images whose hashes are known to be right.
-// Usage: program IMAGE TOP              the bytes from TOP on, a hexadecimal number, are at 4 GB and above
+// Usage: program IMAGE TOP [SWAP]       the bytes from TOP on are at 4 GB and above, and a top swap has exchanged
+//                                       the two blocks of SWAP bytes below them. Both numbers are hexadecimal
 //        program --digest IMAGE ALGORITHM OFFSET SIZE [OFFSET SIZE]...
 #include <stdio.h>
 #include <stdlib.h>

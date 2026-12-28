@@ -244,8 +244,8 @@ def _unrecorded_one(job):
 
 def line_kind(line):
     """What a snapshot line is, for counting the lines a change adds or removes: an item line by its type, a
-    message by its function and its text with numbers, hex values and GUIDs taken out, an info line by its key"""
-    # Messages are "function: text" and may have no item ([-]); an item's type and subtype hold no colon
+    message by its level, number and text with numbers, hex values and GUIDs taken out, an info line by its key"""
+    # Messages are "error VOL-003: text" and may have no item ([-]); an item's type and subtype hold no colon
     m = re.match(r'^\[([0-9.]+|-)\] ?(.*)$', line)
     if m and ':' not in m.group(2).split(' | ')[0]:
         return 'item ' + m.group(2).split(' | ')[0].replace(' / ', '/').strip()

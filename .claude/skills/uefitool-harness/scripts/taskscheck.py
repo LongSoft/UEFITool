@@ -754,7 +754,7 @@ def has_coreboot_file(image):
 
 
 # A part of each reason that a task may be refused for, apart from those that every task can have
-USUAL_REFUSALS = ("isn't what a flash chip holds", "can't be packed again")
+USUAL_REFUSALS = ("isn't what a flash chip holds", "can't be packed again", 'lies in an update capsule')
 NO_ROOM = (' lacks ', ' would move', "can't have another size")
 REFUSALS = {
     'driver': NO_ROOM, 'option-rom': NO_ROOM, 'foreign-driver': NO_ROOM, 'larger-microcode': NO_ROOM,

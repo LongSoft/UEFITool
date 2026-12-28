@@ -1131,10 +1131,11 @@ class FasterSuites(unittest.TestCase):
 
     def test_a_quick_check_proves_no_corpus_test(self):
         # It covered only the quick set, which says nothing about the rest
-        self.baseline('a', OLD)
+        for name in ('a', 'b'):
+            self.baseline(name, OLD)
         self.work({'a': 'same'}, {})
-        harness.write_stamp(self.wdir, 'nonqt', time.time() - 50, quick=True)
-        self.assertIsNone(harness.covered_by_check(self.wdir, self.gold, ['a'], self.tool))
+        harness.write_stamp(self.wdir, 'nonqt', time.time() - 50)
+        self.assertIsNone(harness.covered_by_check(self.wdir, self.gold, ['a', 'b'], self.tool))
 
     def test_a_quick_check_takes_the_quick_set_of_the_corpus_only(self):
         ran = {}

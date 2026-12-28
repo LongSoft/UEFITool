@@ -52,7 +52,7 @@ def volume_header(fv_length, checksum=False):
 
 def nested_volumes(levels=3000, step=0x60):
     """A chain of volumes, each with a little free space and the next volume as non-UEFI data,
-    so every level nests one deeper. Overflowed the stack before the nesting limit (b60ea50)."""
+    so every level nests one deeper. Overflowed the stack before the nesting limit."""
     total = levels * step + 0x100
     b = bytearray(b'\xff' * total)
     for k in range(levels):
@@ -63,7 +63,7 @@ def nested_volumes(levels=3000, step=0x60):
 
 def capsule_with_unparseable_image():
     """A fuzzer input with a valid 1Ch-byte UEFI capsule header and a body that isn't an image.
-    The capsule's image error made the whole input get parsed again as a second root (e430e9a)."""
+    The capsule's image error made the whole input get parsed again as a second root."""
     return bytes.fromhex(
         'b9829153b5ab9143b69ae3a943f72fcc1c0000000d0078047e00000000000000000000000a00000000ffffffffffffffffff'
         'ffffffffffffffffff00000051ffffffaa550000ffffffffffffffffffffffffffff00000000000008000000000d00000000'
@@ -88,7 +88,7 @@ def corpus_image(corpus, sha256):
 
 def evsa_extended_entry_size_0(corpus):
     """The EVSA base image with its first EVSA data entry turned into an extended one with Size 0.
-    The entry checksum read about 4 GB and crashed every build (02c7e39)."""
+    The entry checksum read about 4 GB and crashed every build."""
     b = bytearray(open(corpus_image(corpus, EVSA_BASE), 'rb').read())
     entry = 0x320064
     assert b[entry] == 0xEF, 'unexpected base image content'
@@ -159,7 +159,7 @@ def older_phoenix_volume():
 
 def nvar_data_entry_linked_from_entry_0():
     """A volume with one NVAR store, where entry 0 links to a data-only entry.
-    The link search skipped entry 0 and called the data entry an invalid link (7e7ef07)."""
+    The link search skipped entry 0 and called the data entry an invalid link."""
     def entry(attrs, body, nxt):
         return b'NVAR' + struct.pack('<H', 10 + len(body)) + nxt.to_bytes(3, 'little') + bytes([attrs]) + body
     e0_body = uuid.UUID('11111111-2222-3333-4444-555555555555').bytes_le + b'Test\0' + b'\x01\x02\x03\x04'
@@ -176,7 +176,7 @@ def nvar_data_entry_linked_from_entry_0():
 
 def intel_image_without_volumes():
     """A v1 descriptor image with an empty ME region and a BIOS region without any volume.
-    The Intel image failed with "stores not found", and the input was parsed again as a second root (7c47430)."""
+    The Intel image failed with "stores not found", and the input was parsed again as a second root."""
     b = bytearray(b'\xff' * 0x3000)
     d = bytearray(0x1000 - 0x10)
     struct.pack_into('<III', d, 0, 0x0FF0A55A, 0x02040003, 0x00000006)
@@ -201,7 +201,7 @@ def me_image(me):
 
 def cpd_short_module_attributes():
     """An FPT partition with a CPD, where MOD.met has a Module Attributes extension of only 8 bytes.
-    Its CompressedSize was read from the bytes after the extension and made MOD 80h bytes long (976fd9d)."""
+    Its CompressedSize was read from the bytes after the extension and made MOD 80h bytes long."""
     cpd = bytearray(b'\xff' * 0x400)
     struct.pack_into('<4sIBBBBI', cpd, 0, b'$CPD', 3, 1, 1, 0x10, 0, 0)
     for k, (name, offset) in enumerate(((b'DATA', 0x100), (b'MOD.met', 0x140), (b'MOD', 0x180))):
@@ -1373,9 +1373,9 @@ WORST_CASES = {
     # An AMD embedded firmware structure after four empty bytes every 8 bytes, each of which the AMD image parser
     # probes as the start of a ROM
     'amd-structure-fill': lambda: fill(b'\x00\x00\x00\x00\xaa\x55\xaa\x55', 16 << 20),
-    # Brute-force search time must grow linearly with the data, so the 64 MB one takes at most 5 times as long
     'qualcomm-nested-files': lambda: qualcomm_nested_files(16 << 20),
     'qualcomm-many-signatures': lambda: qualcomm_many_signatures(16 << 20),
+    # Brute-force search time must grow linearly with the data, so the 64 MB one takes at most 5 times as long
     'bf-junk-16m': lambda: junk(16 << 20),
     'bf-junk-64m': lambda: junk(64 << 20),
 }

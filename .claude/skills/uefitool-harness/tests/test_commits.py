@@ -4,9 +4,12 @@ import os
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import textwrap
+import types
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts'))
 import commits  # noqa: E402
@@ -230,6 +233,14 @@ class ExportTree(unittest.TestCase):
         git(self.repo.path, 'rm', '-q', '--cached', 'a.cpp')
         commits.export_tree(self.repo.path, 'index', self.dest)
         self.assertFalse(os.path.exists(a_path))
+
+    def test_a_python_without_the_filters_of_tarfile_exports_too(self):
+        # Those came to 3.10 and 3.11 with a later release
+        extract, older = tarfile.TarFile.extractall, types.SimpleNamespace(open=tarfile.open)
+        with mock.patch.object(tarfile.TarFile, 'extractall', lambda tar, path: extract(tar, path)), \
+                mock.patch.object(commits, 'tarfile', older):
+            commits.export_tree(self.repo.path, 'HEAD', self.dest)
+        self.assertEqual(read(os.path.join(self.dest, 'b.h')), 'int b;\n')
 
 
 class Compile(unittest.TestCase):
