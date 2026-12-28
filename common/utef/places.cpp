@@ -66,6 +66,29 @@ ItemPlace placeOf(const TreeModel & model, const UModelIndex & index)
     return place;
 }
 
+bool fillsSameType(const TreeModel & model, const UModelIndex & index)
+{
+    const UModelIndex around = index.parent();
+    if (!around.isValid() || model.type(around) != model.type(index) || model.rowCount(around) != 1)
+        return false;
+    if (holdsOwnData(model, around) || holdsOwnData(model, index))
+        return false;
+    return model.offset(index) == 0 && model.fullSize(index) == model.fullSize(around);
+}
+
+std::string rowsTo(const TreeModel & model, const UModelIndex & index)
+{
+    std::string rows;
+    for (UModelIndex item = index; item.isValid(); item = item.parent()) {
+        if (fillsSameType(model, item))
+            continue;
+        if (!rows.empty())
+            rows.insert(0, ".");
+        rows.insert(0, std::to_string(item.row()));
+    }
+    return rows;
+}
+
 bool guidOfItem(const TreeModel & model, const UModelIndex & index, EFI_GUID & guid)
 {
     const UINT8 type = model.type(index);

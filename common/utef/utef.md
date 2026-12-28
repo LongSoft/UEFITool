@@ -177,7 +177,9 @@ whole image: its `path` is `"0"`, its `at` is 0, and it has no `packing`, `inner
   `place` is that one range. It has no `packing`, `inner` or `alignment`. In a capsule its header is that of the
   capsule.
 - **One item for a place and a type:** no two items have the same `place` and the same `type`, and at most one of
-  the items at a place has an `inner`. So a line can point to an item without counting.
+  the items at a place has an `inner`. So a line can point to an item without counting. An item that is all there is
+  in the one around it, and of the same type, such as a padding that fills another one, is one item with it: a writer
+  leaves out the inner one, and gives its messages and its items to the outer one.
 - **Items in an item** lie in its `inner`, or in its body if there is none, one behind the other in the order of
   their rows. They never overlap, also not with their `alignment`, and no two begin at the same offset. Bytes that
   no item has are allowed anywhere.

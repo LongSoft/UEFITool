@@ -14,6 +14,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #ifndef PLACES_H
 #define PLACES_H
 
+#include <string>
 #include <vector>
 
 #include "../basetypes.h"
@@ -42,6 +43,13 @@ bool isInOwnData(const TreeModel & model, const UModelIndex & index);
 bool holdsOwnData(const TreeModel & model, const UModelIndex & index);
 
 ItemPlace placeOf(const TreeModel & model, const UModelIndex & index);
+
+// Whether an item is all there is in the one around it, and of the same type, such as a padding in a padding. No
+// place can tell the two, so for the format they are one item, which is the outer one
+bool fillsSameType(const TreeModel & model, const UModelIndex & index);
+
+// The rows that lead to an item, without those that lead only from one of two such items to the other
+std::string rowsTo(const TreeModel & model, const UModelIndex & index);
 
 // The GUID of a file, of a volume with an extended header, of a GUID-defined section, or the subtype GUID of a
 // freeform section. Returns false for every other item

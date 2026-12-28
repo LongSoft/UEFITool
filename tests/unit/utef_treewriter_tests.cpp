@@ -302,13 +302,14 @@ TEST_CASE("a partition in two parts that lies in unpacked data is written with i
 static std::vector<JsonValue> nested(const int depth, const size_t messageSize)
 {
     TreeModel model;
-    const UByteArray bytes(0x10, 'a');
+    const UByteArray bytes(depth, 'a');
     UModelIndex index;
     std::vector<Message> messages;
     for (int i = 0; i < depth; i++) {
         const UINT8 type = i == 0 ? Types::Image : Types::Padding;
-        index = model.addItem(0, type, 0, UString("item"), UString(), UString(), UByteArray(), bytes, UByteArray(),
-                              index);
+        // Each is a byte shorter than the one around it, as two of a type can't have the same place
+        index = model.addItem(0, type, 0, UString("item"), UString(), UString(), UByteArray(),
+                              bytes.left(depth - i), UByteArray(), index);
         if (messageSize > 0) {
             const UString text = uFromUtf8(std::string(messageSize, 'm'));
             const Message message = { MessageLevels::Info, 1, text, index };
@@ -319,6 +320,42 @@ static std::vector<JsonValue> nested(const int depth, const size_t messageSize)
     std::ostringstream out;
     UtefTreeWriter(image, "UEFIExtract", "0.42.0").write(out, NULL);
     return linesOf(out.str());
+}
+
+TEST_CASE("a padding that fills another one is written with it as one item")
+{
+    TreeModel model;
+    const UByteArray bytes(0x20, 'a');
+    const UModelIndex root = model.addItem(0, Types::Image, 0, UString("image"), UString(), UString(),
+                                           UByteArray(), bytes, UByteArray());
+    const UModelIndex outer = model.addItem(0, Types::Padding, 0, UString("outer"), UString(), UString(),
+                                            UByteArray(), bytes, UByteArray(), root);
+    const UModelIndex inner = model.addItem(0, Types::Padding, 0, UString("inner"), UString(), UString(),
+                                            UByteArray(), bytes, UByteArray(), outer);
+    model.addItem(0, Types::Padding, 0, UString("first"), UString(), UString(), UByteArray(), bytes.left(8),
+                  UByteArray(), inner);
+    const UModelIndex last = model.addItem(8, Types::Padding, 0, UString("last"), UString(), UString(),
+                                           UByteArray(), bytes.mid(8), UByteArray(), inner);
+    const std::vector<Message> messages = { { MessageLevels::Info, 1, UString("of the outer"), outer },
+                                            { MessageLevels::Info, 1, UString("of the inner"), inner },
+                                            { MessageLevels::Info, 1, UString("of the last"), last } };
+    const ParsedImage image = { bytes, model, messages };
+    std::ostringstream out;
+    UtefTreeWriter(image, "UEFIExtract", "0.42.0").write(out, NULL);
+
+    std::string found;
+    for (const JsonValue & line : linesOf(out.str())) {
+        if (textIn(line, "kind") == "item")
+            found += textIn(line, "path") + " " + textIn(line, "name") + "\n";
+        if (textIn(line, "kind") == "message")
+            found += textIn(*line.field("item"), "path") + ": " + textIn(line, "text") + "\n";
+    }
+    CHECK(found
+          == "0 image\n0.0 outer\n0.0: of the outer\n0.0: of the inner\n"
+             "0.0.0 first\n0.0.1 last\n0.0.1: of the last\n");
+    // Lines of other streams name them by the same paths
+    CHECK(utefPointer(model, inner).str() == utefPointer(model, outer).str());
+    CHECK(utefPointer(model, last).str().find("\"path\":\"0.0.1\"") != std::string::npos);
 }
 
 TEST_CASE("items that lie too deep are left out with all that would follow, and a message says so")

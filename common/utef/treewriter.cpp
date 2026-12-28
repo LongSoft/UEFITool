@@ -167,6 +167,11 @@ bool UtefTreeWriter::writeItemsBelow(Walk & walked, const Item & item, const UIN
         front = item.path + ".";
     for (int row = 0; row < model.rowCount(parent); row++) {
         below.index = model.index(row, 0, parent);
+        if (fillsSameType(model, below.index)) {
+            // What is said about it and what lies in it goes to the one around it, which has the same bytes
+            below.path = item.path;
+            return writeMessages(walked, below.index, item.path) && writeItemsBelow(walked, below, start);
+        }
         below.path = front + std::to_string(row);
         if (isCutOff && (UINT64)model.offset(below.index) + model.fullSize(below.index) > model.fullSize(parent)) {
             JsonObject line;

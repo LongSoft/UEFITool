@@ -60,7 +60,7 @@ JsonObject utefPointer(const ItemPointer & pointer, const std::string & path)
 
 JsonObject utefPointer(const TreeModel & model, const UModelIndex & index)
 {
-    return utefPointer(pointerTo(model, index), uToUtf8(pathOf(index)));
+    return utefPointer(pointerTo(model, index), rowsTo(model, index));
 }
 
 std::string utefVersion(const std::string & programVersion)
