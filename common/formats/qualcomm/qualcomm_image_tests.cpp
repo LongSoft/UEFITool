@@ -17,6 +17,8 @@
 #include <string>
 #include <vector>
 
+#include "../../certificates.h"
+#include "../../parsercontext.h"
 #include "../../../tests/unit/image_helpers.h"
 #include "../../../tests/unit/parsed_image.h"
 #include "../../../tests/unit/qualcomm_images.h"
@@ -405,6 +407,23 @@ TEST_CASE("The info of a signed image tells who signed it and how")
     CHECK(hashSegmentInfo(pss).find("Vendor's scheme: RSA PSS with SHA-256\n") != std::string::npos);
 }
 
+TEST_CASE("The info says when the root certificate isn't in the file")
+{
+    TestSignedImage test(QUALCOMM_HASH_VERSION_8);
+    std::string & certificates = test.hashes.vendorCertificates;
+    const std::vector<Certificate> chain = readCertificates(toBytes(certificates));
+    REQUIRE(chain.size() == 3);
+    const size_t rootSize = (size_t)chain[2].bytes.size();
+    certificates.replace((size_t)(chain[0].bytes.size() + chain[1].bytes.size()), rootSize,
+                         std::string(rootSize, '\xFF'));
+    const std::string info = hashSegmentInfo(Parsed(AROUND + test.make()));
+    CHECK(info.find("Vendor's certificates: valid\n") != std::string::npos);
+    CHECK(info.find("Vendor's root certificate: not in the file\n") != std::string::npos);
+    CHECK(info.find("Vendor's last certificate hash: ") != std::string::npos);
+    CHECK(info.find("Vendor's root certificate hash") == std::string::npos);
+    CHECK(info.find("Qualcomm's root certificate hash: ") != std::string::npos);
+}
+
 TEST_CASE("The hashes of the root certificates are kept for the builder")
 {
     const Parsed image(AROUND + TestSignedImage(QUALCOMM_HASH_VERSION_8).make());
@@ -469,6 +488,28 @@ TEST_CASE("Wrong signatures and certificates have a message each")
     REQUIRE_FALSE(records.empty());
     for (size_t i = 0; i < records.size(); i++)
         CHECK(records[i].result == IntegrityResults::Invalid); // One for the signature, one for the certificates
+}
+
+TEST_CASE("A signature that can't be verified is invalid when a certificate behind the first one is wrong")
+{
+    for (int i = 0; i < 2; i++) {
+        CAPTURE(i);
+        TestSignedImage test(QUALCOMM_HASH_VERSION_8);
+        test.hashes.otherSignature = std::string(0x68, 's'); // Nothing is verified next to a third one
+        // The last byte of a certificate belongs to what the next one signed it with
+        std::string & certificates = test.hashes.vendorCertificates;
+        const std::vector<Certificate> chain = readCertificates(toBytes(certificates));
+        REQUIRE(chain.size() == 3);
+        if (i == 1)
+            certificates[(size_t)(chain[0].bytes.size() + chain[1].bytes.size()) - 1] ^= 1;
+        const Parsed image(AROUND + test.make());
+        CHECK(hashSegmentInfo(image).find("Vendor's signature: not verified") != std::string::npos);
+        const std::vector<INTEGRITY_RECORD> records = signatureRecords(image);
+        REQUIRE_FALSE(records.empty());
+        const UINT8 expected = i == 1 ? IntegrityResults::Invalid : IntegrityResults::NotVerified;
+        CHECK(records[0].result == expected);
+        CHECK((image.messagesWith("don't lead to its root") != 0) == (i == 1));
+    }
 }
 
 TEST_CASE("A signature covers the header, the metadata of its signer and the table")

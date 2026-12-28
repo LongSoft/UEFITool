@@ -174,6 +174,7 @@ struct QualcommSignatureCheck {
     UINT8 scheme;       // One of CertificateSchemes. That of PKCS#1 stands for the one with IDs
     UINT8 result;       // Of the signature, one of IntegrityResults
     UINT8 chainResult;  // Of the certificates
+    bool rootMissing;   // Another certificate issued the last one, and isn't in the file
     const char* reason; // Why the signature isn't verified, or NULL
     UString signer;
     UByteArray rootHash; // Of the last certificate, by the algorithm of the table

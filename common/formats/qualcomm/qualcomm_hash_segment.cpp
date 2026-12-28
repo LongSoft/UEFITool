@@ -351,6 +351,7 @@ QualcommSignatureCheck verifyQualcommSignature(const UByteArray & segment, const
     }
     check.signer = chain[0].name;
     check.chainResult = verifyCertificateChain(chain);
+    check.rootMissing = !isSelfIssued(chain.back());
     check.rootHash = hashOf(hashes.algorithm, chain.back().bytes);
     if (chain[0].keyKind == CertificateKeys::EcdsaP384)
         check.scheme = CertificateSchemes::EcdsaSha384;

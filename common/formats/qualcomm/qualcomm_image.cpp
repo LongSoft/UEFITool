@@ -338,7 +338,12 @@ static void addSignatureInfo(const char* whose, const QualcommSignatureCheck & c
     if (!check.signer.isEmpty())
         info.text(labelOf(whose, "signer").c_str(), check.signer);
     info.text(labelOf(whose, "scheme").c_str(), UString(schemeName(check.scheme)));
-    info.text(labelOf(whose, "root certificate hash").c_str(), hexBytes(textOf(check.rootHash)));
+    const char* hashLabel = "root certificate hash";
+    if (check.rootMissing) {
+        info.text(labelOf(whose, "root certificate").c_str(), UString("not in the file"));
+        hashLabel = "last certificate hash";
+    }
+    info.text(labelOf(whose, hashLabel).c_str(), hexBytes(textOf(check.rootHash)));
 }
 
 static UString signaturesInfo(const ImageHashes & found)
@@ -444,7 +449,7 @@ static void addSignatureRecords(ParserContext & context, const UModelIndex & has
         return;
     // A signature is only as good as the certificates of its key
     UINT8 result = check.result;
-    if (result == IntegrityResults::Valid)
+    if (result == IntegrityResults::Valid || check.chainResult == IntegrityResults::Invalid)
         result = check.chainResult;
     const bool isCurve = check.scheme == CertificateSchemes::EcdsaSha384;
     const UINT16 algorithm = isCurve ? TCG_HASH_ALGORITHM_ID_SHA384 : TCG_HASH_ALGORITHM_ID_SHA256;

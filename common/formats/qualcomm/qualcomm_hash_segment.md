@@ -71,7 +71,7 @@ header as it is.
 | Number | Level | Message | Cause |
 |--------|-------|---------|-------|
 | QCOM-002 | error | Vendor's signature of the hashes is invalid | the header, the metadata or a hash changed. The same with Qualcomm's |
-| QCOM-003 | error | Certificates of the vendor's signature don't lead to its root | a certificate changed, or one is missing |
+| QCOM-003 | error | Certificates of the vendor's signature don't lead to its root | a certificate changed, or one in the middle is missing |
 
 ## Example
 
@@ -95,7 +95,9 @@ header as it is.
 - **A hash segment that shares data with others** is a segment like any other, and nothing is read from it.
 - **No word about trust:** a device compares the hash of the root certificate with the one in its fuses. The file can't tell whether they
   are the same, so the info only shows the hash, made with the algorithm of the table.
-- **The record of a signature** is invalid too if only the certificates are.
+- **A last certificate that another one issued** counts as valid, as the device takes the last one for the root. The info says that the
+  root certificate isn't in the file, and calls the hash the one of the last certificate.
+- **The record of a signature** is invalid too if only the certificates are, also when the signature itself can't be verified.
 - **At most 64 files** of an image are verified, as each takes several signatures.
 - **Serial numbers** can bind an image to single devices. The info says how many there are, but doesn't show them.
 

@@ -331,6 +331,23 @@ TEST_CASE("The hash of the root certificate is that of the last one")
     CHECK(checkOf(image.hashes.make(), true).rootHash == hashOf(TCG_HASH_ALGORITHM_ID_SHA384, chain.back().bytes));
 }
 
+TEST_CASE("A chain can end with a certificate that another one issued")
+{
+    TestSignedImage image(QUALCOMM_HASH_VERSION_7);
+    CHECK_FALSE(checkOf(image.hashes.make(), true).rootMissing);
+    std::string & certificates = image.hashes.vendorCertificates;
+    const std::vector<Certificate> chain = readCertificates(bytesOf(certificates));
+    REQUIRE(chain.size() == 3);
+    const size_t rootSize = (size_t)chain[2].bytes.size();
+    const size_t rootStart = (size_t)(chain[0].bytes.size() + chain[1].bytes.size());
+    certificates.replace(rootStart, rootSize, std::string(rootSize, '\xFF'));
+    const QualcommSignatureCheck check = checkOf(image.hashes.make(), true);
+    CHECK(check.rootMissing);
+    CHECK(check.result == IntegrityResults::Valid);
+    CHECK(check.chainResult == IntegrityResults::Valid);
+    CHECK(check.rootHash == hashOf(TCG_HASH_ALGORITHM_ID_SHA384, chain[1].bytes));
+}
+
 TEST_CASE("A signer doesn't cover the metadata of the other one")
 {
     for (int isVendors = 0; isVendors <= 1; isVendors++) {
