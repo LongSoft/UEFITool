@@ -34,8 +34,14 @@ list.
 ## Addresses
 
 The PSP reads a flash offset at 4 GB - min(ROM size, 16 MB) + offset. The addresses in the tree are those of the
-x86 side, which the last VTF gives; they map a 32 MB flash to end at 4 GB. A table that names flash regions for
-the PSP uses the first view, so its references are encoded as AMD physical addresses.
+x86 side, which the last VTF gives; they map a 32 MB flash to end at 4 GB.
+
+A table that names regions of the flash for the BIOS, such as a [Phoenix flash map](../phoenix/phoenix_flash_map.md),
+has three kinds of values, and its references are encoded as AMD physical addresses:
+
+- From FF000000h on, the last 16 MB of the flash, also when it has 32 MB or 64 MB.
+- From FD00000000h on, the whole flash from its start.
+- A smaller value is an offset in the flash.
 
 ## Decisions
 

@@ -51,6 +51,20 @@ bool resolvePhysicalAddress(const TreeModel* model, const UModelIndex & from, co
     return resolveAddressInCopy(model, from, address, 0, target);
 }
 
+// The offset in an AMD image of an address below 4 GB, or of an offset in the flash, which stays as it is. The
+// last 16 MB below 4 GB are the end of the flash
+static UINT32 amdImageOffset(const UINT32 address, const UINT32 imageSize)
+{
+    if (address < imageSize)
+        return address;
+    UINT32 flashSize = amdFlashSize(imageSize);
+    if (flashSize <= AMD_FLASH_WINDOW_SIZE || address < AMD_FLASH_MAPPING_BASE)
+        return (UINT32)amdPhysicalOffset(address, amdRomSize(flashSize));
+    // The size of a flash is a power of two, and the bytes behind it are something else
+    flashSize = flashSize < AMD_LARGE_ROM_SIZE_MAX ? AMD_ROM_SIZE_MAX : AMD_LARGE_ROM_SIZE_MAX;
+    return flashSize - AMD_FLASH_WINDOW_SIZE + (address - AMD_FLASH_MAPPING_BASE);
+}
+
 bool resolveAmdPhysicalAddress(const TreeModel* model, const UModelIndex & from, const UINT64 address,
                                ReferenceTarget & target)
 {
@@ -67,7 +81,7 @@ bool resolveAmdPhysicalAddress(const TreeModel* model, const UModelIndex & from,
         else if (address > UINT32_MAX)
             return false;
         else
-            offset = amdPhysicalOffset((UINT32)address, amdRomSize(size));
+            offset = amdImageOffset((UINT32)address, size);
         if (offset >= size)
             return false;
         const UINT32 base = model->base(index) + (UINT32)offset;

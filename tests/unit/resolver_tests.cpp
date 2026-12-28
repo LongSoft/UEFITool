@@ -114,6 +114,43 @@ TEST_CASE("An AMD address resolves in the 16 MB below 4 GB and in the window of 
     }
 }
 
+TEST_CASE("In an AMD flash over 16 MB, the 16 MB below 4 GB are its end, and an offset stays as it is")
+{
+    const UINT32 megabyte = 0x100000;
+    // An image of 17 MB or 34 MB has bytes behind a flash of 16 MB or 32 MB
+    const struct {
+        UINT32 imageSize; // In megabytes
+        UINT64 address;
+        UINT32 itemBase;
+    } cases[] = {
+        { 32, 0xFF000000ULL, 0x1000000 }, { 32, 0xFF080004ULL, 0x1080000 },   { 32, 0xFD00080004ULL, 0x80000 },
+        { 32, 0x1080004ULL, 0x1080000 },  { 34, 0xFF080004ULL, 0x1080000 },   { 64, 0xFF080004ULL, 0x3080000 },
+        { 64, 0x2080004ULL, 0x2080000 },  { 64, 0xFD03080004ULL, 0x3080000 }, { 17, 0xFF080004ULL, 0x80000 },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        TreeModel model;
+        const UByteArray body((size_t)cases[i].imageSize * megabyte, '\0');
+        const UModelIndex root =
+            model.addItem(0, Types::Image, Subtypes::AmdImage, UString("AMD image"), UString(), UString(),
+                          UByteArray(), body, UByteArray(), UModelIndex());
+        UModelIndex wanted;
+        for (UINT32 window = 0; window < (UINT32)body.size(); window += 16 * megabyte) {
+            const UModelIndex first = add(model, window, 0x1000, root);
+            const UModelIndex second = add(model, window + 0x80000, 0x1000, root);
+            if (window == cases[i].itemBase)
+                wanted = first;
+            else if (window + 0x80000 == cases[i].itemBase)
+                wanted = second;
+        }
+        REQUIRE(wanted.isValid());
+        ReferenceTarget target;
+        REQUIRE(resolveAmdPhysicalAddress(&model, wanted, cases[i].address, target));
+        CHECK(target.item == wanted);
+        CHECK(target.offset == cases[i].address % 0x1000);
+    }
+}
+
 TEST_CASE("Jumps and startup pages resolve next to the top of the address space")
 {
     // The image ends at 4 GB, and its last item holds the last 100h bytes
