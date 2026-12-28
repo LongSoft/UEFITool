@@ -523,6 +523,7 @@ static const APCB_TOKEN_NAME APCB_TOKEN_NAMES[] = {
     { 0xF30D142D, "BmcGen2TxDeemphasis" },
     { 0xF402F423, "MemTempControlledExtendedRefresh" },
     { 0xF527EBF8, "MemMbistPatternSelect" },
+    { 0xF5768CEE, "GnbAdditionalFeatureDsmDetector" },
     { 0xF57749D9, "DfXgmiInitPresetS0L0" },
     { 0xF6ACA32E, "FchI2c0SdaTxHold" },
     { 0xF6B915BF, "DfPciMmioBaseHi" },
