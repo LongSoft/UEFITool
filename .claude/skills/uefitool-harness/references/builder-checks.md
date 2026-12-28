@@ -318,8 +318,9 @@ they make for each run. `tasks-check` takes the hashes of segments for vendor ha
 ## What the vendors' own code says
 
 Firmware of AMI and Insyde has a module that checks the vendor's hashes at each start. `harness.py vendor-check`
-lets UEFIEmulate run it, which runs single modules of a firmware. `UEFIEMULATE` names its folder, and without it
-the check is skipped. The Python in its `.venv` is used if there is one.
+lets [UEFIEmulate](https://github.com/LongSoft/UEFIEmulate) run it, which runs single modules of a firmware.
+`UEFIEMULATE` names the folder of its clone, and without it the check is skipped. The Python in its `.venv` is
+used if there is one.
 
 For each image the module runs with the original, then with one changed byte in one range after another until
 it notices one, and last with the image after UEFIBuild removed a driver from that range. If that is right, it

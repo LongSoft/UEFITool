@@ -1,9 +1,10 @@
 # UTEF, the UEFITool Exchange Format, version 1
 
 The format in which UEFITool, UEFIExtract and UEFIBuild tell each other, and any other program, what is in an
-image, what was found in it, what to change, and what came of it. UEFIEmulate, a program that runs the drivers of
-an image in an emulator, says in it what they did. It is made for programs and agents: one JSON object per line
-for everything that is said, and one binary file for all bytes.
+image, what was found in it, what to change, and what came of it.
+[UEFIEmulate](https://github.com/LongSoft/UEFIEmulate), a program that runs the drivers of an image in an emulator,
+says in it what they did. It is made for programs and agents: one JSON object per line for everything that is said,
+and one binary file for all bytes.
 
 - **This text** says what writers write, what readers accept, and what they refuse.
 - **The long text** says the same in more detail. It is `spec/utef.md` in the
