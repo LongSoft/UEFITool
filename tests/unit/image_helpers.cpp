@@ -1178,6 +1178,18 @@ std::string imageWithPointer(const std::string & update, const UINT32 place, con
     return image + topVolume(std::vector<std::string>(), topAddress(2 * half, fitPlace));
 }
 
+std::string infoWithoutHashing(TreeModel & model, const UByteArray & image, const UINT8 list,
+                               const UModelIndex & item, void (*verify)(ParserContext &))
+{
+    ParserContext context(&model);
+    context.openedImage = image;
+    context.hashingBudget = 0;
+    context.verifyLater(list, item);
+    const size_t before = str(model.info(item)).size();
+    verify(context);
+    return str(model.info(item)).substr(before) + "\n";
+}
+
 bool hasMessage(const FfsParser & parser, const std::string & text)
 {
     const std::vector<Message> messages = parser.getMessages();

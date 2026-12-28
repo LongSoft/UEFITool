@@ -195,6 +195,7 @@ USTATUS parseDellEmptyHashTable(ParserContext & context, const UByteArray & data
 // What comparing a range with its hash gave
 enum RangeResults {
     RangeNotInImage,
+    RangeNotHashed, // There is too much to hash
     RangeValid,
     RangeInvalid,
     RangeElsewhere, // The table names the same data at its place in a flash of another size
@@ -206,6 +207,7 @@ struct DellHashTable {
     std::vector<UINT8> results; // RangeResults
     INT64 flashStart;           // As an offset in the opened image
     bool flashStartKnown;
+    bool tooMuchToHash;
 };
 
 // The places the start of the flash can have, as offsets in the opened image. An Intel image has it at its start.
@@ -248,7 +250,7 @@ static UINT8 verifyRange(ParserContext & context, const INT64 flashStart, const 
     if (size == 0 || offset < 0 || (UINT64)offset + size > (UINT64)image.size())
         return RangeNotInImage;
     if (!context.takeHashingBudget(size))
-        return RangeNotInImage;
+        return RangeNotHashed;
     UINT8 hash[SHA256_HASH_SIZE];
     sha256(image.constData() + offset, (size_t)size, hash);
     return memcmp(hash, record.Hash, sizeof(hash)) == 0 ? RangeValid : RangeInvalid;
@@ -280,12 +282,15 @@ static void verifyRanges(ParserContext & context, const UModelIndex & item, Dell
 {
     std::vector<INT64> starts;
     table.flashStart = 0;
+    table.tooMuchToHash = false;
     table.flashStartKnown = findFlashStarts(context, item, table.records, starts);
     table.results.assign(table.records.size(), RangeNotInImage);
     std::ptrdiff_t mostValid = 0;
     for (size_t i = 0; i < starts.size(); i++) {
         const std::vector<UINT8> results = verifyBiosRanges(context, starts[i], table.records);
         const std::ptrdiff_t valid = std::count(results.begin(), results.end(), (UINT8)RangeValid);
+        if (std::count(results.begin(), results.end(), (UINT8)RangeNotHashed) != 0)
+            table.tooMuchToHash = true;
         if (i == 0 || valid > mostValid) {
             table.results = results;
             table.flashStart = starts[i];
@@ -367,17 +372,26 @@ static ItemInfo changedPages(const DellHashTable & table, const UByteArray & ima
     return info;
 }
 
+// Why no range of the table is valid or invalid
+static const char* noRangeText(const DellHashTable & table)
+{
+    if (table.tooMuchToHash)
+        return "not verified, there is too much to hash";
+    return "not verified, no range fits the image";
+}
+
 static const char* resultText(const DellHashTable & table, const size_t number)
 {
     const DELL_HASH_RECORD & record = table.records[number];
     if (!table.flashStartKnown)
-        return "not verified, no range fits the image";
+        return noRangeText(table);
     if (hashedSize(record) == 0)
         return "not verified, the size of the hashed data isn't known";
     switch (table.results[number]) {
         case RangeValid:     return "valid";
         case RangeInvalid:   return isBiosRange(record) ? "invalid" : "invalid, the image has other ME data";
         case RangeElsewhere: return "not verified, the data belongs to another entry";
+        case RangeNotHashed: return "not verified, there is too much to hash";
     }
     return "not verified, the image doesn't hold the range";
 }
@@ -449,7 +463,7 @@ static const char* biosRangesText(const DellHashTable & table)
             return "invalid";
         verified = verified || table.results[i] == RangeValid;
     }
-    return verified ? "valid" : "not verified, no range fits the image";
+    return verified ? "valid" : noRangeText(table);
 }
 
 static void verifyHashTable(ParserContext & context, const UModelIndex & item)

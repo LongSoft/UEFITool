@@ -268,10 +268,16 @@ static void verifyV2(ParserContext & context, const UModelIndex & root, const PR
         return;
     }
     // The signed layout went into the range after this hash was made, and what the layout was before isn't known
-    if (result == IntegrityResults::Invalid && onlyHashedRomLayoutDiffers(context, range.Offset, range.Size)) {
+    UINT8 onlyLayoutDiffers = IntegrityResults::Invalid;
+    if (result == IntegrityResults::Invalid)
+        onlyLayoutDiffers = onlyHashedRomLayoutDiffers(context, range.Offset, range.Size);
+    if (onlyLayoutDiffers != IntegrityResults::Invalid) {
+        const char* reason = "there is too much to hash";
+        if (onlyLayoutDiffers == IntegrityResults::Valid)
+            reason = "only the hashed ROM layout in it differs";
         ItemInfo info;
         info.hex("Range address", addressedRange.Offset);
-        info.notVerified("Range hash", "only the hashed ROM layout in it differs");
+        info.notVerified("Range hash", reason);
         context.model->addInfoLine(range.Source, info.toString());
         keepPartInImage(context, range, IntegrityMechanisms::AmiV2);
         return;

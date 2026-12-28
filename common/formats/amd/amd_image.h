@@ -139,7 +139,8 @@ struct AmdImageState {
           bankStart(0),
           outOfRange(0),
           insertAnywhere(false),
-          directoryDepth(0)
+          directoryDepth(0),
+          keysNotSearched(false)
     { }
 
     UINT64 maxOffset;
@@ -153,6 +154,7 @@ struct AmdImageState {
     UINT32 outOfRange;
     bool insertAnywhere;
     UINT32 directoryDepth;
+    bool keysNotSearched; // Set when there is too much to hash to look for keys inside of all PSP files
     std::set<UINT32> probedDirectories;
     // Of the structures, tables and regions that a probe found, as ByteRanges
     std::vector<std::pair<UINT64, UINT64>> probedRanges;

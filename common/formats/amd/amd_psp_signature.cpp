@@ -251,8 +251,10 @@ static PspKeys keysOfImage(ParserContext & context, const std::vector<UModelInde
         const std::vector<std::pair<AMD_PSP_KEY_HEADER, PspKey>> roots = lmsRootKeys(data);
         for (size_t j = 0; j < roots.size(); j++)
             addKey(keys, roots[j].second);
-        if (!context.takeHashingBudget((UINT64)data.size()))
+        if (!context.takeHashingBudget((UINT64)data.size())) {
+            context.imageState.amd.keysNotSearched = true;
             continue;
+        }
         addKeysInside(data, RSA_2048_BITS, keys);
         addKeysInside(data, RSA_4096_BITS, keys);
     }
@@ -315,6 +317,14 @@ static PspResult notVerifiedResult(const char* reason, const bool isDamaged = fa
 {
     const PspResult result = { IntegrityResults::NotVerified, reason, PspSignedData(), isDamaged };
     return result;
+}
+
+// A key can be in a file that wasn't searched for keys
+static PspResult missingKeyResult(const ParserContext & context)
+{
+    if (context.imageState.amd.keysNotSearched)
+        return notVerifiedResult("there is too much to hash");
+    return notVerifiedResult("its key isn't in the image");
 }
 
 static bool unpackPspData(ParserContext & context, const UByteArray & compressed, UByteArray & data,
@@ -395,7 +405,7 @@ static PspResult verifyPspFile(ParserContext & context, const UByteArray & file,
 {
     const PspKeys::const_iterator signers = keys.find(keyIdOf(header.KeyId));
     if (signers == keys.end())
-        return notVerifiedResult("its key isn't in the image");
+        return missingKeyResult(context);
     PspResult result = notVerifiedResult(NULL);
     for (size_t i = 0; i < signers->second.size(); i++) {
         const PspKey & key = signers->second[i];
@@ -512,7 +522,7 @@ static void verifyPspKey(ParserContext & context, const UModelIndex & index, con
         return;
     }
 
-    PspResult result = notVerifiedResult("its key isn't in the image");
+    PspResult result = missingKeyResult(context);
     const PspKeys::const_iterator signers = keys.find(keyIdOf(header.CertifyingKeyId));
     for (size_t i = 0; signers != keys.end() && i < signers->second.size(); i++) {
         std::vector<PspSignedData> parts;

@@ -160,8 +160,13 @@ static ItemInfo verifySignedRange(ParserContext & context, const UModelIndex & i
     const char* label = "Signature";
     ItemInfo info;
     const SignedRange range = findSignedRange(context.model, item, isBackup);
-    if (range.size == 0 || !context.takeHashingBudget(range.size)) {
-        info.notVerified(label, "the signed data wasn't found");
+    const char* problem = NULL;
+    if (range.size == 0)
+        problem = "the signed data wasn't found";
+    else if (!context.takeHashingBudget(range.size))
+        problem = "there is too much to hash";
+    if (problem != NULL) {
+        info.notVerified(label, problem);
         return info;
     }
     const UByteArray data = context.openedImage.mid(range.offset, range.size);

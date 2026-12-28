@@ -19,6 +19,7 @@
 #include "../../../tests/unit/unit_tests.h"
 #include "../../crypto/sha2.h"
 #include "../../ffsparser.h"
+#include "../../parsercontext.h"
 #include "../../parserinvariants.h"
 #include "../../treemodel.h"
 #include "../../types.h"
@@ -97,6 +98,8 @@ TEST_CASE("The files of Insyde's store are items, and the hash of the recovery c
         const UModelIndex last = model.index(model.rowCount(model.parent(item)) - 2, 0, model.parent(item));
         CHECK(str(model.text(last)) == "BackupSbb.bin");
         CHECK(model.type(model.index(0, 0, last)) == Types::Volume);
+        CHECK(infoWithoutHashing(model, image, ItemLists::InsydeStoredHashes, item, verifyInsydeStoredFiles)
+              == "\nCapsule hash: not verified, there is too much to hash\n");
     }
 }
 

@@ -26,6 +26,7 @@
 #include "../../crypto/sha2.h"
 #include "../../ffsparser.h"
 #include "../../third-party/zlib/zlib.h"
+#include "../../parsercontext.h"
 #include "../../treemodel.h"
 #include "amd_efs.h"
 #include "amd_psp_directory.h"
@@ -911,6 +912,28 @@ TEST_CASE("A file of an unknown type in a BIOS directory is named when it is a k
     CHECK(model.name(model.findByBase(0x22010)) == UString("1 - PSP public key"));
     CHECK(model.name(model.findByBase(0x26000)) == UString("PSP public key"));
     CHECK(model.name(model.findByBase(0x27000)) == UString("unknown"));
+}
+
+TEST_CASE("A key isn't called missing when there was too much to hash to look for keys inside of the files")
+{
+    std::vector<std::string> files(1, pspKey('S', 'R', 0));
+    files.push_back(plainFile() + bytesOfHex(plainSignature));
+    const std::string withoutKeys = amdImageWithFiles(files);
+    std::string bytes = withoutKeys;
+    bytes[0x24000 + offsetof(AMD_PSP_KEY_HEADER, KeyId)] ^= 1;
+    const UByteArray image = toBytes(bytes);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    for (UINT32 base = 0x24000; base <= 0x25000; base += 0x1000) {
+        CAPTURE(base);
+        const UModelIndex file = model.findByBase(base);
+        CHECK(str(model.info(file)).find("Signature: not verified, its key isn't in the image")
+              != std::string::npos);
+        CHECK(infoWithoutHashing(model, image, ItemLists::PspFiles, file, verifyPspSignatures)
+                  .find("\nSignature: not verified, there is too much to hash\n")
+              != std::string::npos);
+    }
 }
 
 TEST_SUITE_END();

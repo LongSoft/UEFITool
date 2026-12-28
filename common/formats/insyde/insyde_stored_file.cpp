@@ -111,8 +111,13 @@ static void verifyCapsuleHash(ParserContext & context, const UModelIndex & hashF
 {
     TreeModel* model = context.model;
     const UModelIndex capsule = findCapsule(model, hashFile);
-    if (!capsule.isValid() || !context.takeHashingBudget(model->bodySize(capsule))) {
-        model->addInfoLine(hashFile, UString("Capsule hash: not verified, the file wasn't found"));
+    const char* problem = NULL;
+    if (!capsule.isValid())
+        problem = "the file wasn't found";
+    else if (!context.takeHashingBudget(model->bodySize(capsule)))
+        problem = "there is too much to hash";
+    if (problem != NULL) {
+        model->addInfoLine(hashFile, UString("Capsule hash: not verified, ") + UString(problem));
         return;
     }
     const UByteArray data = model->body(capsule);

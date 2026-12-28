@@ -171,6 +171,7 @@ static ItemInfo verifyArea(ParserContext & context, const UModelIndex & layout, 
         return info;
     }
     if (!context.takeHashingBudget(area.Size)) {
+        context.imageState.romLayoutsNotHashed = true;
         info.notVerified(label, "there is too much to hash");
         return info;
     }
@@ -248,21 +249,23 @@ static std::vector<std::pair<UINT64, UINT64>> validRanges(const TreeModel* model
     return ranges;
 }
 
-bool onlyHashedRomLayoutDiffers(const ParserContext & context, const UINT32 start, const UINT32 size)
+UINT8 onlyHashedRomLayoutDiffers(const ParserContext & context, const UINT32 start, const UINT32 size)
 {
     const TreeModel* model = context.model;
     const UINT64 end = (UINT64)start + size;
     const std::map<UINT8, std::vector<UModelIndex>>::const_iterator found =
         context.itemsToVerify.find(ItemLists::AmiHashedRomLayouts);
     if (found == context.itemsToVerify.end())
-        return false;
+        return IntegrityResults::Invalid;
     const std::vector<UModelIndex> & layouts = found->second;
+    bool isLayoutInRange = false;
     for (size_t i = 0; i < layouts.size() && i < MAX_VERIFIED_ITEMS; i++) {
         const UModelIndex copy = layouts[i].parent();
         const UINT64 copyStart = model->base(copy);
         const UINT64 copyEnd = copyStart + model->fullSize(copy);
         if (copyStart < start || copyEnd > end)
             continue;
+        isLayoutInRange = true;
         if (validRanges(model, copy).empty())
             continue;
         std::vector<std::pair<UINT64, UINT64>> ranges = validRanges(model, layouts[i]);
@@ -272,7 +275,9 @@ bool onlyHashedRomLayoutDiffers(const ParserContext & context, const UINT32 star
         for (size_t j = 0; j < ranges.size() && ranges[j].first <= proven; j++)
             proven = std::max(proven, ranges[j].second);
         if (proven >= end)
-            return true;
+            return IntegrityResults::Valid;
     }
-    return false;
+    if (isLayoutInRange && context.imageState.romLayoutsNotHashed)
+        return IntegrityResults::NotVerified;
+    return IntegrityResults::Invalid;
 }

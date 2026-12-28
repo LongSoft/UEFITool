@@ -21,6 +21,7 @@
 #include "../../crypto/sha2.h"
 #include "../../ffsparser.h"
 #include "../../messages.h"
+#include "../../parsercontext.h"
 #include "../../parserinvariants.h"
 #include "../../records.h"
 #include "../../treemodel.h"
@@ -395,6 +396,19 @@ TEST_CASE("An older hash that only the signed layout in its range makes wrong is
     TreeModel model;
     FfsParser parser(&model);
     REQUIRE(parser.parse(toBytes(imageWithOlderHash(image, 0, IMAGE_SIZE))) == U_SUCCESS);
+    // A layout whose hashes weren't verified tells nothing about the rest of the range
+    TreeModel unverified;
+    REQUIRE(FfsParser(&unverified).parse(toBytes(imageWithOlderHash(otherSignature, 0, IMAGE_SIZE))) == U_SUCCESS);
+    ParserContext context(&unverified);
+    context.verifyLater(ItemLists::AmiHashedRomLayouts, firstItem(unverified, Types::AmiHashedRomLayout));
+    CHECK(onlyHashedRomLayoutDiffers(context, 0, IMAGE_SIZE) == IntegrityResults::Invalid);
+    context.openedImage = toBytes(otherSignature);
+    context.hashingBudget = 0;
+    verifyAmiHashedRomLayouts(context);
+    CHECK(context.imageState.romLayoutsNotHashed);
+    CHECK(onlyHashedRomLayoutDiffers(context, 0, IMAGE_SIZE) == IntegrityResults::NotVerified);
+    CHECK(onlyHashedRomLayoutDiffers(context, 0, 0x10) == IntegrityResults::Invalid);
+
     CHECK(str(model.info(hashSection(model)))
               .find("\nRange address: FFFED000h\n"
                     "Range hash: not verified\n  only the hashed ROM layout in it differs")

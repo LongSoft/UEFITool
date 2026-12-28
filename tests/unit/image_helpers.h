@@ -23,6 +23,7 @@
 #include "../../common/basetypes.h"
 #include "../../common/ffsparser.h"
 #include "../../common/formats/intel/intel_fit.h"
+#include "../../common/parsercontext.h"
 #include "../../common/records.h"
 #include "../../common/treemodel.h"
 #include "../../common/ubytearray.h"
@@ -283,6 +284,10 @@ UModelIndex firstOfSubtype(const TreeModel & model, const UINT8 type, const UINT
 std::vector<UModelIndex> childrenOf(const TreeModel & model, const UModelIndex & index);
 
 bool hasMessage(const FfsParser & parser, const std::string & text);
+
+// What a check adds to the info of an item when there is nothing left to hash. The item is in one of the ItemLists
+std::string infoWithoutHashing(TreeModel & model, const UByteArray & image, const UINT8 list,
+                               const UModelIndex & item, void (*verify)(ParserContext &));
 // On any item, or on the one given
 size_t countMessages(const FfsParser & parser, const std::string & text, const UModelIndex & index);
 // Whether the data behind the files of a volume isn't known

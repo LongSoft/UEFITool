@@ -22,6 +22,7 @@
 #include "../../crypto/sha2.h"
 #include "../../ffsparser.h"
 #include "../../messages.h"
+#include "../../parsercontext.h"
 #include "../../parserinvariants.h"
 #include "../../treemodel.h"
 #include "../../types.h"
@@ -465,6 +466,38 @@ TEST_CASE("The flash ranges of the manifests in an update capsule are verified i
     }
 }
 
+TEST_CASE("Flash ranges of a manifest that are too much to hash aren't verified, and the message says why")
+{
+    const std::string data = std::string(0x1000, '\x5A') + std::string(0x1000, '\x5B');
+    std::string flash = data + pfrBlock(1, platformManifest(data, 0x3000, 0x4000));
+    for (UINT32 i = 0; i < 2; i++) {
+        flash.resize(0x3000 + i * 0x1000, '\xFF');
+        std::string volume =
+            std::string("\xD4\xC2\xE7\xA8\x00\x00\x01\x00\x00\x00", 10) + std::string(0x40, '\xFF');
+        put(volume, 10, i + 1, 2);
+        flash += pfrBlock(1, volume);
+    }
+    flash.resize(0x5000, '\xFF');
+    const UByteArray image = toBytes(flash + ffsVolume(std::vector<std::string>(), 0x1000));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK_FALSE(hasMessage(parser, "Flash range"));
+    ParserContext context(&model);
+    context.openedImage = image;
+    context.hashingBudget = 0;
+    for (int row = 0; row < model.rowCount(model.index(0, 0)); row++) {
+        const UModelIndex item = model.index(row, 0, model.index(0, 0));
+        if (model.type(item) == Types::PfrBlock)
+            context.verifyLater(ItemLists::IntelPfrBlocks, item);
+    }
+    verifyPfrBlocks(context);
+    REQUIRE(context.getMessages().size() == 1);
+    CHECK(context.getMessages()[0].number == PfrMessages::RangesNotVerified);
+    CHECK(str(context.getMessages()[0].text)
+          == "Flash ranges of the Intel PFR manifests are not verified, there is too much to hash");
+}
+
 TEST_CASE("The flash ranges of an update capsule aren't verified when its pages are too many to put together")
 {
     const std::string flash = std::string(0x1000, '\x5A') + std::string(0x1000, '\x5B');
@@ -737,6 +770,14 @@ TEST_CASE("The signatures of Intel's firmware resilience blocks and the flash ra
         CHECK(ParserInvariants(&model).verify(toBytes(bytes)).empty());
         const UModelIndex block = firstItem(model, Types::PfrBlock);
         REQUIRE(block.isValid());
+        if (i == 0) {
+            TreeModel again;
+            FfsParser(&again).parse(toBytes(bytes));
+            CHECK(infoWithoutHashing(again, toBytes(bytes), ItemLists::IntelPfrBlocks,
+                                     firstItem(again, Types::PfrBlock), verifyPfrBlocks)
+                      .find("\nFlash ranges: not verified, there is too much to hash\n")
+                  != std::string::npos);
+        }
         CHECK(model.base(block) == 0x3000);
         CHECK(model.headerSize(block) == 0x420);
         const bool checked = cases[i].results[0] != 0;

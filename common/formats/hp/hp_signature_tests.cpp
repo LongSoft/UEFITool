@@ -18,11 +18,13 @@
 #include "../../../tests/unit/image_helpers.h"
 #include "../../../tests/unit/unit_tests.h"
 #include "../../ffsparser.h"
+#include "../../parsercontext.h"
 #include "../../parserinvariants.h"
 #include "../../records.h"
 #include "../../treemodel.h"
 #include "../../types.h"
 #include "../uefi/uefi_file.h"
+#include "hp_boot_block.h"
 #include "hp_signature.h"
 
 namespace {
@@ -165,6 +167,10 @@ TEST_CASE("HP's signatures of the main volume, the boot block and its backup are
             const UINT8 expectedResult = failed ? IntegrityResults::Invalid : IntegrityResults::Valid;
             CHECK(integrity[0].result == expectedResult);
         }
+        if (cases[i].size != 0)
+            CHECK(infoWithoutHashing(model, image, ItemLists::HpBootBlocks, item, verifyHpBootBlocks)
+                      .find("Signature: not verified, there is too much to hash\n")
+                  != std::string::npos);
         const std::string security = str(parser.getSecurityInfo());
         CHECK((security.find("HP $FVMNSIG page found at base 2000h\n"
                              "Public key: in the file at base 1048h\n"

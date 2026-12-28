@@ -19,6 +19,7 @@
 #include "../../../tests/unit/unit_tests.h"
 #include "../../crypto/sha2.h"
 #include "../../ffsparser.h"
+#include "../../parsercontext.h"
 #include "../../parserinvariants.h"
 #include "../../records.h"
 #include "../../treemodel.h"
@@ -333,6 +334,25 @@ TEST_CASE("A hash table of Dell's without records and signature is only its head
     CHECK(model.base(table) == 0x1000);
     CHECK(model.fullSize(table) == empty.size());
     CHECK(str(model.info(table)).find("Version: 0\nRange count: 0\n") != std::string::npos);
+}
+
+TEST_CASE("The ranges of Dell's hash table aren't called missing when there is too much to hash")
+{
+    const std::string first = ffsVolume(
+        std::vector<std::string>(1, ffsFile(0x41, EFI_FV_FILETYPE_RAW, std::string(0x100, 'a'))), 0x1000);
+    const std::string last = topVolume(std::vector<std::string>(), 0, 0x1000);
+    const std::string records = dellHashRecord(0, 0x1000000 - 0x6000, first) + dellHashRecord(1, 0xFFF000, last);
+    const std::vector<std::pair<UINT32, std::string>> blocks(1, std::make_pair(0xFC0, dellHashTable(records)));
+    const UByteArray image = toBytes(first + dellVolume(blocks) + last);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex table = firstItem(model, Types::DellHashTable);
+    CHECK(infoWithoutHashing(model, image, ItemLists::DellHashTables, table, verifyDellHashTables)
+              .find("\nBIOS ranges: not verified, there is too much to hash\n")
+          != std::string::npos);
+    const std::string range = str(model.info(model.index(0, 0, table)));
+    CHECK(range.find("\nHash: not verified, there is too much to hash") != std::string::npos);
 }
 
 TEST_SUITE_END();

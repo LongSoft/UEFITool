@@ -285,10 +285,13 @@ static void compareCopies(ParserContext & context, const UModelIndex & item)
     const UByteArray bytes = context.model->body(item);
     CopyTable table;
     CopyOffsets copies = { };
-    if (!readCopyTable(ByteReader(bytes), 0, table)
-        || !findCopies(context.openedImage, table, copies)
-        || !context.takeHashingBudget(table.copySize)) {
-        context.model->addInfoLine(item, UString("Copies: not compared, the two copies weren't found"));
+    const char* problem = NULL;
+    if (!readCopyTable(ByteReader(bytes), 0, table) || !findCopies(context.openedImage, table, copies))
+        problem = "the two copies weren't found";
+    else if (!context.takeHashingBudget(table.copySize))
+        problem = "there is too much to compare";
+    if (problem != NULL) {
+        context.model->addInfoLine(item, UString("Copies: not compared, ") + UString(problem));
         return;
     }
 

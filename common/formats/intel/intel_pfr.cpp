@@ -763,11 +763,14 @@ struct PfrRangeResults {
     UINT32 verified;
     UINT32 invalid;
     bool flashStartKnown;
+    bool tooMuchToHash;
 };
 
-static const char* pfrUnverifiedReason(const bool flashStartKnown)
+static const char* pfrUnverifiedReason(const PfrRangeResults & results)
 {
-    return flashStartKnown ? "the image doesn't hold them" : "the flash start isn't known";
+    if (!results.flashStartKnown)
+        return "the flash start isn't known";
+    return results.tooMuchToHash ? "there is too much to hash" : "the image doesn't hold them";
 }
 
 // What the update capsule around a manifest writes to the flash
@@ -839,8 +842,10 @@ static PfrRangeResults verifyPfrRanges(ParserContext & context, const UModelInde
             reason = "the update leaves out a part of it";
         else if (offset < 0 || (UINT64)offset + size > (UINT64)flash.size())
             reason = "the image doesn't hold the range";
-        else if (!context.takeHashingBudget(size))
+        else if (!context.takeHashingBudget(size)) {
             reason = "there is too much to hash";
+            results.tooMuchToHash = true;
+        }
         if (reason != NULL) {
             ItemInfo line;
             line.notVerified("Hash", reason);
@@ -886,8 +891,8 @@ static PfrRangeResults verifyPfrRanges(ParserContext & context, const UModelInde
         line.notVerified("Flash ranges", "none has a hash");
     }
     else if (results.verified == 0) {
-        const char* reason = pfrUnverifiedReason(flashStart.known);
-        if (isUpdate)
+        const char* reason = pfrUnverifiedReason(results);
+        if (isUpdate && !results.tooMuchToHash)
             reason = flash.isEmpty() ? "the pages aren't put together" : "the update leaves them out";
         line.notVerified("Flash ranges", reason);
     }
@@ -942,6 +947,7 @@ void verifyPfrBlocks(ParserContext & context)
                 all.hashes += results.hashes;
                 all.verified += results.verified;
                 all.flashStartKnown = all.flashStartKnown || results.flashStartKnown;
+                all.tooMuchToHash = all.tooMuchToHash || results.tooMuchToHash;
                 if (!firstManifest.isValid())
                     firstManifest = item;
             }
@@ -951,7 +957,7 @@ void verifyPfrBlocks(ParserContext & context)
     if (all.hashes != 0 && all.verified == 0)
         context.msgWarning(PfrMessages::RangesNotVerified,
                            UString("Flash ranges of the Intel PFR manifests are not verified, ")
-                               + UString(pfrUnverifiedReason(all.flashStartKnown)),
+                               + UString(pfrUnverifiedReason(all)),
                            firstManifest);
 }
 

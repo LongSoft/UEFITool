@@ -213,8 +213,10 @@ static const char* signedRanges(ParserContext & context, const UByteArray & head
             return "its map has too many signed areas";
         ranges.push_back(signedRange(false, area.Offset, area.Size));
     }
-    if (!context.mayHashJoined(total))
+    if (!context.mayHashJoined(total)) {
+        context.imageState.romLayoutsNotHashed = true;
         return "there is too much to hash";
+    }
     if (capsuleHeader.CapsuleHeader.Flags & APTIO_CAPSULE_FLAG_HEADER_SIGNED)
         ranges.push_back(signedRange(true, 0, CERTIFICATE_DATA_OFFSET));
     const UINT32 mapEnd = offset + sizeof(area);

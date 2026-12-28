@@ -67,7 +67,8 @@ struct ImageState {
           fitPointer(0),
           fitPointerField(0),
           standardCompression(COMPRESSION_ALGORITHM_UNKNOWN),
-          unknownProcessorId(0)
+          unknownProcessorId(0),
+          romLayoutsNotHashed(false)
     { }
 
     UINT32 imageBase;
@@ -94,6 +95,8 @@ struct ImageState {
     UModelIndex unknownProcessor;
     UINT32 unknownProcessorId;
     UModelIndex xeon6Microcode;
+    // Set when AMI's hashed ROM layouts, or the capsule headers with them, are too much to hash
+    bool romLayoutsNotHashed;
     AmdImageState amd;
 };
 

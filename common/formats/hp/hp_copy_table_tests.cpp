@@ -18,6 +18,7 @@
 #include "../../../tests/unit/image_helpers.h"
 #include "../../../tests/unit/unit_tests.h"
 #include "../../ffsparser.h"
+#include "../../parsercontext.h"
 #include "../../parserinvariants.h"
 #include "../../treemodel.h"
 #include "../../types.h"
@@ -111,6 +112,10 @@ TEST_CASE("HP's table of the differences between the two BIOS copies is an item 
                         "Two-byte differences: 0130h\n";
         CHECK(info.find(tableInfo) != std::string::npos);
         CHECK(info.find(std::string(cases[i].result) + "\n") != std::string::npos);
+        const bool isFound = info.find("Copies match: ") != std::string::npos;
+        const std::string reason = isFound ? "there is too much to compare" : "the two copies weren't found";
+        CHECK(infoWithoutHashing(model, image, ItemLists::HpCopyTables, index, verifyHpCopies)
+              == "\nCopies: not compared, " + reason + "\n");
     }
 }
 
