@@ -47,14 +47,27 @@ static const char* rawSectionSignature =
 
 // The info of a GUIDed section signed with RSA2048/SHA256, of the hash type and signature given, over a raw
 // section, and below it what the signature covers
-static std::string rsa2048SectionInfo(const UByteArray & hashType, const char data, const std::string & signature)
+static std::string rsa2048SectionInfo(const UByteArray & hashType, const char data, const std::string & signature,
+                                      const bool hasWinCertificate = false)
 {
     const std::string signedData = ffsSection(EFI_SECTION_RAW, std::string(0x20, data));
-    std::string body(EFI_CERT_TYPE_RSA2048_SHA256_GUID.constData(), sizeof(EFI_GUID));
+    const UByteArray & sectionGuid =
+        hasWinCertificate ? EFI_FIRMWARE_CONTENTS_SIGNED_GUID : EFI_CERT_TYPE_RSA2048_SHA256_GUID;
+    std::string body(sectionGuid.constData(), sizeof(EFI_GUID));
+    std::string certificate;
+    if (hasWinCertificate) {
+        certificate =
+            std::string(8, '\0') + std::string(EFI_CERT_TYPE_RSA2048_SHA256_GUID.constData(), sizeof(EFI_GUID));
+        put(certificate, 0, sizeof(WIN_CERTIFICATE_UEFI_GUID) + sizeof(EFI_CERT_BLOCK_RSA2048_SHA256), 4);
+        put(certificate, 4, 0x0200, 2);
+        put(certificate, 6, WIN_CERT_TYPE_EFI_GUID, 2);
+    }
     std::string fields(4, '\0');
-    put(fields, 0, sizeof(EFI_GUID_DEFINED_SECTION) + sizeof(EFI_CERT_BLOCK_RSA2048_SHA256), 2);
+    put(fields, 0, sizeof(EFI_GUID_DEFINED_SECTION) + certificate.size() + sizeof(EFI_CERT_BLOCK_RSA2048_SHA256),
+        2);
     put(fields, 2, EFI_GUIDED_SECTION_PROCESSING_REQUIRED, 2);
     body += fields
+        + certificate
         + std::string(hashType.constData(), sizeof(EFI_GUID))
         + bytesOfHex(manifestKeyModulus)
         + signature
@@ -296,6 +309,31 @@ TEST_CASE("The signature of a GUIDed section signed with RSA2048/SHA256 is verif
         const std::string info = rsa2048SectionInfo(sha256, 'r', erased);
         CHECK(info.find("\nSignature: not set") != std::string::npos);
         CHECK(info.find(covered) == std::string::npos);
+    }
+}
+
+TEST_CASE("The signature of a section signed by a certificate is verified when the certificate is RSA2048/SHA256")
+{
+    const std::string signature = bytesOfHex(rawSectionSignature);
+    const UByteArray & sha256 = EFI_HASH_ALGORITHM_SHA256_GUID;
+    const struct {
+        char data;
+        std::string signature;
+        const char* result;
+        const char* record; // Or NULL
+    } cases[] = {
+        { 'r', signature, "\nSignature: valid", "\nSHA-256 signature valid 240h+24h own 18h+228h\n" },
+        { 's', signature, "\nSignature: invalid", "\nSHA-256 signature invalid 240h+24h own 18h+228h\n" },
+        { 'r', std::string(signature.size(), '\0'), "\nSignature: not set", NULL },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const std::string info = rsa2048SectionInfo(sha256, cases[i].data, cases[i].signature, true);
+        CHECK(info.find("\nCertificate subtype: RSA2048/SHA256") != std::string::npos);
+        CHECK(info.find(cases[i].result) != std::string::npos);
+        if (cases[i].record)
+            CHECK(info.find(cases[i].record) != std::string::npos);
+        CHECK((info.find("signature of the GUIDed section is invalid") != std::string::npos) == (i == 1));
     }
 }
 

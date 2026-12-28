@@ -460,7 +460,7 @@ struct GuidedSectionFacts {
           invalidCompressedSize(false)
     { }
     UINT32 dataOffset;
-    UINT32 certificateOffset; // Of an RSA2048/SHA256 certificate, or 0
+    UINT32 certificateOffset; // Of the key and signature of an RSA2048/SHA256 certificate, or 0
     UINT8 signature;          // The result for the one in it, or 0
     ItemInfo info;
     UString leakedKey;
@@ -583,8 +583,11 @@ static bool checkSignedSection(const UByteArray & section, const UINT32 headerSi
     const bool holdsBlock =
         certificateLength >= sizeof(WIN_CERTIFICATE_UEFI_GUID) + sizeof(EFI_CERT_BLOCK_RSA2048_SHA256);
     EFI_CERT_BLOCK_RSA2048_SHA256 certificate;
-    if (holdsBlock && reader.read(headerSize + sizeof(WIN_CERTIFICATE_UEFI_GUID), certificate))
+    const UINT32 blockOffset = headerSize + (UINT32)sizeof(WIN_CERTIFICATE_UEFI_GUID);
+    if (holdsBlock && reader.read(blockOffset, certificate)) {
         facts.leakedKey = leakedKeyLookup(rsa2048PublicKeyPem(certificate.PublicKey));
+        facts.certificateOffset = blockOffset;
+    }
     return true;
 }
 
@@ -696,7 +699,7 @@ USTATUS parseGuidedSectionHeader(ParserContext & context, const UByteArray & sec
         return U_SUCCESS;
     EFI_CERT_BLOCK_RSA2048_SHA256 certificate;
     if (facts.certificateOffset != 0 && reader.read(facts.certificateOffset, certificate)) {
-        const UByteArray signedData = section.mid(facts.certificateOffset + sizeof(certificate));
+        const UByteArray signedData = section.mid(facts.dataOffset);
         facts.signature = addRsa2048Sha256Signature(context, certificate, signedData, facts.info);
     }
 
