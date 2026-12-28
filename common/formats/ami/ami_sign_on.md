@@ -63,7 +63,6 @@ None.
 
 ## Decisions
 
-- **Padding behind it** moves with the sign-on, so it doesn't fix the section in place.
 - **Only version 2:** the setup shows no sign-on of an older version, and no image has a newer one.
 
 ## Not known

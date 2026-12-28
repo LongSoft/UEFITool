@@ -106,12 +106,7 @@ USTATUS parseAmiSignOn(ParserContext & context, const UModelIndex & index)
     model->addItem(offset, Types::AmiSignOn, 0, UString("AMI sign-on"), UString(), info.lines(),
                    data.left(headerSize), data.mid(headerSize, messagesEnd - headerSize),
                    data.mid(messagesEnd, end - messagesEnd), index);
-    // What follows moves with the sign-on: a padding of the raw area would fix the section, which can be in
-    // compressed data
-    if ((UINT32)data.size() > end) {
-        const UByteArray rest = data.mid(end);
-        model->addItem(offset + end, Types::Padding, getPaddingType(rest), UString("Padding"), UString(),
-                       UString(), UByteArray(), rest, UByteArray(), index);
-    }
+    if ((UINT32)data.size() > end)
+        addPadding(model, offset + end, data.mid(end), index);
     return U_SUCCESS;
 }

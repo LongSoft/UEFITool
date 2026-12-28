@@ -105,8 +105,6 @@ TEST_CASE("Default settings show the boards they are for, all variables and the 
         CHECK(parser.getMessages().empty());
         REQUIRE(countItems(model, Types::DefaultSettings) == 3);
         const UModelIndex file = firstItem(model, Types::File);
-        // The file is found by its GUID, so its variables fix neither it nor the volume in place
-
         const UModelIndex all = model.index(0, 0, model.index(0, 0, file));
         CHECK(model.type(all) == Types::DefaultSettings);
         CHECK(str(model.name(all)) == "Board 0h, default 0h");

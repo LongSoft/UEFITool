@@ -119,7 +119,6 @@ TEST_CASE("The older ROM layout has areas without GUIDs, and ends with an empty 
         CHECK((model.body(index) == toBytes(layout.substr(0, 2 * sizeof(AMI_ROM_AREA)))));
         CHECK((model.tail(index) == UByteArray(sizeof(AMI_ROM_AREA), '\0')));
         CHECK(model.rowCount(model.parent(index)) == (int)i + 1);
-        // The space behind the table moves with it, so it doesn't fix the section
 
         REQUIRE(model.rowCount(index) == 2);
         const UModelIndex first = model.index(0, 0, index);

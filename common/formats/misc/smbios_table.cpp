@@ -246,12 +246,7 @@ USTATUS parseSmbiosTable(ParserContext & context, const UModelIndex & index)
                        data.mid(structure.offset + structure.header.Length, stringsSize), UByteArray(),
                        tableIndex);
     }
-    // The free space after the table moves with it, as the table does: a padding of the raw area would fix the
-    // section, which can be in compressed data
-    if (size < (UINT32)data.size()) {
-        const UByteArray rest = data.mid(size);
-        model->addItem(offset + size, Types::Padding, getPaddingType(rest), UString("Padding"), UString(),
-                       UString(), UByteArray(), rest, UByteArray(), index);
-    }
+    if (size < (UINT32)data.size())
+        addPadding(model, offset + size, data.mid(size), index);
     return U_SUCCESS;
 }

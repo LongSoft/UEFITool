@@ -105,7 +105,6 @@ TEST_CASE("An SMBIOS table shows its structures by type and size, and the free s
     const UModelIndex padding = model.index(1, 0, section);
     CHECK(model.type(padding) == Types::Padding);
     CHECK(model.body(padding) == toBytes(std::string(0x40, '\xFF')));
-    // The table and the space behind it move with the section, which can be in compressed data
 }
 
 TEST_CASE("The value of an SMBIOS field reads as a UUID, a text or bytes")

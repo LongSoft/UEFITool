@@ -124,11 +124,8 @@ USTATUS parseAmiHashedRomLayout(ParserContext & context, const UModelIndex & ind
                        areaText(area), areaInfo.lines(), data.mid((int)areaOffset, (int)entrySize), UByteArray(),
                        UByteArray(), layoutIndex);
     }
-    if ((UINT32)data.size() > totalSize) {
-        const UByteArray rest = data.mid((int)totalSize);
-        model->addItem(offset + totalSize, Types::Padding, getPaddingType(rest), UString("Padding"), UString(),
-                       UString(), UByteArray(), rest, UByteArray(), index);
-    }
+    if ((UINT32)data.size() > totalSize)
+        addPadding(model, offset + totalSize, data.mid((int)totalSize), index);
     if (model->inImage(layoutIndex))
         context.verifyLater(ItemLists::AmiHashedRomLayouts, layoutIndex);
     return U_SUCCESS;
