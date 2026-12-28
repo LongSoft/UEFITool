@@ -425,7 +425,7 @@ enum InsydeMessage {
 };
 }
 
-// Phoenix flash maps and hash files
+// Phoenix flash maps, hash files and the files, variables and blocks of older firmware
 namespace PhoenixMessages {
 enum PhoenixMessage {
     HashFileSizeDiffers = MessageFormats::Phoenix + 1,
@@ -434,6 +434,11 @@ enum PhoenixMessage {
     FlashMapVariableUnreadable = MessageFormats::Phoenix + 4,
     FlashMapUnreadable = MessageFormats::Phoenix + 5,
     UpdateKeyLeaked = MessageFormats::Phoenix + 6,
+    FileChecksumInvalid = MessageFormats::Phoenix + 7,
+    VariableStoreChecksumInvalid = MessageFormats::Phoenix + 8,
+    VariableChecksumInvalid = MessageFormats::Phoenix + 9,
+    BlockDirectoryChecksumInvalid = MessageFormats::Phoenix + 10,
+    BlocksChecksumInvalid = MessageFormats::Phoenix + 11,
 };
 }
 

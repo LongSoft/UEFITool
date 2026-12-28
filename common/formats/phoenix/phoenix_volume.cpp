@@ -21,6 +21,7 @@
 
 #include "../../bytereader.h"
 #include "../../iteminfo.h"
+#include "../../messages.h"
 #include "../../parsercontext.h"
 #include "../../rawarea.h"
 #include "../../records.h"
@@ -266,9 +267,10 @@ static UINT8 computedChecksum(const UByteArray & data, const UINT8 stored)
     return (UINT8)(stored - sum);
 }
 
-static UModelIndex addFile(TreeModel* model, const UByteArray & volume, const UINT32 offset,
+static UModelIndex addFile(ParserContext & context, const UByteArray & volume, const UINT32 offset,
                            const UModelIndex & parent)
 {
+    TreeModel* model = context.model;
     PHOENIX_FILE_HEADER header = { };
     (void)ByteReader(volume).read(offset, header);
     const UINT32 headerSize = sizeof(header);
@@ -276,6 +278,7 @@ static UModelIndex addFile(TreeModel* model, const UByteArray & volume, const UI
     const bool isPadding = header.Type == EFI_FV_FILETYPE_PAD;
     const UString fileName = fileNameText(header.Name);
 
+    bool isValid = true;
     ItemInfo info;
     if (fileName.isEmpty())
         info.text("File GUID", guidToUString(header.Name, false));
@@ -291,7 +294,7 @@ static UModelIndex addFile(TreeModel* model, const UByteArray & volume, const UI
     else {
         const UINT8 computed =
             calculateChecksum8(reinterpret_cast<const UINT8*>(body.constData()), (UINT32)body.size());
-        info.checksum("Data checksum", header.DataChecksum, computed, 2);
+        isValid = info.checksum("Data checksum", header.DataChecksum, computed, 2);
     }
 
     UString name = fileName;
@@ -305,11 +308,15 @@ static UModelIndex addFile(TreeModel* model, const UByteArray & volume, const UI
     fileRecord.emptyByte = ERASED_BYTE;
     fileRecord.guid = header.Name;
     model->addRecord(index, fileRecord);
+    if (!isValid)
+        context.msgError(PhoenixMessages::FileChecksumInvalid,
+                         UString("Data checksum of the Phoenix file is invalid"), index);
     return index;
 }
 
-static void addFiles(TreeModel* model, const UByteArray & volume, const UModelIndex & index)
+static void addFiles(ParserContext & context, const UByteArray & volume, const UModelIndex & index)
 {
+    TreeModel* model = context.model;
     const UINT32 size = (UINT32)volume.size();
     UModelIndex file;
     UINT32 offset = 0;
@@ -326,7 +333,7 @@ static void addFiles(TreeModel* model, const UByteArray & volume, const UModelIn
             model->setAlignmentBytes(file, blank);
         else if (!blank.isEmpty())
             addPadding(model, offset, blank, index);
-        file = addFile(model, volume, next, index);
+        file = addFile(context, volume, next, index);
         offset = next + model->fullSize(file);
     }
 }
@@ -371,7 +378,7 @@ static void parseVolume(ParserContext & context, const UByteArray & volume, cons
     const UModelIndex index =
         model->addItem(localOffset, Types::Volume, Subtypes::PhoenixVolume, guidToUString(range.guid), UString(),
                        info.toString(), UByteArray(), volume, UByteArray(), parent);
-    addFiles(model, volume, index);
+    addFiles(context, volume, index);
     for (int i = 0; i < model->rowCount(index); i++) {
         const UModelIndex child = model->index(i, 0, index);
         std::vector<PHOENIX_DIRECTORY_ENTRY> entries;
@@ -407,7 +414,7 @@ static bool readVariables(const ByteReader & reader, UINT16 & listSize,
     return true;
 }
 
-static void parseVariables(TreeModel* model, const UByteArray & data, const PhoenixRange & range,
+static void parseVariables(ParserContext & context, const UByteArray & data, const PhoenixRange & range,
                            const UINT32 localOffset, const UModelIndex & parent)
 {
     const ByteReader reader(data);
@@ -415,15 +422,20 @@ static void parseVariables(TreeModel* model, const UByteArray & data, const Phoe
     std::vector<PHOENIX_VARIABLE_HEADER> headers;
     if (!readVariables(reader, listSize, headers))
         return;
+    TreeModel* model = context.model;
     const UINT32 start = listSize + (UINT32)sizeof(UINT16);
     ItemInfo info;
     info.hex("Address", range.address, 8);
     info.number("Vendor GUIDs", (listSize - sizeof(listSize)) / sizeof(EFI_GUID));
     info.number("Variables", headers.size());
-    info.result("Checksum", computedChecksum(data, 0) == 0);
+    const bool isStoreValid = computedChecksum(data, 0) == 0;
+    info.result("Checksum", isStoreValid);
     const UModelIndex index =
         model->addItem(localOffset, Types::PhoenixVariableStore, 0, UString("Phoenix variable store"), UString(),
                        info.toString(), data.left(start), data.mid(start), UByteArray(), parent);
+    if (!isStoreValid)
+        context.msgError(PhoenixMessages::VariableStoreChecksumInvalid,
+                         UString("Phoenix variable store checksum is invalid"), index);
     UINT32 offset = start;
     for (size_t i = 0; i < headers.size(); i++) {
         const PHOENIX_VARIABLE_HEADER & header = headers[i];
@@ -435,10 +447,15 @@ static void parseVariables(TreeModel* model, const UByteArray & data, const Phoe
         variableInfo.text("Vendor GUID", guidToUString(guid, false));
         variableInfo.add(vssAttributesInfo(header.Attributes));
         variableInfo.hex("Unknown", header.Unknown, 2);
-        variableInfo.checksum("Checksum", header.Checksum, computedChecksum(variable, header.Checksum), 2);
-        model->addItem(offset, Types::PhoenixVariableEntry, 0, uFromUcs2(name.constData(), (size_t)name.size()),
-                       UString(), variableInfo.toString(), variable.left(header.DataOffset),
-                       variable.mid(header.DataOffset), UByteArray(), index);
+        const bool isValid =
+            variableInfo.checksum("Checksum", header.Checksum, computedChecksum(variable, header.Checksum), 2);
+        const UModelIndex item =
+            model->addItem(offset, Types::PhoenixVariableEntry, 0,
+                           uFromUcs2(name.constData(), (size_t)name.size()), UString(), variableInfo.toString(),
+                           variable.left(header.DataOffset), variable.mid(header.DataOffset), UByteArray(), index);
+        if (!isValid)
+            context.msgError(PhoenixMessages::VariableChecksumInvalid,
+                             UString("Phoenix variable checksum is invalid"), item);
         offset += header.Size;
     }
     if (offset < (UINT32)data.size())
@@ -472,7 +489,7 @@ static bool readBlocks(const ByteReader & reader, PHOENIX_BLOCKS_HEADER & header
 }
 
 // The range stays one item, as most hold a single block of a few bytes, so its info names the blocks
-static void parseBlocks(TreeModel* model, const UByteArray & data, const UINT32 localOffset,
+static void parseBlocks(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
                         const UModelIndex & parent)
 {
     PHOENIX_BLOCKS_HEADER header;
@@ -483,10 +500,18 @@ static void parseBlocks(TreeModel* model, const UByteArray & data, const UINT32 
     const UINT8 checksum = (UINT8)data.at(data.size() - 1); // Makes the whole range add up to 0
     ItemInfo info;
     info.names("Blocks", names);
-    info.checksum("Directory checksum", header.Checksum, computedChecksum(directory, header.Checksum), 2);
-    info.checksum("Checksum", checksum, computedChecksum(data, checksum), 2);
-    model->addItem(localOffset, Types::PhoenixBlockDirectory, 0, UString("Phoenix block directory"), UString(),
-                   info.toString(), directory, data.mid(header.Size), UByteArray(), parent);
+    const bool isDirectoryValid =
+        info.checksum("Directory checksum", header.Checksum, computedChecksum(directory, header.Checksum), 2);
+    const bool isRangeValid = info.checksum("Checksum", checksum, computedChecksum(data, checksum), 2);
+    const UModelIndex index =
+        context.model->addItem(localOffset, Types::PhoenixBlockDirectory, 0, UString("Phoenix block directory"),
+                               UString(), info.toString(), directory, data.mid(header.Size), UByteArray(), parent);
+    if (!isDirectoryValid)
+        context.msgError(PhoenixMessages::BlockDirectoryChecksumInvalid,
+                         UString("Phoenix block directory checksum is invalid"), index);
+    if (!isRangeValid)
+        context.msgError(PhoenixMessages::BlocksChecksumInvalid,
+                         UString("Checksum of the range with Phoenix blocks is invalid"), index);
 }
 
 // Adds the ranges with files as volumes, and those with variables and named blocks as tables. The others are
@@ -508,9 +533,9 @@ bool parsePhoenixFlash(ParserContext & context, const UModelIndex & index)
         if (range.contents == Files)
             parseVolume(context, rangeData, range, localOffset, index);
         else if (range.contents == Variables)
-            parseVariables(model, rangeData, range, localOffset, index);
+            parseVariables(context, rangeData, range, localOffset, index);
         else if (range.contents == Blocks)
-            parseBlocks(model, rangeData, localOffset, index);
+            parseBlocks(context, rangeData, localOffset, index);
     }
     parseGaps(context, index);
     return true;

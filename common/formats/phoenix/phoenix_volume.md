@@ -72,7 +72,8 @@ all ranges with files hold nothing but files.
 
 ## Messages
 
-None. Data that doesn't fit stays a padding.
+The checksums have PHX-007 to PHX-011, which are listed in [messages.md](../../messages.md). Data that doesn't fit stays a
+padding, without a message.
 
 ## Decisions
 

@@ -229,6 +229,35 @@ TEST_CASE("Files of older Phoenix firmware are found by the directory of the fla
     }
 }
 
+TEST_CASE("A wrong checksum of the data of an older Phoenix file is an error, unless it is a padding file")
+{
+    // Behind the headers of the second file and of the padding file at the end of the volume
+    const size_t places[] = { 0x10050 + 0x20, 0x20000 - 8 };
+    for (size_t i = 0; i < 2; i++) {
+        CAPTURE(i);
+        std::string flash = phoenixFlash(phoenixRanges);
+        flash[places[i]] ^= 1;
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(toBytes(flash)) == U_SUCCESS);
+        const UModelIndex volume = firstItem(model, Types::Volume);
+        size_t invalid = 0;
+        for (int row = 0; row < model.rowCount(volume); row++) {
+            const UModelIndex file = model.index(row, 0, volume);
+            if (model.type(file) != Types::File)
+                continue;
+            const bool isInvalid = str(model.info(file)).find("\nData checksum: ") != std::string::npos
+                && str(model.info(file)).find("h, invalid, should be ") != std::string::npos;
+            CHECK(countMessages(parser, "Data checksum of the Phoenix file is invalid", file)
+                  == (size_t)isInvalid);
+            invalid += (size_t)isInvalid;
+        }
+        CHECK(invalid == (size_t)(i == 0));
+        if (i == 0)
+            CHECK(messageLevel(parser, "Data checksum of the Phoenix file is invalid") == MessageLevels::Error);
+    }
+}
+
 TEST_CASE("The directory, variables and blocks of older Phoenix firmware are tables")
 {
     std::string blocks("NAPI\x17\0\0ESCD\x17\0\x0E\0PCID\x25\0\x03\0", 0x17);
@@ -260,7 +289,6 @@ TEST_CASE("The directory, variables and blocks of older Phoenix firmware are tab
         FfsParser parser(&model);
         REQUIRE(parser.parse(image) == U_SUCCESS);
         CHECK(ParserInvariants(&model).verify(image).empty());
-        CHECK(messageCount(parser, "") == 0);
 
         // The range of variables that is still blank stays blank
         CHECK(countItems(model, Types::PhoenixVariableStore) == 1);
@@ -304,6 +332,21 @@ TEST_CASE("The directory, variables and blocks of older Phoenix firmware are tab
         CHECK(str(model.name(timeout)) == "Timeout");
         CHECK(model.bodySize(timeout) == 2);
         CHECK((str(model.info(timeout)).find(", invalid, should be ") != std::string::npos) == (damaged == 1));
+        const struct {
+            const char* text;
+            UModelIndex index;
+        } expected[] = {
+            { "Checksum of the range with Phoenix blocks is invalid", tables[0] },
+            { "Phoenix variable store checksum is invalid", tables[1] },
+            { "Phoenix variable checksum is invalid", timeout },
+        };
+        const size_t wrong = damaged ? 3 : 0;
+        CHECK(messageCount(parser, "") == wrong);
+        for (size_t i = 0; i < wrong; i++) {
+            CAPTURE(i);
+            CHECK(countMessages(parser, expected[i].text, expected[i].index) == 1);
+            CHECK(messageLevel(parser, expected[i].text) == MessageLevels::Error);
+        }
 
         CHECK(str(model.name(tables[2])) == "Phoenix flash directory");
         CHECK(model.base(tables[2]) == 0x10018);
@@ -313,6 +356,16 @@ TEST_CASE("The directory, variables and blocks of older Phoenix firmware are tab
         CHECK(str(model.name(range)) == "FED91FBA-D37B-4EEA-8729-2EF29FB37A78");
         CHECK(str(model.info(range)).find("Address: FFFF0000h\nSize: 10000h (65536)") != std::string::npos);
     }
+
+    // The directory has a checksum of its own
+    std::string changed = flash;
+    changed[0xD006] ^= 1;
+    TreeModel changedModel;
+    FfsParser changedParser(&changedModel);
+    REQUIRE(changedParser.parse(toBytes(changed)) == U_SUCCESS);
+    CHECK(countMessages(changedParser, "Phoenix block directory checksum is invalid",
+                        firstItem(changedModel, Types::PhoenixBlockDirectory))
+          == 1);
 
     // A store whose variables don't fit, or a directory whose blocks don't, is data
     flash = flash.replace(0xE014, 1, "\xFF").replace(0xD00D, 1, "\xFF");

@@ -68,7 +68,7 @@ The GUI shows the level and the number, and a double click leads to the item.
 | INS | Insyde's smaller formats | below |
 | FDC | Insyde FDC stores | [insyde_fdc.md](formats/insyde/insyde_fdc.md) |
 | FDM | Insyde flash device maps | [insyde_flash_device_map.md](formats/insyde/insyde_flash_device_map.md) |
-| PHX | Phoenix flash maps and hash files | below |
+| PHX | Phoenix flash maps, hash files and older firmware | below |
 | EVSA | Phoenix EVSA stores | [phoenix_evsa.md](formats/phoenix/phoenix_evsa.md) |
 | CMDB | Phoenix CMDB stores | [phoenix_cmdb.md](formats/phoenix/phoenix_cmdb.md) |
 | DELL | Dell hash tables, signatures and Wi-Fi firmware | below |
@@ -303,7 +303,7 @@ The builder has no messages yet. An earlier one used the numbers 001 to 019, so 
 | INS-002 | error | ... can't be unpacked | software list |
 | INS-003 | warning | Key file lists a leaked key (...), which anyone can sign with |  |
 
-## PHX: Phoenix flash maps and hash files
+## PHX: Phoenix flash maps, hash files and older firmware
 
 | Number | Level | Message |
 |---|---|---|
@@ -312,7 +312,12 @@ The builder has no messages yet. An earlier one used the numbers 001 to 019, so 
 | PHX-003 | warning | Phoenix protected ranges hash file entries fit ... layout, no hash is checked |
 | PHX-004 | error | Phoenix SCT flash map in variable data can't be parsed: ... |
 | PHX-005 | error | Phoenix SCT flash map candidate at offset ... can't be parsed: ... |
-| PHX-006 | warning | Key file lists a leaked key (...), which anyone can sign with |  |
+| PHX-006 | warning | Key file lists a leaked key (...), which anyone can sign with |
+| PHX-007 | error | Data checksum of the Phoenix file is invalid |
+| PHX-008 | error | Phoenix variable store checksum is invalid |
+| PHX-009 | error | Phoenix variable checksum is invalid |
+| PHX-010 | error | Phoenix block directory checksum is invalid |
+| PHX-011 | error | Checksum of the range with Phoenix blocks is invalid |
 
 ## DELL: Dell hash tables, signatures and Wi-Fi firmware
 
