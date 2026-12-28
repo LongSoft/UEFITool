@@ -156,6 +156,59 @@ TEST_CASE("A match tells its place in the whole data of its item")
     CHECK(place(finder) == Place(0, 0));
 }
 
+TEST_CASE("Hex digits are found over the border of two items, and only there")
+{
+    // Two children with two bytes between them that are in neither, and four behind the last one
+    const UByteArray body = ba("AAAone") + ba("..") + ba("BBBtwo") + ba("tail");
+    TreeModel model;
+    const UModelIndex root = model.addItem(0, Types::Image, 0, UString("image"), UString(), UString(), ba("HEAD"),
+                                           body, UByteArray(), UModelIndex());
+    model.addItem(4, Types::Padding, 0, UString("one"), UString(), UString(), ba("AAA"), ba("one"), UByteArray(),
+                  root);
+    model.addItem(12, Types::Padding, 0, UString("two"), UString(), UString(), ba("BBB"), ba("two"), UByteArray(),
+                  root);
+    typedef std::pair<UINT32, UINT32> Place;
+    FfsFinder finder(&model);
+    struct Case {
+        const char* text;
+        UINT32 offset; // In the whole data of the item
+    };
+    const Case cases[] = { { "ne..BB", 8 }, { "..", 10 },    { "o..B", 0 }, { "e.", 9 },
+                           { ".B", 11 },    { "otail", 17 }, { "ail", 19 } };
+    for (const Case & test : cases) {
+        CAPTURE(test.text);
+        const UByteArray digits = ba(test.text).toHex();
+        const bool isThere = test.offset != 0;
+        const UINT8 modes[] = { SEARCH_MODE_ALL, SEARCH_MODE_BODY };
+        for (const UINT8 mode : modes) {
+            CHECK((finder.findHexPattern(digits, mode) == U_SUCCESS) == isThere);
+            if (isThere)
+                CHECK(place(finder) == Place(test.offset, (UINT32)strlen(test.text)));
+            finder.clearMessages();
+        }
+        CHECK(finder.findHexPattern(digits, SEARCH_MODE_HEADER) == U_ITEM_NOT_FOUND);
+        finder.clearMessages();
+    }
+    // What a child holds as a whole is found in it, once
+    CHECK(finder.findHexPattern(ba("two").toHex(), SEARCH_MODE_ALL) == U_SUCCESS);
+    CHECK(found(finder) == "Hex pattern \"74776f\" found as \"74776F\" in two at header-offset 03h\n");
+}
+
+TEST_CASE("Hex digits are found over the border of two items that were packed")
+{
+    TreeModel model;
+    const UModelIndex root = model.addItem(0, Types::Section, 0, UString("packed"), UString(), UString(),
+                                           ba("HEAD"), ba("????"), UByteArray(), UModelIndex());
+    model.setUncompressedData(root, ba("oneBBBtwo"));
+    model.addItem(4, Types::Section, 0, UString("one"), UString(), UString(), UByteArray(), ba("one"),
+                  UByteArray(), root);
+    model.addItem(7, Types::Section, 0, UString("two"), UString(), UString(), ba("BBB"), ba("two"), UByteArray(),
+                  root);
+    FfsFinder finder(&model);
+    CHECK(finder.findHexPattern(ba("eB").toHex(), SEARCH_MODE_BODY) == U_SUCCESS);
+    CHECK(found(finder) == "Hex pattern \"6542\" found as \"6542\" in packed at uncompressed-offset 02h\n");
+}
+
 TEST_CASE("A text search finds names and information, whichever way the text would be in the data")
 {
     TreeModel model;

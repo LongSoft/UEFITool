@@ -54,10 +54,11 @@ void FfsFinder::addMatch(const UModelIndex & index, const UString & text, const 
 }
 
 // Reports every place in the data of an item that matches the hex digits and starts before the end offset. The
-// kind and the pattern are what the user searched for, the area names the data in the message
+// kind and the pattern are what the user searched for, the area names the data in the message. The data can be a
+// part of the area, which begins at an offset in it
 bool FfsFinder::matchHexDigits(const UModelIndex & index, const UByteArray & data, const UByteArray & digits,
                                const UString & kind, const UByteArray & pattern, const SearchArea area,
-                               const UINT32 end)
+                               const UINT32 end, const UINT32 dataOffset)
 {
     const UString hexData = UString(data.toHex());
 #if QT_VERSION_MAJOR >= 6
@@ -78,7 +79,7 @@ bool FfsFinder::matchHexDigits(const UModelIndex & index, const UByteArray & dat
                 + UString("\" found as \"")
                 + hexData.mid(offset, digits.length()).toUpper()
                 + UString("\"");
-            addMatch(index, text, area, (UINT32)offset / 2, size);
+            addMatch(index, text, area, dataOffset + (UINT32)offset / 2, size);
             found = true;
         }
 #if QT_VERSION_MAJOR >= 6
@@ -130,6 +131,24 @@ USTATUS FfsFinder::findHexPattern(const UByteArray & hexPattern, const UINT8 mod
     return ret;
 }
 
+// Reports the matches in the data of an item's children that are in none of them as a whole
+bool FfsFinder::findHexBetweenChildren(const UModelIndex & index, const UByteArray & hexPattern)
+{
+    const bool isPacked = !model->hasEmptyUncompressedData(index);
+    const UByteArray data = isPacked ? model->uncompressedData(index) : model->body(index);
+    const SearchArea area = isPacked ? UncompressedArea : BodyArea;
+    const UINT32 size = ((UINT32)hexPattern.size() + 1) / 2;
+    bool found = false;
+    for (const std::pair<UINT32, UINT32> & range :
+         rangesBetweenChildren(model, index, (UINT32)data.size(), size)) {
+        const UByteArray part = data.mid((int)range.first, (int)(range.second - range.first));
+        const UINT32 end = (UINT32)part.size();
+        if (matchHexDigits(index, part, hexPattern, UString("Hex"), hexPattern, area, end, range.first))
+            found = true;
+    }
+    return found;
+}
+
 USTATUS FfsFinder::findHexPattern(const UModelIndex & index, const UByteArray & hexPattern, const UINT8 mode)
 {
     if (!index.isValid())
@@ -167,7 +186,8 @@ USTATUS FfsFinder::findHexPattern(const UModelIndex & index, const UByteArray & 
     }
 
     // A pattern may cross from the header into the body, but one entirely in the body of an item with children was
-    // found in them already. The unpacked data of an item without children is in no other item
+    // found in them already, or is searched between them below. The unpacked data of an item without children is
+    // in no other item
     const SearchArea area = mode == SEARCH_MODE_BODY ? BodyArea : HeaderArea;
     const UINT32 end = hasChildren && mode == SEARCH_MODE_ALL ? model->headerSize(index) : (UINT32)data.size();
     if (matchHexDigits(index, data, hexPattern, UString("Hex"), hexPattern, area, end))
@@ -176,6 +196,8 @@ USTATUS FfsFinder::findHexPattern(const UModelIndex & index, const UByteArray & 
         && mode != SEARCH_MODE_HEADER
         && matchHexDigits(index, model->uncompressedData(index), hexPattern, UString("Hex"), hexPattern,
                           UncompressedArea))
+        ret = U_SUCCESS;
+    if (hasChildren && mode != SEARCH_MODE_HEADER && findHexBetweenChildren(index, hexPattern))
         ret = U_SUCCESS;
     return ret;
 }

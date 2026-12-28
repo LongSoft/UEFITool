@@ -31,12 +31,45 @@ static UModelIndex add(TreeModel & model, const char* name, const UModelIndex & 
                          UByteArray(), at, mode);
 }
 
+// Where to search in a body of 100h bytes with children at these places of it, which have 10h bytes each
+static std::string rangesAround(const std::vector<UINT32> & places, const UINT32 patternSize)
+{
+    TreeModel model;
+    const UByteArray header(0x20, 'h');
+    const UModelIndex parent = model.addItem(0, Types::Padding, 0, UString("parent"), UString(), UString(), header,
+                                             UByteArray(0x100, 'b'), UByteArray());
+    for (size_t i = 0; i < places.size(); i++)
+        model.addItem((UINT32)header.size() + places[i], Types::Padding, 0, UString("child"), UString(), UString(),
+                      header.left(8), header.left(8), UByteArray(), parent);
+    const std::vector<std::pair<UINT32, UINT32>> ranges =
+        rangesBetweenChildren(&model, parent, 0x100, patternSize);
+    std::string text;
+    for (size_t i = 0; i < ranges.size(); i++)
+        text += str(usprintf("%Xh-%Xh ", ranges[i].first, ranges[i].second));
+    return text;
+}
+
 static std::string childNames(const TreeModel & model, const UModelIndex & parent)
 {
     std::string names;
     for (int i = 0; i < model.rowCount(parent); i++)
         names += (i ? "," : "") + str(model.name(model.index(i, 0, parent)));
     return names;
+}
+
+TEST_CASE("A pattern is searched for in a body only where it isn't all in one of the items below")
+{
+    CHECK(rangesAround(std::vector<UINT32>(), 4) == "0h-100h ");
+    // A match can end up to 3 bytes behind the start of a child, and begin up to 3 bytes in front of its end
+    CHECK(rangesAround(std::vector<UINT32>(1, 0x40), 4) == "0h-43h 4Dh-100h ");
+    CHECK(rangesAround(std::vector<UINT32>(1, 0x40), 1) == "0h-40h 50h-100h ");
+    CHECK(rangesAround(std::vector<UINT32>(1, 0), 4) == "Dh-100h ");
+    CHECK(rangesAround(std::vector<UINT32>(1, 0xF0), 4) == "0h-F3h FDh-100h ");
+    std::vector<UINT32> neighbors(1, 0x40);
+    neighbors.push_back(0x50);
+    CHECK(rangesAround(neighbors, 4) == "0h-43h 4Dh-53h 5Dh-100h ");
+    // A pattern longer than a child can begin in front of it and end behind it, and no match is in two ranges
+    CHECK(rangesAround(neighbors, 0x20) == "0h-5Fh 40h-6Fh 50h-100h ");
 }
 
 TEST_CASE("Rows and parents stay consistent when items are inserted before others")

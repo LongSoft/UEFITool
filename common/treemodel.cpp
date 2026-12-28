@@ -801,3 +801,24 @@ UString pathOf(const UModelIndex & index)
     }
     return rows;
 }
+
+std::vector<std::pair<UINT32, UINT32>> rangesBetweenChildren(const TreeModel* model, const UModelIndex & index,
+                                                             const UINT32 dataSize, const UINT32 patternSize)
+{
+    std::vector<std::pair<UINT32, UINT32>> ranges;
+    const INT64 end = dataSize;
+    INT64 from = 0; // Matches that begin before it are in a range already, or in a child
+    for (int i = 0; i < model->rowCount(index); i++) {
+        const UModelIndex child = model->index(i, 0, index);
+        const INT64 childStart = (INT64)model->offset(child) - model->headerSize(index);
+        const INT64 childEnd = childStart + model->headerSize(child) + model->bodySize(child);
+        const INT64 to = std::min(end, childStart + patternSize - 1);
+        if (from < childStart && from < to)
+            ranges.push_back(std::make_pair((UINT32)from, (UINT32)to));
+        // What begins in front of the child is in the range above, also when the pattern is longer than the child
+        from = std::max(from, std::max(childStart, childEnd - patternSize + 1));
+    }
+    if (from < end)
+        ranges.push_back(std::make_pair((UINT32)from, (UINT32)end));
+    return ranges;
+}

@@ -288,4 +288,10 @@ inline UString UModelIndex::data(int role) const
 // Where an item is in the tree: its rows, such as 0.0.1. Empty for no item
 UString pathOf(const UModelIndex & index);
 
+// Where in the data that the children of an item lie in a pattern can be without being in one of them as a whole:
+// over the end of a child, or in bytes that are part of no child's header or body, such as those that align it.
+// Each range goes from its first offset up to the second one
+std::vector<std::pair<UINT32, UINT32>> rangesBetweenChildren(const TreeModel* model, const UModelIndex & index,
+                                                             const UINT32 dataSize, const UINT32 patternSize);
+
 #endif // TREEMODEL_H

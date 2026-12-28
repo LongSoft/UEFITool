@@ -61,7 +61,8 @@ private:
                   const UINT32 size);
     bool matchHexDigits(const UModelIndex & index, const UByteArray & data, const UByteArray & digits,
                         const UString & kind, const UByteArray & pattern, const SearchArea area,
-                        const UINT32 end = 0xFFFFFFFF);
+                        const UINT32 end = 0xFFFFFFFF, const UINT32 dataOffset = 0);
+    bool findHexBetweenChildren(const UModelIndex & index, const UByteArray & hexPattern);
     bool matchText(const UModelIndex & index, const UByteArray & data, const UString & bytes,
                    const UString & pattern, const bool unicode, const Qt::CaseSensitivity caseSensitive,
                    const SearchArea area);

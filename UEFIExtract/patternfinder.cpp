@@ -81,23 +81,16 @@ bool PatternFinder::isInOwnData(const UModelIndex & index, const BytePattern & p
     return pattern.isIn(body) || isBetweenChildren(index, unpacked, pattern);
 }
 
-// Whether a match in the data of the children is in none of them, as it begins in one and ends in the next, or is
-// in bytes that are part of no child's header or body, such as those that align it
+// Whether a match in the data of the children is in none of them
 bool PatternFinder::isBetweenChildren(const UModelIndex & index, const UByteArray & data,
                                       const BytePattern & pattern) const
 {
-    const INT64 end = data.size();
-    INT64 from = 0; // Matches that begin before it were looked for already, or are in a child
-    for (int i = 0; i < model->rowCount(index); i++) {
-        const UModelIndex child = model->index(i, 0, index);
-        const INT64 childStart = (INT64)model->offset(child) - model->headerSize(index);
-        const INT64 childEnd = childStart + model->headerSize(child) + model->bodySize(child);
-        const INT64 to = std::min(end, childStart + pattern.size() - 1);
-        if (from < childStart && pattern.isIn(data, (int)from, (int)to))
+    for (const std::pair<UINT32, UINT32> & range :
+         rangesBetweenChildren(model, index, (UINT32)data.size(), (UINT32)pattern.size())) {
+        if (pattern.isIn(data, (int)range.first, (int)range.second))
             return true;
-        from = std::max(from, childEnd - pattern.size() + 1);
     }
-    return from < end && pattern.isIn(data, (int)from, (int)end);
+    return false;
 }
 
 void PatternFinder::add(const UModelIndex & index)
