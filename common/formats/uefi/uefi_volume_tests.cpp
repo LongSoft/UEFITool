@@ -618,6 +618,24 @@ TEST_CASE("A block map of one run is shown as its two fields, and one of many ru
     CHECK(infoOfBlockMap(runs).find(rows + "and 8 more\nBlock map size: 1000h, valid") != std::string::npos);
 }
 
+TEST_CASE("A block map with more bytes than 32 or 64 bits can count doesn't fit its volume")
+{
+    std::vector<std::pair<UINT32, UINT32>> runs(1, std::make_pair(0x100001, 0x1000));
+    CHECK(infoOfBlockMap(runs).find("Number of blocks: 100001h (1048577), invalid, should be 1h\n"
+                                    "Length: 1000h (4096), valid")
+          != std::string::npos);
+    runs[0] = std::make_pair(0x1000, 0x100001);
+    CHECK(infoOfBlockMap(runs).find("Number of blocks: 1000h (4096), valid\n"
+                                    "Length: 100001h (1048577), invalid, should be 1h")
+          != std::string::npos);
+
+    // These make 1000h in 64 bits
+    runs.assign(4, std::make_pair(0x80000000, 0x80000000));
+    runs.push_back(std::make_pair(1, 0x1000));
+    CHECK(infoOfBlockMap(runs).find("Block map size: FFFFFFFFFFFFFFFFh, invalid, should be 1000h")
+          != std::string::npos);
+}
+
 TEST_CASE("A block map ends at a run without blocks or length, or with the header")
 {
     std::vector<std::pair<UINT32, UINT32>> runs(2, std::make_pair(1, 0x800));

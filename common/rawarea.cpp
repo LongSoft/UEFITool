@@ -119,7 +119,7 @@ USTATUS parseNestedImage(ParserContext & context, const NestedImageKind kind, co
 // Volumes start on 4 KB boundaries, a signature elsewhere is data that looks like one, and a volume that runs past
 // the end of the data would only become padding
 static UINT32 volumeSizeBeforeNextVolume(const UByteArray & data, const UINT32 offset, const UINT32 size,
-                                         const UINT32 blockMapSize)
+                                         const UINT64 blockMapSize)
 {
     const ByteReader reader(data);
     EFI_FIRMWARE_VOLUME_HEADER header;
@@ -141,7 +141,8 @@ static UINT32 volumeSizeBeforeNextVolume(const UByteArray & data, const UINT32 o
         if (!isVolume || !runsPastEnd)
             continue;
         const UINT32 nextOffset = (UINT32)(at - offset);
-        return blockMapSize >= header.HeaderLength && blockMapSize <= nextOffset ? blockMapSize : nextOffset;
+        const bool isMapEnd = blockMapSize >= header.HeaderLength && blockMapSize <= nextOffset;
+        return isMapEnd ? (UINT32)blockMapSize : nextOffset;
     }
     return size;
 }
@@ -252,7 +253,7 @@ USTATUS parseRawArea(ParserContext & context, const UModelIndex & index, const U
     while (!result) {
         const UINT8 itemType = found.type;
         const UINT32 itemOffset = found.offset;
-        const UINT32 itemAltSize = found.alternativeSize;
+        const UINT64 itemAltSize = found.alternativeSize;
         UINT32 itemSize = found.size;
 
         // Padding between items
@@ -344,8 +345,8 @@ USTATUS parseRawArea(ParserContext & context, const UModelIndex & index, const U
                 else if (itemSize + cutSize != itemAltSize)
                     context.msgError(
                         VolumeMessages::SizeDiffersFromBlockMap,
-                        usprintf("Volume size stored in header %Xh differs from calculated using block map %Xh",
-                                 itemSize + cutSize, itemAltSize),
+                        usprintf("Volume size stored in header %Xh differs from calculated using block map %llXh",
+                                 itemSize + cutSize, (unsigned long long)itemAltSize),
                         volumeIndex);
 
                 // Parse volume body
@@ -536,7 +537,7 @@ USTATUS findNextRawAreaItem(RawAreaSearch & search, const UINT32 start, RawAreaI
                     blockMapEnds = true;
                     break;
                 }
-                item.alternativeSize += entry.NumBlocks * entry.Length;
+                item.alternativeSize = blockMapSizeWith(item.alternativeSize, entry);
                 entryOffset += sizeof(EFI_FV_BLOCK_MAP_ENTRY);
             }
             if (!blockMapEnds) {

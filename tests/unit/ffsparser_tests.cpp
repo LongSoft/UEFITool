@@ -15,6 +15,7 @@
 #include <cstddef>
 #include <cstdlib>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "image_helpers.h"
@@ -1400,6 +1401,51 @@ TEST_CASE(
     sizes = topVolumeSizes(nvramVolumeBeforeFfs(0x5000, 0x5000, 0x3010, false), files);
     REQUIRE(!sizes.empty());
     CHECK(sizes[0] == 0x5000);
+}
+
+TEST_CASE(
+    "The size of a block map isn't cut to 32 bits, so a volume ends at the next one and not inside of itself")
+{
+    const struct {
+        std::vector<std::pair<UINT32, UINT32>> runs;
+        const char* size; // In the message
+    } cases[] = {
+        { { { 0x100001, 0x1000 } }, "100001000h" },
+        { { { 0x100000, 0x1000 }, { 1, 0x1000 } }, "100001000h" },
+        // These make 1000h in 64 bits, and more than the largest number stays that number
+        { { { 0x80000000, 0x80000000 },
+            { 0x80000000, 0x80000000 },
+            { 0x80000000, 0x80000000 },
+            { 0x80000000, 0x80000000 },
+            { 1, 0x1000 } },
+          "FFFFFFFFFFFFFFFFh" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string image = nvramVolumeBeforeFfs(0x5000, 0x5000, 0x3000, true);
+        const size_t map = sizeof(EFI_FIRMWARE_VOLUME_HEADER);
+        const size_t mapSize = sizeof(EFI_FV_BLOCK_MAP_ENTRY) * (cases[i].runs.size() + 1);
+        image.replace(map, mapSize, std::string(mapSize, '\0'));
+        for (size_t run = 0; run < cases[i].runs.size(); run++) {
+            const size_t entry = map + sizeof(EFI_FV_BLOCK_MAP_ENTRY) * run;
+            put(image, entry, cases[i].runs[run].first, 4);
+            put(image, entry + 4, cases[i].runs[run].second, 4);
+        }
+        int files = 0;
+        const std::vector<UINT32> sizes = topVolumeSizes(image, files);
+        REQUIRE(sizes.size() == 2);
+        CHECK(sizes[0] == 0x3000);
+        CHECK(sizes[1] == 0x4000);
+        CHECK(files == 1);
+
+        // With nothing behind it the volume keeps its length, and the message has the whole size of the map
+        TreeModel model;
+        FfsParser parser(&model);
+        put(image, 0x20, 0x3000, 8);
+        REQUIRE(parser.parse(toBytes(image)) == U_SUCCESS);
+        const std::string message = std::string("differs from calculated using block map ") + cases[i].size;
+        CHECK(hasMessage(parser, message.c_str()));
+    }
 }
 
 TEST_CASE("A volume that ends elsewhere than its header or its block map says has a message")

@@ -87,7 +87,7 @@ struct RawAreaItem {
     const RawAreaFormat* format; // Its entry in the table of formats, or NULL if it has none yet
     UINT32 offset;
     UINT32 size;
-    UINT32 alternativeSize; // Of a volume, as its block map gives it
+    UINT64 alternativeSize; // Of a volume, as its block map gives it, which can be larger than any volume
 };
 
 // What the search has to know of a format

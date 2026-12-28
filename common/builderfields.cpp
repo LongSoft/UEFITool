@@ -462,7 +462,7 @@ static bool volumeBlocks(const UByteArray & item, const FieldFacts & facts, Deri
         if (offset == sizeof(header))
             first = entry;
         else
-            others += (UINT64)entry.NumBlocks * entry.Length;
+            others = blockMapSizeWith(others, entry);
     }
     if (first.Length == 0 || others > (UINT32)item.size() || ((UINT32)item.size() - others) % first.Length != 0)
         return false;

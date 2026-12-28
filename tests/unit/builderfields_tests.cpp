@@ -12,6 +12,7 @@
  The fields the builder calculates, on items whose bytes are written out here.
  */
 
+#include <algorithm>
 #include <cstddef>
 #include <string>
 #include <utility>
@@ -403,6 +404,39 @@ TEST_CASE("The length and the checksum of a volume are calculated, whatever its 
     CHECK(names[0] == "Volume length");
     CHECK(names[1] == "Volume header checksum");
     CHECK(volume == expected);
+}
+
+TEST_CASE("The first run of a block map takes a new size of the volume only if the other runs leave room for it")
+{
+    const struct {
+        UINT32 blocks; // Of the other runs, and their length
+        UINT32 length;
+        bool isWritten;
+        UINT8 firstBlocks; // What the first run has then
+    } cases[] = {
+        { 2, 0x10, true, 8 },
+        { 2, 0x1000, false, 1 },
+        // Four of these make 0 in 64 bits
+        { 0x80000000, 0x80000000, false, 1 },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string volume = volumeOf(0x100).substr(0, 0x38);
+        volume.resize(0x100, '\0');
+        put(volume, 0x30, 0x38 + 6 * 8, 2);
+        put(volume, 0x38, 1, 4);
+        put(volume, 0x3C, 0x10, 4);
+        for (size_t run = 1; run <= 4; run++) {
+            put(volume, 0x38 + 8 * run, cases[i].blocks, 4);
+            put(volume, 0x3C + 8 * run, cases[i].length, 4);
+        }
+        FieldFacts facts = factsOf(0x38 + 6 * 8, 0, 2);
+        facts.hasOtherSize = true;
+        const std::vector<std::string> names = writeFields(volume, volumeFields(), facts);
+        const bool isNamed = std::find(names.begin(), names.end(), "Volume blocks") != names.end();
+        CHECK(isNamed == cases[i].isWritten);
+        CHECK(volume.substr(0x38, 4) == std::string(1, (char)cases[i].firstBlocks) + std::string(3, '\0'));
+    }
 }
 
 TEST_CASE("The header checksum of a volume leaves out the marker that HP writes over its start")

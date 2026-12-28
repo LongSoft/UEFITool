@@ -188,6 +188,12 @@ static UINT8 volumeSubtype(const UByteArray & volume, const EFI_FIRMWARE_VOLUME_
     return Subtypes::UnknownVolume;
 }
 
+UINT64 blockMapSizeWith(const UINT64 size, const EFI_FV_BLOCK_MAP_ENTRY & run)
+{
+    const UINT64 runSize = (UINT64)run.NumBlocks * run.Length;
+    return runSize > UINT64_MAX - size ? UINT64_MAX : size + runSize;
+}
+
 // In a block map of one run, the number of blocks times their length should be the size of the volume. When it
 // isn't, the field that the volume's size can be divided by is the one shown as right
 static void addBlockMapInfo(const EFI_FV_BLOCK_MAP_ENTRY & entry, const UINT32 volumeSize, ItemInfo & info)
@@ -201,16 +207,15 @@ static void addBlockMapInfo(const EFI_FV_BLOCK_MAP_ENTRY & entry, const UINT32 v
     if (entry.Length == 0)
         length += zero;
     const bool bothSet = entry.NumBlocks != 0 && entry.Length != 0;
-    const UINT32 blocksSize = entry.NumBlocks * entry.Length;
-    if (bothSet && blocksSize == volumeSize) {
+    if (bothSet && blockMapSizeWith(0, entry) == volumeSize) {
         numBlocks += valid;
         length += valid;
     }
-    else if (bothSet && blocksSize % entry.Length == 0 && volumeSize % entry.Length == 0) {
+    else if (bothSet && volumeSize % entry.Length == 0) {
         numBlocks += usprintf(", invalid, should be %Xh", volumeSize / entry.Length);
         length += valid;
     }
-    else if (bothSet && blocksSize % entry.NumBlocks == 0 && volumeSize % entry.NumBlocks == 0) {
+    else if (bothSet && volumeSize % entry.NumBlocks == 0) {
         numBlocks += valid;
         length += usprintf(", invalid, should be %Xh", volumeSize / entry.NumBlocks);
     }
@@ -242,7 +247,7 @@ static void addBlockMapRuns(const std::vector<EFI_FV_BLOCK_MAP_ENTRY> & runs, co
     for (size_t i = 0; i < runs.size(); i++) {
         const UINT32 blocks = runs[i].NumBlocks;
         const UINT32 length = runs[i].Length;
-        blocksSize += (UINT64)blocks * length;
+        blocksSize = blockMapSizeWith(blocksSize, runs[i]);
         if (i < MAX_SHOWN_BLOCK_MAP_RUNS)
             rows.push_back(usprintf("%Xh (%u) blocks of %Xh (%u)", blocks, blocks, length, length));
     }

@@ -246,6 +246,9 @@ bool hasHpVolumeMarker(const UByteArray & volume);
 UINT16 volumeHeaderSum(const UByteArray & volume, const UINT32 headerLength);
 // What the checksum field of a volume's header should hold
 UINT16 volumeHeaderChecksum(const UByteArray & volume, const EFI_FIRMWARE_VOLUME_HEADER & volumeHeader);
+// The size of a block map with one run more. A run can have nearly 2^64 bytes, so a sum that needs more than 64
+// bits stays at the largest number, which is the size of no volume
+UINT64 blockMapSizeWith(const UINT64 size, const EFI_FV_BLOCK_MAP_ENTRY & run);
 // The fields of a volume's header up to its block map. The header and its block map are whole
 void addVolumeHeaderInfo(const UByteArray & volume, const EFI_FIRMWARE_VOLUME_HEADER & volumeHeader,
                          const UINT32 volumeSize, ItemInfo & info);
