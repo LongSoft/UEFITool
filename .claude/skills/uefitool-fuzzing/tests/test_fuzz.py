@@ -51,6 +51,22 @@ class Targets(unittest.TestCase):
             self.assertRegex(text, r'replay\.py\s+\$<TARGET_FILE:%s>' % binary, name)
 
 
+class Dictionaries(unittest.TestCase):
+    LONGEST_WORD = 64  # libFuzzer drops a longer one without a message
+
+    def test_every_word_reaches_the_fuzzer(self):
+        names = [name for name in sorted(os.listdir(fuzz.DICTS)) if name.endswith('.dict')]
+        self.assertGreaterEqual(set(names), {dictionary for _, _, dictionary, _ in fuzz.TARGETS.values()})
+        for name in names:
+            with open(os.path.join(fuzz.DICTS, name)) as f:
+                lines = [line for line in f.read().splitlines() if line and line[0] != '#']
+            self.assertTrue(lines, name)
+            for line in lines:
+                word = line[line.index('"') + 1:line.rindex('"')]
+                size = len(re.sub(r'\\(x[0-9A-Fa-f]{2}|.)', '.', word))
+                self.assertIn(size, range(1, self.LONGEST_WORD + 1), '%s: %s' % (name, line))
+
+
 class Split(unittest.TestCase):
     def test_split_keeps_its_order(self):
         self.assertEqual(list(fuzz.parse_split('amd=5,image=2').items()), [('amd', 5), ('image', 2)])
