@@ -1,0 +1,7 @@
+{"kind":"start","format":"utef","version":1,"content":"tree","program":"UEFIExtract","program_version":"0.42.0","image":{"sha256":"5489182cdf7d3d1cdaf5ee0745daa6b05f15c4c657b2a244b99a13d0cb708421","size":4096}}
+{"kind":"item","path":"0","type":"image","subtype":"uefi","name":"UEFI image","at":0,"header":0,"body":4096,"place":[{"at":0,"size":4096}]}
+{"kind":"item","path":"0.0","type":"cpd-partition","subtype":"code","name":"kernel","at":256,"header":0,"body":512,"packing":"huffman","place":[{"at":256,"size":512}]}
+{"kind":"message","level":"error","code":"CPD-017","text":"Decompression failed, so the items here are those found in the packed bytes","item":{"place":[{"at":256,"size":512}],"type":"cpd-partition","path":"0.0"}}
+{"kind":"item","path":"0.0.0","type":"padding","subtype":"data","name":"Padding","at":256,"header":0,"body":128,"place":[{"at":256,"size":128}]}
+{"kind":"item","path":"0.0.1","type":"padding","subtype":"data","name":"Padding","at":384,"header":0,"body":384,"place":[{"at":384,"size":384}]}
+{"kind":"end","exit":"done","exit_code":0}

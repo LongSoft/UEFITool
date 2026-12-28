@@ -183,8 +183,9 @@ whole image: its `path` is `"0"`, its `at` is 0, and it has no `packing`, `inner
 - **Items in an item** lie in its `inner`, or in its body if there is none, one behind the other in the order of
   their rows. They never overlap, also not with their `alignment`, and no two begin at the same offset. Bytes that
   no item has are allowed anywhere.
-- **Packed data:** an item with `packing` and `inner` was unpacked. One with `packing` and without `inner` wasn't:
-  it has no items in it, and a message says why. A method that the program doesn't know is `unknown`.
+- **Packed data:** an item with `packing` and `inner` was unpacked. One with `packing` and without `inner` wasn't, and
+  a message says why. Items that were found in its packed bytes as they are lie in its body. A method that the program
+  doesn't know is `unknown`.
 - **Packed without compression:** the bytes of `xor` data are combined with a key from the header of the item. Data
   in `chunks` lies in the body in pieces, in another order or with other data between them, and `inner` has them
   put together. It can be smaller than the body, or larger, as pieces can be missing or filled up.
@@ -507,6 +508,7 @@ in `examples/`:
 | `run.utef` | list the one message, and point it to the driver |
 | `no_image.utef` | say what the problem was |
 | `newer.utef` | read the same 17 items as in `tree.utef`, a packing it doesn't know as `unknown`, and skip a field it doesn't know |
+| `packed_parent_with_children.utef` | find 4 items. Two of them lie in one that could not be unpacked |
 | `refused/*.utef` | refuse each. Those whose names begin with `changes_` are for the image of `tree.utef` |
 
 - **Bytes that are no UTF-8** aren't in an example, as these are text files. A reader's own test has such a line,
