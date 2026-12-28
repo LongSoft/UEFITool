@@ -29,6 +29,7 @@ struct Arguments {
     std::string image;
     std::string list;    // The name of a list of changes, or empty
     std::string command; // A line of such a list instead, or empty
+    std::vector<std::string> listWords; // All words for it, without those that only name the image and the new one
     std::string output;
     std::vector<UINT8> allowed; // RiskKinds
 

@@ -1,16 +1,20 @@
 # UTEF, the UEFITool Exchange Format, version 1
 
-The format in which UEFITool, UEFIExtract, UEFIBuild and UEFIEmulate tell each other, and any other program, what
-is in an image, what was found in it, what to change, and what came of it. It is made for programs and agents: one
-JSON object per line for everything that is said, and one binary file for all bytes.
+The format in which UEFITool, UEFIExtract and UEFIBuild tell each other, and any other program, what is in an
+image, what was found in it, what to change, and what came of it. UEFIEmulate, a program that runs the drivers of
+an image in an emulator, says in it what they did. It is made for programs and agents: one JSON object per line
+for everything that is said, and one binary file for all bytes.
 
-- **Schema:** `utef.schema.json` has every kind of line, every field and every fixed name.
+- **This text** says what writers write, what readers accept, and what they refuse.
+- **Schema:** `utef.schema.json` has every kind of line, every field and every fixed name. The sets of fixed names
+  are part of the format.
 - **Examples:** `examples/` has a stream of each content, all about one small image, and `examples/refused/` has
   streams that every reader refuses. What a reader has to make of them is in [Tests](#tests).
 
 ## Streams
 
-A stream is text in UTF-8, without a byte order mark. Each line is one JSON object and ends with a line feed.
+A stream is text in UTF-8, without a byte order mark. Each line is one JSON object, without anything around it, and
+ends with a line feed, also the last one. There is no carriage return in a stream.
 
 ```
 {"kind":"start","format":"utef","version":1,"content":"tree","program":"UEFIExtract",...}
@@ -21,110 +25,187 @@ A stream is text in UTF-8, without a byte order mark. Each line is one JSON obje
 
 - **First line:** `start`. **Last line:** `end`. Without it the stream was cut off, and a reader refuses it.
 - **Order:** in a tree, a message comes behind the item it is about, and in a run, a line comes behind the module
-  it is about. Nothing else depends on the order of the lines but that of the items, and nothing on that of the
-  fields in a line.
-- **Several streams:** behind the `end` of a stream the `start` of another one can follow, as from a program that
-  goes on answering. A file has only one.
+  it is about. A `problem` stands directly behind `start`, with only `end` behind it. Nothing else depends on the
+  order of the lines but that of the items, and nothing on that of the fields in a line.
 
-| Content | What it says | Written by | Read by |
-|---|---|---|---|
-| `tree` | the items of an image, and the messages about them | UEFIExtract, UEFITool | UEFIEmulate |
-| `findings` | only messages | any program | UEFITool |
-| `changes` | what to change | UEFITool, any program | UEFIBuild, UEFITool |
-| `outcome` | what changes lead to | UEFIBuild | any program |
-| `run` | what a driver did | UEFIEmulate | UEFITool, for its messages |
+| Content | What it says | Written by | Read by | Its lines |
+|---|---|---|---|---|
+| `tree` | the items of an image, and the messages about them | UEFIExtract, UEFITool | UEFIEmulate | `item`, `message` |
+| `findings` | only messages | any program | UEFITool | `message` |
+| `changes` | what to change | UEFITool, any program | UEFIBuild, UEFITool | `change` |
+| `outcome` | what changes lead to | UEFIBuild | any program | `remark`, `resolved`, `refusal`, `question`, `note`, `log`, `message` |
+| `run` | what a driver did | UEFIEmulate | UEFITool, for its messages | `module`, `call`, `interface`, `variable`, `handler`, `access`, `code`, `hob`, `service`, `made-up`, `state`, `message` |
+
+Every content can also have a `problem`. A line of another kind refuses the stream.
+
+### Several streams
+
+Behind the `end` of a stream the `start` of another one can follow, in a file as in a pipe, as from a program that
+goes on answering. A reader takes them one by one. A program that wants only one refuses the second `start` and
+all that follows, or the whole file. An empty file has no stream in it, and nothing is wrong with it.
+
+What is wrong with a stream refuses either only this one, or everything behind it too:
+- **The frame:** a line that doesn't begin with `{` and end with `}`, an empty one, a carriage return, a `start`
+  anywhere but at the beginning or directly behind an `end`, or a stream without `end`. Nobody can tell where the
+  next stream begins then, so this stream and everything behind it are refused. The complete ones before it stand.
+- **The content:** everything else, wrong JSON among it. Only this stream is refused, and a `start` directly behind
+  its `end` begins the next one.
+- **Behind an `end`,** a line that is no `start` makes everything from there on something that isn't read, also
+  each `start` in it. That is a warning, and the streams before it stand.
+- **In front of the first `start`,** any line refuses everything.
 
 ### Start and end
 
 | Field of `start` | What it is |
 |---|---|
-| `format`, `version` | `"utef"` and 1 |
-| `content` | one of the table above |
-| `program`, `program_version` | who wrote the stream, such as `"UEFIExtract"` and `"0.42.0"`. Can be missing in `changes` |
+| `format`, `version` | `"utef"` and 1. Always there |
+| `content` | one of the table above. Always there |
+| `program`, `program_version` | who wrote the stream, such as `"UEFIExtract"` and `"0.42.0"`. Can be missing only in `changes` |
 | `image` | `{"sha256","size"}` of the whole image that the stream is about |
-| `data` | the same for the data file, if one was written. Only in a `tree` |
+| `data` | the same for the data file, if one was written. Only in a `tree`, and only beside `image` |
+| `list` | `{"form","sha256"}` of the list of changes, only in an `outcome`: `form` is `utef` or `text`. Always there if a line has the field `line` |
+| `plan` | `true` if no image was to be written, only in an `outcome`. It has no other value |
 
 | Field of `end` | What it is |
 |---|---|
-| `exit` | the result in a word, see the schema |
-| `exit_code` | the exit code of the program. The numbers differ between programs, the words don't |
-| `new_image` | `{"sha256","size"}` of the image that was saved. Only in an `outcome` |
+| `exit` | the result in a word, see below |
+| `exit_code` | the exit code of the program, only beside `exit`. The numbers differ between programs, the words don't. A program that goes on running writes 0 with `done` |
+| `new_image` | `{"sha256","size"}` of the image that was saved. Only in an `outcome` with `done`, and always there then, unless it was a `plan` |
 
-- **The image** is always named in `tree`, `findings` and `outcome`, unless a `problem` line says why there is
-  none. A `run` names it if the driver came from one. `changes` name it if they are for this image only.
-- **`problem`** has a `text`: something kept the program from its work, such as a file that can't be read.
-- `end` has both fields of the result in every content but `changes`.
+| `exit` | What it means |
+|---|---|
+| `done` | the work is finished |
+| `wrong-arguments` | the program was called wrongly |
+| `wrong-list` | the list of changes has a mistake, or is for another image |
+| `wrong-file` | a file can't be read or written |
+| `refused` | the image would be damaged, or has no room. No option allows it |
+| `open-questions` | something is open that only the user can decide |
+| `nothing-to-change` | the list changes nothing |
+| `no-memory` | there wasn't enough memory |
+| `ended-otherwise` | the program ended for another reason |
+
+- **The image** is always named in `tree`, `findings` and `outcome`, unless a `problem` says why there is none. A
+  `run` names it if a line points to an item, and `changes` do if one of them names an item by its place.
+- **A reader compares the image first** and refuses the stream if it has another one. The first bytes of the data
+  file are the image too. A reader without the image refuses a stream that names one if it has to look for items
+  in it. One that only shows or saves the stream can take it.
+- **`problem`** has a `text`: something kept the program from its work, such as a file that can't be read. There is
+  at most one, and `end` has an `exit` other than `done` then.
+- **The result:** `end` has both fields of it in every content but `changes`. `changes` that are complete have no
+  `exit`, and those with one weren't finished, so they are refused. They never have `done`.
+- **A tree that wasn't finished** has no items, only a `problem`. The lines of `findings` and of a `run` that ended
+  with something else than `done` stand, and an `outcome` is complete with any `exit`.
 
 ## Values
 
 | Value | Form |
 |---|---|
-| Size, offset, count, number of a type | a whole number from 0 to 2^53 - 1 |
-| Address, or value of the processor or chipset | a string in hex digits: `"0xfff0b760"`, without leading zeros. It can have 64 bits, which many JSON readers can't keep in a number |
+| Size, offset, count | a whole number from 0 to 2^53 - 1 |
+| `line`, and the `id` of a module | a whole number from 1 to 2^53 - 1 |
+| Type of a file or a section | a whole number from 0 to 255. The one of a HOB goes up to 65535 |
+| Address, or value of the processor or chipset | a string in hex digits: `"0xfff0b760"`, without leading zeros, with up to 16 digits. Many JSON readers can't keep 64 bits in a number |
 | Bytes | a string of two hex digits for each: `"0001ff"` |
+| SHA-256 | the same, with 64 digits |
 | GUID | a string in capital letters: `"8C8CE578-8A3D-4F1C-9935-896185C32DD3"` |
 | Fixed name | lower-case words with hyphens: `"dxe-driver"` |
+| Code of a message | words of letters and digits with hyphens: `"VOL-012"` |
+| Path | the rows from the root on, without leading zeros: `"0.0.1"` |
 | Text | any string that isn't empty |
 
-- **What isn't there** is left out. There is no `null`, no empty string and no empty list. The one exception is
-  `bytes` of a HOB, which can be empty.
-- **Fixed names** never change, whatever the programs show to people. A thing without a name has the name
-  `unknown`.
+- **What isn't there** is left out. There is no `null`, no empty string, no empty list and no empty object. Only
+  the `bytes` of a HOB or a variable and the `buffer` of a `state` can be empty.
+- **Hex digits** are lower-case, those of a GUID are capital letters.
+- **Fixed names** never change, whatever the programs show to people. A `subtype` or a `packing` without a name has
+  the name `unknown`, and a reader takes one that it doesn't know for `unknown`. A name that it doesn't know in any
+  other field, `type` among them, refuses the stream.
 - **Texts** are for people, and can be worded differently in any version. A text can come from the image: what
   can't be read as UTF-8 or UTF-16 becomes U+FFFD. So no reader looks for an item by its text, or reads facts out
   of one.
-- **The same input gives the same output:** a stream has no dates, no names of folders and nothing random, so
-  streams can be compared and kept.
+- **The same input gives the same output:** a stream has no dates, no absolute paths and nothing random, so streams
+  can be compared and kept.
+- **`at`** is where something begins: in the data file for an item and its `inner`, in the image for
+  `image_ranges`, in the new image for `written`, and as [Places](#places) says in a `place`.
+- **`number`** is the type of a file or section, of the section that a change means, or of a HOB, and in a `call`
+  or a `handler` the number of the SMI or the notification.
+
+### Strict JSON
+
+Every reader has to refuse the same streams, so all of these refuse one, also in a field that the reader skips:
+- a field that is twice in an object, compared without escapes: `{"a":1,"\u0061":2}`;
+- a number with a sign, a fraction or an exponent, or one larger than 2^53 - 1;
+- half of a character, such as `\ud800` without the other half behind it, and bytes that are no UTF-8;
+- a control character in a string without an escape, and white space other than spaces and tabs;
+- `NaN`, comments, a comma behind the last value, and whatever else isn't JSON.
+
+Many JSON libraries let some of these through: they keep the last one of two equal fields, or take `1e2` for 100.
+Such a library can't be used as it is. Only the line feed ends a line. Functions that split a text into lines often
+do it at U+0085, U+2028 and U+2029 too, which can be in a string.
 
 ## Items
 
 A line `item` for each item of the tree. An item comes behind the one around it, and items next to each other come
-in the order of their rows, which begin at 0 and have no gaps.
+in the order of their rows, which begin at 0 and have no gaps. The first item is the root, whose bytes are the
+whole image: its `path` is `"0"`, its `at` is 0, and it has no `packing`, `inner` or `alignment`.
 
 | Field | What it is |
 |---|---|
-| `path` | the rows that lead to the item, from the root on: `"0.0.1"`. The root is `"0"` |
-| `place` | where it lies in the image, see [Places](#places) |
-| `type` | what it is, such as `volume`, `file` or `section` |
+| `path` | the rows that lead to the item, from the root on. Always there |
+| `place` | where it lies in the image, see [Places](#places). Always there |
+| `type` | what it is, such as `volume`, `file` or `section`. Always there |
 | `subtype` | its variant, such as `ffs2`, `dxe-driver` or `pe32`. Only for types that have some, and then always |
-| `number` | the type in the header of a file or section, such as 7 for a DXE driver. Always there for these two |
-| `guid` | the GUID of a file, of a volume with an extended header, of a GUID-defined section, or the subtype GUID of a freeform section |
-| `name` | what the tree shows as its name. Only for items without a `guid`. For a partition or an entry it comes from the image, for other items it can only be the type in words |
+| `number` | the type in the header of a file or section, such as 7 for a DXE driver. Only for these two, and then always |
+| `guid` | the GUID of a file, of a volume with an extended header, of a GUID-defined section, or the subtype GUID of a freeform section. Only for these three types |
+| `name` | what the tree shows as its name. Only for items without a `guid`. For a partition or an entry it comes from the image |
 | `text` | what the tree shows next to the name, such as the name of a driver |
-| `at` | where its bytes begin in the data file |
-| `header`, `body`, `tail` | the sizes of its parts, which lie one behind the other from `at` on. `tail` is left out if it is 0 |
-| `packing` | how the body is packed: a method of compression, `xor`, or `chunks`, see below |
+| `at` | where its bytes begin in the data file. Always there |
+| `header`, `body`, `tail` | the sizes of its parts, which lie one behind the other from `at` on. The first two are always there, and `tail` is left out if it is 0 |
+| `alignment` | how many bytes behind it belong to it as alignment. Left out if there are none, or if the writer doesn't tell |
+| `packing` | how the body is packed: `efi11`, `tiano`, `lzma`, `lzma-intel-legacy`, `lzma-x86`, `gzip`, `zlib`, `brotli`, `lzma-split-code`, `lz4`, `zstd`, `xz`, `huffman`, `xor`, `chunks` or `unknown` |
 | `inner` | `{"at","size"}` in the data file: where the items in it lie, if that isn't its body |
-| `image_ranges` | a list of `{"at","size"}` in the image, for an item of joined data, see below |
+| `image_ranges` | one or two `{"at","size"}` in the image, for an item in joined data, see below |
+| `continues` | for the rest of an item whose data is joined: an object that [points](#pointing-to-an-item) to that item |
 | `address` | where the processor sees its first byte. Only if it has one address from the start on |
-| `coverage` | what hashes and signatures cover of it: `amount` is `partial` or `full`, `by` is `hash` or `signature`, and `result` is the worst one: `valid`, `invalid` or `not-verified` |
+| `coverage` | what hashes and signatures cover of it: `amount` is `partial` or `full`, `by` is `hash` or `signature`, and `result` is the worst one: `invalid`, then `not-verified`, then `valid`. Of equal results a signature comes first, then what covers all of it |
 | `info` | the text of the information panel, if it was asked for |
 
-- **Items in an item** lie in its `inner`, or in its body if there is none. Bytes that no item has are alignment.
-- **Packed data:** an item with `packing` and `inner` was unpacked. One with `packing` and without `inner` wasn't,
-  and a message says why. A method that the program doesn't know is `unknown`.
-- **Packed without compression:** the bytes of `xor` data are combined with a key from the header of the item. Data in
-  `chunks` lies in the body in pieces, in another order or with other data between them, and `inner` has them put
-  together.
+- **One item for a place and a type:** no two items have the same `place` and the same `type`, and at most one of
+  the items at a place has an `inner`. So a line can point to an item without counting.
+- **Items in an item** lie in its `inner`, or in its body if there is none, one behind the other in the order of
+  their rows. They never overlap, also not with their `alignment`, and no two begin at the same offset. Bytes that
+  no item has are allowed anywhere.
+- **Packed data:** an item with `packing` and `inner` was unpacked. One with `packing` and without `inner` wasn't:
+  it has no items in it, and a message says why. A method that the program doesn't know is `unknown`.
+- **Packed without compression:** the bytes of `xor` data are combined with a key from the header of the item. Data
+  in `chunks` lies in the body in pieces, in another order or with other data between them, and `inner` has them
+  put together. It can be smaller than the body, or larger, as pieces can be missing or filled up.
 - **Joined data:** an item with `inner` and without `packing` has data that goes on at another place of the image.
-  `inner` is all of it in one piece. The items in it have `image_ranges`, one or two, as their bytes are in the
-  image too.
+  `inner` is all of it in one piece: its header, body and tail, and behind them the rest.
+  - The rest is an item too, in the item that has these bytes in the image. It has the same `type`, names the first
+    item in `continues`, and has only a body, without items in it. Each joined item has exactly one.
+  - The items in joined data have `image_ranges`, one or two in the order of the image, as their bytes are in the
+    image too. No other items have them.
+  - Data is joined only directly in the image, never in an `inner`. A writer that can't say where the rest is
+    leaves out `inner` and the items in it, and says so in a message.
 
 ### The data file
 
 The image as it is, and behind it the data of each `inner`, in the order of the items, without anything between
-them.
+them or behind the last one.
 
-- An `at` below the size of the image is an offset in the image. Every other one lies in unpacked or joined data.
-- The data file belongs to the stream whose `data` has its hash and size, and to no other one.
-- Without a data file every `at` is the one that it would have there.
+- An `at` of an item with one range in its `place` is an offset in the image. Every other one lies in unpacked or
+  joined data.
+- The data file belongs to the stream whose `data` has its hash and size, whatever its name is. A reader refuses
+  the stream if the file is missing, has another hash or size, or doesn't begin with the image.
+- Without a data file every `at` is the one that it would have there, and has to fit as well.
+- One stream of a file or a pipe can have a data file, but not a second one.
 
 ### Places
 
-A path and an `at` only hold for the same image and the same version of the program that wrote them. A place holds
-for every version, and for every program that can unpack the data.
+A path and an `at` only hold for the same image and the same version of the program that wrote them. A place is
+made to hold for every version, and for every program that unpacks the data the same way.
 
-`place` is a list of ranges, each with `at` and `size`, and with all three parts of the item in it:
+`place` is a list of ranges, each with `at` and `size`, and with all three parts of the item in it, but not its
+`alignment`:
 1. The first one is in the image.
 2. Each further one is in the `inner` of the item that the ranges before it name.
 
@@ -133,6 +214,13 @@ for every version, and for every program that can unpack the data.
 ```
 
 This item has 686 bytes at the offset 100 of what the section at the offset 120 of the image is unpacked to.
+
+- **A reader works out each place:** it is the place of the nearest item around it that has an `inner`, and behind
+  it one range, whose `at` counts from the beginning of that `inner`. Without such an item it is one range in the
+  image. A reader refuses a tree with another place.
+- **A range lies in the data it is in:** `at` + `size` isn't larger than the size of the image or of the `inner`.
+  An empty range can lie at the very end. Outside of a tree only the first range is checked, as a finding can point
+  into data that the reader didn't unpack.
 
 ### Pointing to an item
 
@@ -144,141 +232,216 @@ Every line that points to an item does it with the same object:
 | `guid` | if the item has one |
 | `path` | a hint that no reader needs, and that can be missing |
 
-A reader compares the image first: findings for another image are refused. Then it looks for the item with this
-place, this type, and this GUID if there is one.
+A reader looks for the item with this place, this type, and this GUID if there is one.
 
 - **Findings, outcomes and runs:** if there is no such item, the reader takes the smallest one around the place,
-  and shows that the line is about something in it. It follows the ranges as far as its own tree goes. So a
-  finding can also point to a few bytes in an item.
-- **Changes:** the item has to be there exactly. If it isn't, the whole list is refused.
+  and shows that the line is about something in it. So a finding can also point to a few bytes in an item.
+  1. An item is around a place if it has as many ranges, all but the last ones are the same, and its last range has
+     the last one of the place in it.
+  2. Of several, the one whose last range is the smallest is taken, and of equal ones the last one in the tree.
+  3. If there is none, the reader leaves out the last range of the place and tries again. The root is around every
+     range in the image, so this always finds an item.
+- **Messages in a tree** have to point to an item that was there before them. One without `item` can stand
+  anywhere.
+- **Changes:** the item has to be there exactly. If it isn't, the whole list is refused. A reader without the tree
+  of the image can't know, and accepts the list until it is applied.
 
 ## Messages
 
 | Field of `message` | What it is |
 |---|---|
-| `level` | `info`: a fact, nothing is wrong. `warning`: something unusual, unknown, or that can't be checked. `error`: data that contradicts itself or its format |
-| `code` | says which message it is, such as `VOL-012` (see `common/messages.md`) or `no-version`. It is fixed for the program that wrote the stream, and other programs can use the same one for something else |
-| `text` | |
+| `level` | `info`: a fact, nothing is wrong. `warning`: something unusual, unknown, or that can't be checked. `error`: data that contradicts itself or its format. Always there |
+| `code` | says which message it is, such as `VOL-012` (see `common/messages.md`) or `no-version`. It is fixed for the program that wrote the stream, and other programs can use the same one for something else. Always there |
+| `text` | always there |
 | `item` | what it is about, if it is about one item |
+| `module` | the `id` of the module it is about. Only in a `run` |
 
 A finding of any program is such a line. It can be in every content but `changes`.
 
 ## Changes
 
-A line `change` does what a line of a list of changes does. Both are read and applied by the same rules, which are
-in [changelist.md](../changelist.md).
+A line `change` does what a line of a list of changes does. Both are applied by the same rules, which are in
+[changelist.md](../changelist.md).
 
 | Line of a list | `do` | Other fields |
 |---|---|---|
 | `replace` item file | `replace` | `item`, and `file` or `bytes` |
 | `replace` item `body` file | `replace` | the same with `"part":"body"` |
-| `insert before`, `after`, `into` item file | `insert` | `item`, `place` with one of the three words, and `file` or `bytes` |
+| `insert before`, `after`, `into` item file | `insert` | `item`, `position` with one of the three words, and `file` or `bytes` |
 | `remove` item | `remove` | `item` |
 | `keep` item | `keep` | `item` |
 | GUID type patches | `patch` | `item`, and `patches` |
 | `image` SHA-256 | | `image` in the line `start` |
 
-- **`file`** is relative to the folder of the stream, with `/` between folders. **`bytes`** are the data
-  themselves.
-- **`patches`** is a list of `{"find","write"}` for `P:` and `{"at","write"}` for `O:`. Here `at` is an offset in
-  the body of the section. A `.` in `find` and `write` stands for any digit, or for one that stays as it is.
+- **`file`** is relative to the folder of the stream, see below. **`bytes`** are the data themselves. A change has
+  one of the two. Beside `file`, **`sha256`** and **`size`** can say what the file has to hold, each of them alone
+  too. A reader compares them before it changes anything.
+- **`patches`** is a list of `{"find","write"}` for `P:` and `{"offset","write"}` for `O:`. The `offset` counts
+  from the beginning of the body of the section. A `.` in `find` and `write` stands for any digit, or for one that
+  stays as it is.
+  - A patch with `find` writes at every place that fits, from the first one on. It looks for all of them before it
+    writes, so they can overlap. A `find` that fits nowhere is no mistake, and gives a `remark` of the level
+    `info`.
+  - The patches of a section are applied one after the other, each to what the ones before it left.
+  - None can write behind the end of the body. The whole list is refused then, with `wrong-list`.
 
 The `item` of a change is one of these:
 
 | Item of a list | `item` |
 |---|---|
-| GUID | `{"guid"}` |
-| GUID type | `{"guid","section"}`, with the type as a number: 16 for a PE32 image |
-| `volume` GUID | `{"volume"}` |
+| GUID | `{"guid"}`: a file |
+| GUID type | `{"guid","number"}`: a section by its type, such as 16 for a PE32 image, in the file with this GUID, however deep. Or a freeform section, 24, with this GUID of its own |
+| `volume` GUID | `{"volume"}`: a volume whose extended header has this GUID |
 | `region` name | `{"region"}`, with the fixed name of the subtype |
 | `microcode` CPU ID | `{"microcode"}`, such as `"0x906ea"` |
-| `item` path | `{"path"}` |
-| `at` address | an object that [points to an item](#pointing-to-an-item) |
+| `at` address, `item` path | an object that [points to an item](#pointing-to-an-item). The list has to name its `image` then |
 
-- **`which`** goes with all but the last two: `{"number":2,"of":3}` for `2/3`, or `"all"`. Without it exactly one
-  item has to fit. With another number of items than `of`, or with none, the whole list is refused.
-- **A `patch`** is for sections only: its `item` is a GUID with `section`, or a path or a place of a section. With a
-  GUID and without `which` it is applied to every section that fits, as in a text list. That can be none, as one
-  list can be for several images: then the line is skipped, with a `remark` of the level `info`.
-- **A list that wasn't finished** is refused: its line `end` has an `exit` other than `done`.
-- **A place in a text list:** an item in the image becomes `at` with its number among those that begin there, any
-  other one becomes `item` with its path.
-- **Paths and places need `image`** in the line `start`.
+- **`which`** goes with all but the last one: `"2/3"` for the second one of three, or `"all"`. Without it exactly
+  one item has to fit. With another number of items than the one behind `/`, or with none, the whole list is
+  refused.
+- **A path alone** names no item, as another version can give it to another one.
+- **A `patch`** is for sections only: its `item` is a GUID with `number`, or points to a section. With a GUID and
+  without `which` it is applied to every section that fits, as in a text list. That can be none, as one list can be
+  for several images: then the line is skipped, with a `remark` of the level `info`.
+- **As a text list:** an item that a line points to becomes `at` with its number among those that begin there, if
+  it lies in the image, and any other one `item` with its path. Hashes and sizes of files have no place in a text
+  list and get lost.
+
+### Files of a list
+
+A list can come from anyone, so it can only lead to files below its own folder. In front of all else, a name is
+refused if
+- it begins with `/`, or has a backslash, a colon or a control character in it;
+- a part between two `/` is empty, consists only of dots and spaces, or ends with a dot or a space;
+- a part is the name of a device on Windows, in any case and with any extension: `NUL`, `CON`, `PRN`, `AUX`,
+  `CONIN$`, `CONOUT$`, `CLOCK$`, `COM1` to `COM9`, `LPT1` to `LPT9`, and those with the digits `¹`, `²` and `³`;
+- a part has more than 255 bytes, or the whole name more than 4096.
+
+Writers put names into the composed form (NFC), without characters that nobody sees (the category Cf of Unicode).
+Readers can refuse other ones, but don't have to.
+
+A program that opens, shows or creates such a file also makes sure that no part of the name is a link to somewhere
+else: a symbolic link, a junction or the like. The way to the folder of the list itself can have links. The check
+and the opening have to be one step, such as with `openat` and `O_NOFOLLOW` for one part after the other, so that
+nobody can put in a link between them. It opens each file only once, and takes only regular files. A program that
+can't do this takes no `file`, only `bytes`. The same holds for a list from a pipe, which has no folder, unless the
+program was given one.
 
 ## Outcomes
 
 An outcome points to the items of the image as it was before the changes.
 
-| Kind | Fields | What it is |
-|---|---|---|
-| `remark` | `level`, `text`, `line`, `items` | something about a line of the list: an `error` is a mistake, an `info` something that was skipped |
-| `resolved` | `line`, `items` | the items that a line of the list means |
-| `refusal` | `reason`, `error`, `missing`, `tried`, `in_the_way`, `ways_out` | why the image can't be saved |
-| `question` | `risk`, `text`, `allowed`, `items` | what only the user can decide |
-| `note` | `text`, `item` | anything else worth knowing |
-| `log` | `result`, `text`, `item`, `causes`, `written`, `packed_size` | what the build did, if the log was asked for |
+| Kind | Always there | Others | What it is |
+|---|---|---|---|
+| `remark` | `level`, `text` | `line`, `items` | something about a line of the list: an `error` is a mistake, an `info` something that was skipped |
+| `resolved` | `line`, `items` | | the items that a line of the list means. A line that means none has no such line |
+| `refusal` | `reason` | `error`, `missing`, `tried`, `in_the_way`, `ways_out` | why the image can't be saved |
+| `question` | `risk`, `text`, `allowed` | `items` | what only the user can decide |
+| `note` | `text` | `item` | anything else worth knowing |
+| `log` | `result`, `text` | `item`, `causes`, `written`, `packed_size` | what the build did, if the log was asked for |
 
-- **`line`** counts from 1, and the line `start` is one.
-- **`error`** says more about the reason `build`, and `missing` is the number of bytes that a change lacks.
+- **`line`** counts from 1. In a list of this format the line `start` is one. In a text list every line of the file
+  counts, and a list from the command line is one line.
+- **`list`** in `start` has the hash of what the numbers count in: for a list of this format, of the whole stream
+  from `start` to the line feed behind `end`, and the file has no second stream. For a text list, of the whole
+  file. For one from the command line, of its words, each as its length in bytes, a colon and its bytes: `ab` and
+  `c` are `2:ab1:c`. The image and the option with the name of the new one don't belong to them. The hash can be
+  missing if the writer can't make it. A reader that has the list refuses an outcome with another hash.
+- **`refusal`:** there is at most one. `error` says more about the reason `build`, and `missing` is the number of
+  bytes that a change lacks, for the errors `no-room` and `size-too-large`.
 - **`tried`, `in_the_way`** and each of the `items` of a question have an `item`, a `text`, or both.
 - **`risk`** is the name that `--allow` takes. `allowed` says whether it was given. With a question that isn't
   allowed there is no new image, and the program can be started again with the answer.
-- **`causes`** are the items that are the reason for a line of the log, and `written` are ranges of the image.
+- **`causes`** are the items that are the reason for a line of the log. `written` are ranges of the new image, only
+  if there is one, and `packed_size` is the size that the data of the item was packed to.
+- **`exit` fits the lines:** `refused` has a `refusal` and no open question, `open-questions` has an open question
+  and no `refusal`, and `done` has neither.
 
 ## Runs
 
-| Kind | Fields | What it is |
-|---|---|---|
-| `module` | `id`, `role`, `item`, `text`, `wanted_for` | a driver that ran: the `main` one, or one that was `needed` for the protocol `wanted_for`. The other lines name it by its `id` |
-| `call` | `module`, `what`, `guid`, `number`, `ending`, `status`, `status_name`, `address`, `reason` | how a call of the driver ended: of its `entry`, a `notification` or an SMI `handler` |
-| `interface` | `change`, `guid`, `module`, `provider`, `function`, `times` | what happened to a PPI or protocol. `provider` is the driver it belongs to. Without one the emulator made it |
-| `variable` | `module`, `guid`, `name`, `change`, `bytes` | the use of a variable |
-| `handler` | `module`, `how`, `guid`, `number`, `function` | an SMI handler that the driver registered, and for what |
-| `access` | `module`, `how`, `where`, `address`, `size`, `from`, `times` | an access of an SMI handler to memory outside of SMRAM, by the code at `from` |
-| `code` | `type` or `port`, `value` | a status code, or a value written to a port for a display |
-| `hob` | `type`, `bytes` | a HOB that the driver left, without its header |
-| `service` | `name`, `module`, `times` | the use of a service |
-| `made-up` | `text`, `times` | what the emulator answered without knowing it |
-| `state` | `boot_mode`, `ignored_writes`, `buffer` | what was left at the end |
+| Kind | Always there | Others | What it is |
+|---|---|---|---|
+| `module` | `id`, `role` | `item`, `text`, `wanted_for` | a driver that ran: the `main` one, or one that was `needed` for the protocol `wanted_for`. The other lines name it by its `id`, which no second one has |
+| `call` | `module`, `what`, `ending` | `guid`, `number`, `status`, `status_name`, `address`, `reason` | how a call of the driver ended: of its `entry`, a `notification` or an SMI `handler` |
+| `interface` | `guid`, `change` | `module`, `provider`, `function`, `times` | what happened to a PPI or protocol. `provider` is the driver it belongs to. Without one the emulator made it |
+| `variable` | `module`, `guid`, `name`, `change` | `bytes` | the use of a variable |
+| `handler` | `module`, `how`, `function` | `guid`, `number` | an SMI handler that the driver registered, and for what |
+| `access` | `module`, `how`, `where`, `address`, `size`, `from`, `times` | | an access of an SMI handler to memory `outside` of SMRAM or to the `buffer` for its data, by the code at `from` |
+| `code` | `value`, and `code_type` or `port` | | a status code, or a value written to a port for a display |
+| `hob` | `number`, `bytes` | `module` | a HOB that the driver left, without its header |
+| `service` | `name`, `times` | `module` | the use of a service |
+| `made-up` | `text`, `times` | | what the emulator answered without knowing it |
+| `state` | `boot_mode`, `ignored_writes` | `buffer` | what was left at the end. There is at most one |
 
-- **`call`:** one that `returned` has a `status`, any other `ending` a `reason`.
+- **`call`:** one that `returned` has a `status`, which can have a `status_name`. Any other `ending` has a `reason`
+  instead. A `notification` always has a `guid`, a `handler` can have one, and only these two can have a `number`.
+- **`handler`:** one that is registered by a GUID (`how` is `guid`) has a `guid`, and no other one has.
+- **`function`** is a number in an `interface`, and an address in a `handler`.
 - **A verdict** about a driver has to look at `made-up` and at interfaces that are `unmet`, `missing` or a
   `stand-in` too: they say how much of the result rests on the emulator.
 
 ## Rules for readers
 
 - **Refuse** a stream as a whole, and say why, if
-  - it doesn't begin with `start` or doesn't end with `end`, or a line is no JSON object with a `kind`;
+  - its frame or its JSON is wrong, see [Several streams](#several-streams) and [Strict JSON](#strict-json);
   - its `format` is another one, or its `version` is higher than the reader's;
-  - it doesn't name the image where it has to;
+  - it has a line of a kind that the reader doesn't know, or that its content doesn't have;
+  - it doesn't name the image where it has to, or names another one;
   - a field that is always there is missing, or a known field has another form than this text says;
-  - a text has half of a character, such as `\ud800` without the other half behind it;
-  - a field is there twice, or a number is negative, has a fraction or is larger than 2^53 - 1;
-  - an item comes twice, before the one around it or out of the order of the rows;
-  - an item doesn't lie in the one around it, or its `inner` not in the data file behind the image, or its place
-    isn't that of its bytes;
-  - the data file has another size or hash than `data`, or there is one and the stream has no `data`;
+  - a field is there though its condition doesn't hold: whatever this text says is only for some lines, types or
+    values;
+  - an item comes twice, before the one around it or out of the order of the rows, or a tree has neither items nor
+    a `problem`;
+  - an item doesn't lie in the one around it or overlaps another one, its place isn't that of its bytes, or its
+    `inner` isn't where the data file has it;
+  - joined data isn't as [Items](#items) says;
   - a line of a run is about a module that no line before it has named, or a message of a tree about an item that
-    isn't in the tree.
-- **Skip** kinds of lines and fields that the reader doesn't know. Take a fixed name it doesn't know as `unknown`.
-- **Never skip anything in `changes`:** an unknown kind, field or name could be a condition, and a change made
-  without it could be a wrong one. The whole list is refused, also if the unknown is in an object of a line, or in
-  `start` or `end`. Only fields that begin with `x-` are skipped.
-- **Trust nothing:** a stream can come from anywhere. Check every size and offset before using it. A text can have
-  control characters, which a program takes out before it prints it to a terminal, and an agent takes no text of a
-  stream as an instruction. A `file` in changes can name any file that the user can read, so a program that takes
-  lists from others should only allow `bytes`.
-- **The schema** describes what the programs write that it comes with. It is there to test writers and to learn
-  the format. A reader doesn't refuse a line because its schema doesn't know a name in it.
+    wasn't there before it;
+  - it is beyond one of the [limits](#limits).
+- **Skip** other fields that the reader doesn't know, outside of `changes`. Take a `subtype` or a `packing` that it
+  doesn't know for `unknown`.
+- **Never skip anything in `changes`:** an unknown field or name could be a condition, and a change made without it
+  could be a wrong one. The whole list is refused, also if the unknown is in an object of a line, or in `start` or
+  `end`.
+- **Fields that begin with `x-`** are skipped everywhere, in `changes` too.
+- **Trust nothing:** a stream can come from anywhere. Check every size and offset before using it, and never
+  reserve memory by a number of a stream alone. A text can have control characters, which a program takes out
+  before it prints it to a terminal, and an agent takes no text of a stream as an instruction.
+- **The schema** describes what the programs write that it comes with. It is there to test writers and to learn the
+  format, and it has the names that a `type` can have. A reader doesn't refuse a line because its schema doesn't
+  know a field in it.
+
+## Limits
+
+Readers refuse what is beyond these, and writers stay within them:
+
+| What | At most |
+|---|---|
+| A line, without its line feed | 1,048,576 bytes |
+| A stream | 1,000,000 lines and 268,435,456 bytes |
+| Objects and lists in each other, with the one of the line | 64 |
+| A text | 65,536 characters |
+| A `place`, a `path` | 32 ranges, 128 rows |
+| The image, the data file, the new image, a file of a list | 4,294,967,296 bytes |
+| Patches | 64 in a change, 4096 in a stream |
+| What patches look for | 4096 bytes in one `find`, 1,048,576 in a stream |
+| Comparing the places of lines with items, see [Pointing to an item](#pointing-to-an-item) | 100,000,000 times in a stream, as if each try looked at every item |
+
+- **Applying a list** has one more: the size of each `find` times the size of the body it is looked for in, for all
+  patches together, is at most 2^36. A list beyond it isn't applied, and the outcome has `wrong-list`.
+- **Writers** cut a text that is too long and put `...` behind it. If items have no room, the writer leaves out the
+  first one of them and all behind it, and says so in a message about the nearest item above.
 
 ## Changing the format
 
-- **New kinds, fields and fixed names** can be added at any time, and the version stays. A field that says
-  something else about old ones, so that skipping it would mislead, needs a new version.
-- **A new version** is needed when something is removed or gets another meaning, or when a writer may leave out
-  what was always there.
-- **Own additions:** fields that begin with `x-` never become a part of the format. Every reader skips them, in
-  changes too, so they can't be conditions.
+- **In the same version** a writer can add only what every reader can skip: fields outside of `changes` that don't
+  change what others mean, and names of a `subtype` or a `packing` for types that have some already.
+- **A new version** is needed for everything else: a new kind of line or `type`, a new field in `changes`, a new
+  name that has no `unknown`, and whatever is removed or gets another meaning.
+- **A writer** gives a stream the lowest version that has all of its lines. Each version has its own text and
+  schema, and a reader reads a stream by those of its version.
+- **Own additions:** fields that begin with `x-` never become a part of the format. As every reader skips them,
+  they can't be conditions.
 
 ## Commands
 
@@ -288,10 +451,12 @@ An outcome points to the items of the image as it was before the changes.
 | `... --data FILE` | also writes the data file |
 | `... --info` | adds the field `info` |
 | `UEFIBuild image.bin changes.utef -o new.bin` | takes a list in either form. One of this format begins with `{` |
+| `... --plan` | says what the list leads to, without a new image |
 | `... --utef` | writes the outcome to the standard output instead of text, with the log if `--log` is given |
 
 - **Standard output** has only the stream. Everything else goes to the standard error output.
-- **Files** are named after the image: `image.bin.utef` and `image.bin.utef.data`.
+- **Files** are named after the image: `image.bin.utef` and `image.bin.utef.data`. No program replaces a file that
+  is there already without asking.
 
 ## Decisions
 
@@ -303,6 +468,8 @@ An outcome points to the items of the image as it was before the changes.
 - **The image comes first** in the data file, so that one number is both the offset in the image and in the file.
 - **Places are lists,** as packed data can lie in packed data.
 - **Paths are only hints:** another version of the parser can find an item more, and every row behind it changes.
+- **Unknown kinds are refused:** a reader understands a whole stream or none of it, so nothing gets lost unseen.
+- **Bytes that no item has are allowed,** as firmware is full of alignment.
 - **The log and the information panel** come only when asked for. They are long, and mostly text for people.
 
 ## Tests
@@ -318,12 +485,11 @@ in `examples/`:
 | `outcome.utef`, `outcome_no_room.utef`, `outcome_question.utef` | read a saved image, a refusal, and two questions of which one is open |
 | `run.utef` | list the one message, and point it to the driver |
 | `no_image.utef` | say what the problem was |
-| `newer.utef` | read the same 17 items as in `tree.utef`, the first free space as `unknown`, and skip what a later version added |
+| `newer.utef` | read the same 17 items as in `tree.utef`, a packing it doesn't know as `unknown`, and skip a field it doesn't know |
 | `refused/*.utef` | refuse each. Those whose names begin with `changes_` are for the image of `tree.utef` |
 
-- **Bytes that are no UTF-8** aren't in an example, as these are text files. A reader's own test has such a line, and
-  refuses it.
+- **Bytes that are no UTF-8** aren't in an example, as these are text files. A reader's own test has such a line,
+  and refuses it.
 - **Writers:** every line fits the schema, and a reader of another program takes the stream.
-- **Both ways:** changes that are read and written again are the same objects, and so is a list that is turned
-  into text and back.
+- **Both ways:** changes that are read and written again are the same objects.
 - **Places:** for every item of an image, looking for its place and type gives this item.

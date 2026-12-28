@@ -39,6 +39,43 @@ class Lines(unittest.TestCase):
         self.assertEqual(self.faults({'kind': 'resolved', 'line': 0, 'items': [{}]}),
                          ['line.line is 0', 'line.items[0] lacks place', 'line.items[0] lacks type'])
 
+    def test_texts_and_lists_have_an_end(self):
+        note = {'kind': 'note', 'text': 'a' * 65536}
+        self.assertEqual(self.faults(note), [])
+        self.assertEqual(self.faults(dict(note, text='a' * 65537)), ['line.text has 65537 characters'])
+        self.assertEqual(self.faults({'kind': 'code', 'value': '0x1\n', 'port': '0x80'}), ["line.value is '0x1\\n'"])
+        item = {'type': 'section', 'place': [{'at': 0, 'size': 1}] * 32}
+        self.assertEqual(self.faults(dict(note, text='a', item=item)), [])
+        item['place'].append({'at': 0, 'size': 1})
+        self.assertEqual(self.faults(dict(note, text='a', item=item)), ['line.item.place has too many items'])
+
+    def test_a_field_stands_only_where_its_condition_holds(self):
+        guid, place = 'A' * 8 + '-AAAA' * 3 + '-' + 'A' * 12, [{'at': 0, 'size': 4}]
+        lines = {
+            'item': dict(path='0.1', place=place, type='padding', subtype='zero', at=0, header=0, body=4),
+            'change': dict(do='remove', item={'guid': guid}), 'refusal': dict(reason='build', error='no-room', missing=1),
+            'call': dict(module=1, what='entry', ending='returned', status='0x0'), 'end': dict(exit='refused', exit_code=3),
+            'handler': dict(module=1, how='any', function='0x10'), 'module': dict(id=1, role='main'),
+            'start': dict(format='utef', version=1, content='changes')}
+        wrong = [
+            ('item', dict(guid=guid)), ('item', dict(number=1)), ('item', dict(tail=0)), ('item', dict(path='0', at=1)),
+            ('item', dict(type='file', subtype='pad')), ('item', dict(type='volume', subtype='ffs2', guid=guid, name='A')),
+            ('item', dict(continues={'type': 'padding', 'place': place}, header=1)), ('item', dict(image_ranges=place * 3)),
+            ('change', dict(do='insert')), ('change', dict(position='after')), ('change', dict(do='patch')),
+            ('change', dict(do='patch', patches=[{'write': '00', 'offset': 0}])), ('change', dict(item={'path': '0.1'})),
+            ('change', dict(do='replace', bytes='00', size=1)), ('change', dict(do='replace', bytes='00', file='a')),
+            ('change', dict(do='replace', file='/a')), ('change', dict(do='replace', file='a\\b')),
+            ('change', dict(item={'guid': guid, 'which': '0/2'})), ('change', dict(item={'guid': guid, 'section': 16})),
+            ('refusal', dict(reason='container')), ('refusal', dict(error='has-to-stay')),
+            ('call', dict(reason='why')), ('call', dict(what='notification')), ('call', dict(number=1)),
+            ('call', dict(ending='loop')), ('end', dict(new_image={'sha256': '0' * 64, 'size': 1})),
+            ('handler', dict(how='guid')), ('handler', dict(guid=guid)), ('module', dict(wanted_for=guid)),
+            ('start', dict(content='tree')), ('start', dict(plan=True)), ('start', dict(list={'form': 'text'}))]
+        for kind, fields in lines.items():
+            self.assertEqual(self.faults(dict(fields, kind=kind)), [], kind)
+        for kind, fields in wrong:
+            self.assertNotEqual(self.faults(dict(lines[kind], kind=kind, **fields)), [], (kind, fields))
+
     def test_a_keyword_nobody_reads_stops_the_check(self):
         with self.assertRaisesRegex(ValueError, 'uniqueItems'):
             utefschema.faults([], {'uniqueItems': True}, SCHEMA)

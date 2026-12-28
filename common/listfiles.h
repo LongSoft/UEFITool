@@ -30,7 +30,8 @@ struct ListFiles {
     std::vector<ListRemark> unreadable;
 };
 
-// Reads each file once. A list without a name has its files relative to the working directory
+// Reads each file once. A list without a name has its files relative to the working directory. One in the exchange
+// format can come from anywhere, so its files have to be below its folder, and to hold what it says they do
 ListFiles readListFiles(const std::string & listName, const ChangeList & list);
 
 // A list of changes as a file, behind those it needs that aren't there yet: data that has no file, or whose file

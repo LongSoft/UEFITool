@@ -2022,6 +2022,14 @@ void UEFITool::exportTree()
         if (problem.isEmpty())
             problem = uFromUtf8(problemWithOutput(name, false));
     }
+    // The dialog has asked about the file that it named, but not about the one beside it
+    if (problem.isEmpty() && isThere(uToUtf8(dataPath))) {
+        const QMessageBox::StandardButton answer =
+            QMessageBox::question(this, tr("Export tree"), tr("%1 is already there. Replace it?").arg(dataPath),
+                                  QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+        if (answer != QMessageBox::Yes)
+            return;
+    }
     if (problem.isEmpty()) {
         QApplication::setOverrideCursor(Qt::WaitCursor);
         problem = writeTree(path, dataPath);
@@ -2041,7 +2049,7 @@ QString UEFITool::writeTree(const QString & path, const QString & dataPath) cons
     if (data.isEmpty())
         return tr("The unpacked data are too much for one file");
     std::ostringstream stream;
-    writer.write(stream, &data, false);
+    writer.write(stream, &data);
     const std::string text = stream.str();
     std::vector<NewFile> files;
     files.push_back({ uToUtf8(dataPath), data, false });

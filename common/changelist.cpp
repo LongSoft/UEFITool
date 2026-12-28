@@ -115,10 +115,13 @@ static bool readChoice(const std::string & word, ItemSpec & item)
     const size_t slash = word.find('/');
     if (slash == std::string::npos)
         return false;
-    return readNumber(word.substr(0, slash), DECIMAL, item.which)
-        && readNumber(word.substr(slash + 1), DECIMAL, item.count)
-        && item.which >= 1
-        && item.which <= item.count;
+    UINT32 which = 0;
+    UINT32 count = 0;
+    if (!readNumber(word.substr(0, slash), DECIMAL, which) || !readNumber(word.substr(slash + 1), DECIMAL, count))
+        return false;
+    item.which = which;
+    item.count = count;
+    return which >= 1 && which <= count;
 }
 
 static bool readRows(const std::string & word, std::vector<UINT32> & rows)
@@ -283,10 +286,12 @@ bool LineReader::readPatch(const std::string & patchText, BytePatch & patch)
         addProblem("The patch " + patchText + " looks for something that isn't whole bytes in hex digits");
         return false;
     }
-    if (!patch.isPattern && (parts[1].size() > HEX_DIGITS_32 || !readNumber(parts[1], HEX, patch.offset))) {
+    UINT32 offset = 0;
+    if (!patch.isPattern && (parts[1].size() > HEX_DIGITS_32 || !readNumber(parts[1], HEX, offset))) {
         addProblem("The patch " + patchText + " has an offset that isn't a hex number of 32 bits");
         return false;
     }
+    patch.offset = offset;
     if (!isBytePattern(parts[2])) {
         addProblem("The patch " + patchText + " writes something that isn't whole bytes in hex digits");
         return false;
@@ -503,7 +508,7 @@ bool readChangeList(const UByteArray & text, ChangeList & list, std::vector<List
                     std::vector<ListRemark> & notes)
 {
     if (isUtefStream(text))
-        return readUtefChanges(text, list, problems);
+        return readUtefChanges(text, list, problems, notes);
     const std::string all(text.constData(), (size_t)text.size());
     size_t start = 0;
     if (all.compare(0, strlen(BYTE_ORDER_MARK), BYTE_ORDER_MARK) == 0)
@@ -553,7 +558,7 @@ std::string patchToText(const BytePatch & patch)
 {
     if (patch.isPattern)
         return "P:" + uToUtf8(patch.find) + ":" + uToUtf8(patch.replace);
-    return "O:" + uToUtf8(usprintf("%X", patch.offset)) + ":" + uToUtf8(patch.replace);
+    return "O:" + uToUtf8(usprintf("%" PRIX64, patch.offset)) + ":" + uToUtf8(patch.replace);
 }
 
 // Such as "the section at 94h of the data unpacked at 78h"
@@ -566,7 +571,7 @@ static std::string placeToText(const ItemPointer & pointer)
     for (size_t i = pointer.place.size(); i > 0; i--) {
         if (i < pointer.place.size())
             text += " of the data unpacked";
-        text += uToUtf8(usprintf(" at %Xh", (UINT32)pointer.place[i - 1].at));
+        text += uToUtf8(usprintf(" at %" PRIX64 "h", pointer.place[i - 1].at));
     }
     return text;
 }
@@ -594,7 +599,7 @@ std::string itemSpecToText(const ItemSpec & item)
     if (item.isAll)
         text += " all";
     else if (item.which > 0)
-        text += uToUtf8(usprintf(" %u/%u", item.which, item.count));
+        text += " " + std::to_string(item.which) + "/" + std::to_string(item.count);
     return text;
 }
 
@@ -695,7 +700,7 @@ UINT32 applyPatch(UByteArray & body, const BytePatch & patch, UString & problem)
     std::string data(body.constData(), (size_t)body.size());
     std::vector<size_t> places;
     if (!patch.isPattern)
-        places.push_back(patch.offset);
+        places.push_back((size_t)std::min(patch.offset, (UINT64)data.size()));
     for (size_t place = 0; patch.isPattern && place + looked.size() <= data.size(); place++) {
         if (isAt(data, place, looked))
             places.push_back(place);

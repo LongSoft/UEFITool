@@ -20,11 +20,6 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "lines.h"
 #include "names.h"
 
-static std::string textOf(const UByteArray & bytes)
-{
-    return std::string(bytes.constData(), (size_t)bytes.size());
-}
-
 static std::string inSmallLetters(const UString & text)
 {
     std::string letters = uToUtf8(text);
@@ -35,16 +30,21 @@ static std::string inSmallLetters(const UString & text)
     return letters;
 }
 
+static std::string digitsOf(const UByteArray & bytes)
+{
+    return inSmallLetters(hexBytes(std::string(bytes.constData(), (size_t)bytes.size())));
+}
+
 static std::vector<JsonObject> patchesOf(const ChangeLine & line)
 {
     std::vector<JsonObject> patches;
     for (const BytePatch & patch : line.patches) {
         JsonObject object;
         if (patch.isPattern)
-            object.text("find", inSmallLetters(patch.find));
+            object.form("find", inSmallLetters(patch.find));
         else
-            object.number("at", patch.offset);
-        patches.push_back(object.text("write", inSmallLetters(patch.replace)));
+            object.number("offset", patch.offset);
+        patches.push_back(object.form("write", inSmallLetters(patch.replace)));
     }
     return patches;
 }
@@ -72,13 +72,11 @@ static JsonObject itemByContents(const ItemSpec & item)
     else
         object.text("guid", guid);
     if (item.kind == ItemSpecKinds::Section)
-        object.number("section", item.sectionType);
+        object.number("number", item.sectionType);
     if (item.isAll)
         object.text("which", "all");
-    if (item.which > 0) {
-        JsonObject which;
-        object.object("which", which.number("number", item.which).number("of", item.count));
-    }
+    else if (item.which > 0)
+        object.text("which", std::to_string(item.which) + "/" + std::to_string(item.count));
     return object;
 }
 
@@ -86,23 +84,27 @@ static JsonObject changeOf(const ChangeLine & line, const JsonObject & item)
 {
     JsonObject object;
     object.text("kind", "change");
-    const char* place = NULL;
+    const char* position = NULL;
     switch (line.kind) {
         case ChangeKinds::Replace:
         case ChangeKinds::ReplaceBody:  object.text("do", "replace"); break;
-        case ChangeKinds::InsertBefore: place = "before"; break;
-        case ChangeKinds::InsertBehind: place = "after"; break;
-        case ChangeKinds::InsertInto:   place = "into"; break;
+        case ChangeKinds::InsertBefore: position = "before"; break;
+        case ChangeKinds::InsertBehind: position = "after"; break;
+        case ChangeKinds::InsertInto:   position = "into"; break;
         case ChangeKinds::Remove:       object.text("do", "remove"); break;
         case ChangeKinds::Keep:         object.text("do", "keep"); break;
         default:                        object.text("do", "patch");
     }
-    if (place)
-        object.text("do", "insert").text("place", place);
+    if (position)
+        object.text("do", "insert").text("position", position);
     object.object("item", item);
     if (line.kind == ChangeKinds::ReplaceBody)
         object.text("part", "body");
-    object.text("file", uToUtf8(line.file)).text("bytes", uToUtf8(hexBytes(textOf(line.bytes))));
+    object.text("file", uToUtf8(line.file)).form("bytes", digitsOf(line.bytes));
+    if (!line.fileHash.isEmpty())
+        object.form("sha256", digitsOf(line.fileHash));
+    if (line.hasFileSize)
+        object.number("size", line.fileSize);
     return object.list("patches", patchesOf(line));
 }
 

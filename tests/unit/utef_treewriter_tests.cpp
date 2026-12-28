@@ -88,11 +88,11 @@ struct Written {
     std::vector<JsonValue> lines;
     explicit Written(const Parsed & parsed, const bool hasInfo = false)
         : image(parsed.image()),
-          writer(image, "UEFIExtract", "0.42.0"),
+          writer(image, "UEFIExtract", "0.42.0", hasInfo),
           data(writer.data())
     {
         std::ostringstream out;
-        writer.write(out, &data, hasInfo);
+        writer.write(out, &data);
         stream = out.str();
         lines = linesOf(stream);
     }
@@ -176,7 +176,7 @@ TEST_CASE("without a data file the stream names none")
     const Parsed parsed(volumeOf(fileWith('A', driverSize), fileWith('B', driverSize)));
     const ParsedImage image = parsed.image();
     std::ostringstream out;
-    UtefTreeWriter(image, "UEFIExtract", "0.42.0").write(out, NULL, false);
+    UtefTreeWriter(image, "UEFIExtract", "0.42.0").write(out, NULL);
     const std::vector<JsonValue> lines = linesOf(out.str());
     CHECK_FALSE(lines.front().field("data"));
     CHECK(lines.front().field("image"));
@@ -184,43 +184,153 @@ TEST_CASE("without a data file the stream names none")
     CHECK(textIn(lines.front(), "program_version") == "0.42.0");
 }
 
-TEST_CASE("items of joined data say where in the image they are")
+// An image with a partition whose data goes on in front of it, and an item in it that lies in both parts
+struct SplitImage {
+    TreeModel model;
+    UModelIndex root;
+    UModelIndex rest;
+    UModelIndex partition;
+    std::vector<Message> messages;
+    UByteArray bytes;
+
+    explicit SplitImage(const bool isPacked = false)
+    {
+        const UByteArray first(0x40, 'a');
+        const UByteArray second(0x20, 'b');
+        const UByteArray whole = first + second;
+        bytes = second + UByteArray(0x10, 'c') + first;
+        root = model.addItem(0, Types::Image, Subtypes::IntelImage, UString("image"), UString(), UString(),
+                             UByteArray(), bytes, UByteArray());
+        if (isPacked) {
+            model.setCompressed(root, true);
+            model.setUncompressedData(root, bytes);
+        }
+        rest = addPartition(0, second, root);
+        partition = addPartition(0x30, first, root);
+        model.setUncompressedData(partition, whole);
+        SPLIT_ITEM_RECORD splitRecord = { };
+        splitRecord.firstSize = 0x40;
+        splitRecord.restBase = 0;
+        CHECK(model.addRecord(partition, splitRecord));
+        SPLIT_ITEM_REST_RECORD restRecord = { };
+        restRecord.itemBase = 0x30;
+        CHECK(model.addRecord(rest, restRecord));
+        addPartition(0, whole.mid(0, 0x30), partition);
+        addPartition(0x30, whole.mid(0x30, 0x20), partition);
+        addPartition(0x50, whole.mid(0x50, 0x10), partition);
+    }
+
+    UModelIndex addPartition(const UINT32 offset, const UByteArray & data, const UModelIndex & parent)
+    {
+        return model.addItem(offset, Types::CpdPartition, Subtypes::CodeCpdPartition, UString("code"), UString(),
+                             UString(), UByteArray(), data, UByteArray(), parent);
+    }
+
+    std::vector<JsonValue> lines() const
+    {
+        const ParsedImage image = { bytes, model, messages };
+        std::ostringstream out;
+        UtefTreeWriter(image, "UEFIExtract", "0.42.0").write(out, NULL);
+        return linesOf(out.str());
+    }
+};
+
+TEST_CASE("items of joined data say where in the image they are, in the order of the image")
+{
+    const std::vector<JsonValue> items = ofKind(SplitImage().lines(), "item");
+    REQUIRE(items.size() == 6);
+    const JsonValue & rest = items[1];
+    const JsonValue & partition = items[2];
+    CHECK_FALSE(rest.field("inner"));
+    CHECK_FALSE(rest.field("image_ranges"));
+    REQUIRE(rest.field("continues"));
+    CHECK(textIn(*rest.field("continues"), "path") == "0.1");
+    CHECK(textIn(*rest.field("continues"), "type") == "cpd-partition");
+    CHECK(numberIn(rest.field("continues")->field("place")->items[0], "at") == 0x30);
+    REQUIRE(partition.field("inner"));
+    CHECK(numberIn(*partition.field("inner"), "at") == 0x70);
+    CHECK(numberIn(*partition.field("inner"), "size") == 0x60);
+    CHECK_FALSE(partition.field("packing"));
+    CHECK_FALSE(partition.field("image_ranges"));
+    CHECK_FALSE(partition.field("continues"));
+
+    const struct {
+        UINT64 at;
+        std::vector<UINT64> ranges;
+    } inner[] = {
+        { 0x70, { 0x30, 0x30 } },
+        { 0xA0, { 0, 0x10, 0x60, 0x10 } }, // Its second part comes first in the image
+        { 0xC0, { 0x10, 0x10 } },
+    };
+    for (size_t i = 0; i < sizeof(inner) / sizeof(inner[0]); i++) {
+        CAPTURE(i);
+        CHECK(numberIn(items[3 + i], "at") == inner[i].at);
+        const JsonValue* const ranges = items[3 + i].field("image_ranges");
+        REQUIRE(ranges);
+        std::vector<UINT64> found;
+        for (const JsonValue & range : ranges->items) {
+            found.push_back(numberIn(range, "at"));
+            found.push_back(numberIn(range, "size"));
+        }
+        CHECK(found == inner[i].ranges);
+    }
+}
+
+TEST_CASE("a partition in two parts that lies in unpacked data is written with its first part alone")
+{
+    const std::vector<JsonValue> lines = SplitImage(true).lines();
+    const std::vector<JsonValue> items = ofKind(lines, "item");
+    // The first item in the partition is wholly in the first part, and the other two aren't
+    REQUIRE(items.size() == 4);
+    CHECK(textIn(items[3], "path") == "0.1.0");
+    CHECK(numberIn(items[3], "at") == 0x70 + 0x30);
+    for (const JsonValue & item : items) {
+        CHECK_FALSE(item.field("continues"));
+        CHECK_FALSE(item.field("image_ranges"));
+        CHECK((item.field("inner") != NULL) == (textIn(item, "path") == "0"));
+    }
+    const std::vector<JsonValue> messages = ofKind(lines, "message");
+    REQUIRE(messages.size() == 1);
+    CHECK(textIn(messages[0], "code") == "joined-data-left-out");
+    CHECK(textIn(*messages[0].field("item"), "path") == "0.1");
+}
+
+// An image of items in each other, one below the last one each
+static std::vector<JsonValue> nested(const int depth, const size_t messageSize)
 {
     TreeModel model;
-    const UByteArray first(0x40, 'a');
-    const UByteArray rest(0x20, 'b');
-    const UByteArray whole = first + rest;
-    const UModelIndex root =
-        model.addItem(0, Types::Image, Subtypes::IntelImage, UString("image"), UString(), UString(), UByteArray(),
-                      first + UByteArray(0x10, 'c') + rest, UByteArray());
-    const UModelIndex partition =
-        model.addItem(0, Types::CpdPartition, Subtypes::CodeCpdPartition, UString("code"), UString(), UString(),
-                      UByteArray(), first, UByteArray(), root);
-    model.setUncompressedData(partition, whole);
-    SPLIT_ITEM_RECORD splitRecord = { };
-    splitRecord.firstSize = 0x40;
-    splitRecord.restBase = 0x50;
-    CHECK(model.addRecord(partition, splitRecord));
-    model.addItem(0x30, Types::CpdPartition, Subtypes::MetadataCpdPartition, UString("across"), UString(),
-                  UString(), UByteArray(), whole.mid(0x30, 0x20), UByteArray(), partition);
-    const std::vector<Message> messages;
-    const UByteArray bytes = model.body(root);
+    const UByteArray bytes(0x10, 'a');
+    UModelIndex index;
+    std::vector<Message> messages;
+    for (int i = 0; i < depth; i++) {
+        const UINT8 type = i == 0 ? Types::Image : Types::Padding;
+        index = model.addItem(0, type, 0, UString("item"), UString(), UString(), UByteArray(), bytes, UByteArray(),
+                              index);
+        if (messageSize > 0) {
+            const UString text = uFromUtf8(std::string(messageSize, 'm'));
+            const Message message = { MessageLevels::Info, 1, text, index };
+            messages.push_back(message);
+        }
+    }
     const ParsedImage image = { bytes, model, messages };
     std::ostringstream out;
-    UtefTreeWriter(image, "UEFIExtract", "0.42.0").write(out, NULL, false);
-    const std::vector<JsonValue> items = ofKind(linesOf(out.str()), "item");
-    REQUIRE(items.size() == 3);
-    CHECK(items[1].field("inner"));
-    CHECK_FALSE(items[1].field("packing"));
-    CHECK_FALSE(items[1].field("image_ranges"));
-    CHECK(numberIn(items[2], "at") == 0x70 + 0x30);
-    const JsonValue* ranges = items[2].field("image_ranges");
-    REQUIRE(ranges);
-    REQUIRE(ranges->items.size() == 2);
-    CHECK(numberIn(ranges->items[0], "at") == 0x30);
-    CHECK(numberIn(ranges->items[0], "size") == 0x10);
-    CHECK(numberIn(ranges->items[1], "at") == 0x50);
-    CHECK(numberIn(ranges->items[1], "size") == 0x10);
+    UtefTreeWriter(image, "UEFIExtract", "0.42.0").write(out, NULL);
+    return linesOf(out.str());
+}
+
+TEST_CASE("items that lie too deep are left out with all that would follow, and a message says so")
+{
+    const std::vector<JsonValue> whole = nested(128, 0);
+    CHECK(ofKind(whole, "item").size() == 128);
+    CHECK(ofKind(whole, "message").empty());
+    const std::vector<JsonValue> cut = nested(130, 0);
+    CHECK(ofKind(cut, "item").size() == 128);
+    const std::vector<JsonValue> messages = ofKind(cut, "message");
+    REQUIRE(messages.size() == 1);
+    CHECK(textIn(messages[0], "code") == "items-left-out");
+    CHECK(textIn(messages[0], "level") == "warning");
+    CHECK(textIn(*messages[0].field("item"), "path") == textIn(ofKind(cut, "item").back(), "path"));
+    CHECK(textIn(cut.back(), "exit") == "done");
 }
 
 TEST_CASE("addresses and coverage are told in fixed words")
@@ -249,7 +359,7 @@ TEST_CASE("addresses and coverage are told in fixed words")
         CAPTURE(i);
         model.setCoverage(root, cases[i].amount, cases[i].result, cases[i].kind);
         std::ostringstream out;
-        UtefTreeWriter(image, "UEFIExtract", "0.42.0").write(out, NULL, false);
+        UtefTreeWriter(image, "UEFIExtract", "0.42.0").write(out, NULL);
         CHECK(out.str().find(cases[i].text) != std::string::npos);
         CHECK(out.str().find("\"address\":\"0xfff0b760\"") != std::string::npos);
     }
@@ -262,7 +372,7 @@ TEST_CASE("a stream says who wrote it, by a version without its date")
     const Parsed parsed(volumeOf(fileWith('A', 0x20), fileWith('B', 0x20), padFile(0x200)));
     const ParsedImage image = parsed.image();
     std::ostringstream out;
-    UtefTreeWriter(image, "UEFITool", "0.42.0").write(out, NULL, false);
+    UtefTreeWriter(image, "UEFITool", "0.42.0").write(out, NULL);
     const JsonValue start = linesOf(out.str())[0];
     CHECK(textIn(start, "program") == "UEFITool");
     CHECK(textIn(start, "program_version") == "0.42.0");

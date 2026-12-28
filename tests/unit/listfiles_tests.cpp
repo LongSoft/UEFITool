@@ -22,6 +22,7 @@
 #include "../../common/formats/uefi/uefi_section.h"
 #include "../../common/listfiles.h"
 #include "../../common/listresolver.h"
+#include "../../common/utility.h"
 #include "image_helpers.h"
 #include "parsed_image.h"
 #include "test_folder.h"
@@ -200,6 +201,63 @@ TEST_CASE("A list whose name ends with .utef is one in the exchange format, and 
     // The ending counts, and not a part of the name
     const std::vector<NewFile> files = listToFiles(image.image(), changes, folder.file("a.utef.txt"));
     CHECK(listText(files).compare(0, 6, "insert") == 0);
+}
+
+TEST_CASE("A list in the exchange format names only files that every reader finds")
+{
+    TestFolder folder(FOLDER);
+    const Parsed image(volumeOf(fileWith('A', 0x20), fileWith('B', 0x20), padFile(0x200)));
+    const std::string data = fileWith('C', 0x20);
+    // A dot at the end is lost on Windows, and an accent behind its letter is another name there
+    const std::string sources[] = { folder.file("dot.", data), folder.file("e\xCC\x81.ffs", data),
+                                    std::string("./") + folder.file("c.ffs", data) };
+    for (const std::string & source : sources) {
+        CAPTURE(source);
+        const std::vector<ImageChange> changes(1,
+                                               changeOf(ChangeKinds::InsertBehind, image.file('A'), data, source));
+        const std::vector<NewFile> files = listToFiles(image.image(), changes, folder.path + "/a.utef");
+        REQUIRE(files.size() == 2);
+        CHECK(files[0].name == folder.path + "/a.utef.1.bin");
+        CHECK(files[0].replacesNone);
+        CHECK_FALSE(files[1].replacesNone);
+        CHECK(listText(files).find("\"file\":\"a.utef.1.bin\"") != std::string::npos);
+    }
+    // The name of the list isn't in it, but those of its files are
+    const std::vector<ImageChange> changes(1, changeOf(ChangeKinds::InsertBehind, image.file('A'), data));
+    const std::vector<NewFile> files = listToFiles(image.image(), changes, folder.path + "/e\xCC\x81.utef");
+    REQUIRE(files.size() == 2);
+    CHECK(files[0].name == folder.path + "/changes.utef.1.bin");
+    CHECK(files[1].name == folder.path + "/e\xCC\x81.utef");
+}
+
+TEST_CASE("The files of a list in the exchange format have to be what it says they are")
+{
+    TestFolder folder(FOLDER);
+    folder.file("a.bin", "first");
+    ChangeList list;
+    list.isUtef = true;
+    ChangeLine line;
+    line.line = 2;
+    line.kind = ChangeKinds::Replace;
+    line.file = UString("a.bin");
+    line.fileHash = hashOf(TCG_HASH_ALGORITHM_ID_SHA256, toBytes("first"));
+    line.hasFileSize = true;
+    line.fileSize = 5;
+    list.lines.push_back(line);
+    CHECK(readListFiles(folder.path + "/a.utef", list).unreadable.empty());
+    line.line = 3;
+    line.fileSize = 6;
+    list.lines.push_back(line);
+    line.line = 4;
+    line.hasFileSize = false;
+    line.fileHash = hashOf(TCG_HASH_ALGORITHM_ID_SHA256, toBytes("other"));
+    list.lines.push_back(line);
+    const ListFiles files = readListFiles(folder.path + "/a.utef", list);
+    REQUIRE(files.unreadable.size() == 2);
+    CHECK(files.unreadable[0].line == 3);
+    CHECK(str(files.unreadable[0].text) == "a.bin has another size than the list says");
+    CHECK(files.unreadable[1].line == 4);
+    CHECK(str(files.unreadable[1].text) == "a.bin has another SHA-256 than the list says");
 }
 
 TEST_CASE("The lines of a list get the files they name, and those that can't be read are named")

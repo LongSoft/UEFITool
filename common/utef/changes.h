@@ -27,8 +27,10 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 bool isUtefStream(const UByteArray & text);
 
 // Reads a list to its end, whatever is wrong in it. Returns false if something is. Nothing in it is skipped, as
-// anything unknown could be a condition. The lines count from 1, and the line start is one
-bool readUtefChanges(const UByteArray & text, ChangeList & list, std::vector<ListRemark> & problems);
+// anything unknown could be a condition. The lines count from 1, and the line start is one. What stands behind the
+// end of the list is no part of it, which is a note
+bool readUtefChanges(const UByteArray & text, ChangeList & list, std::vector<ListRemark> & problems,
+                     std::vector<ListRemark> & notes);
 
 // Writes a list for this image that reads back as the same. An item that a line names by its address or path is
 // written as the place it has here. A line whose item isn't there becomes one that no reader takes

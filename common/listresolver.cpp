@@ -25,6 +25,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "itemcopies.h"
 #include "records.h"
 #include "types.h"
+#include "utef/limits.h"
 #include "utility.h"
 
 static bool isFileWithGuid(const TreeModel & model, const UModelIndex & index, const EFI_GUID & guid)
@@ -189,7 +190,8 @@ public:
         : image(parsedImage),
           model(parsedImage.model),
           list(changeList),
-          files(lineFiles)
+          files(lineFiles),
+          patchWork(0)
     { }
     ResolvedList resolve();
 
@@ -200,6 +202,7 @@ private:
     const std::vector<UByteArray> & files;
     std::vector<PlannedChange> planned;
     std::map<const void*, size_t> patched; // The numbers of the planned changes of sections with patches
+    UINT64 patchWork;                      // How many bytes all patches that look for something compare at most
     ResolvedList result;
 
     void addProblem(const UINT32 line, const UString & text,
@@ -209,6 +212,7 @@ private:
     std::vector<UModelIndex> chosenBy(const ChangeLine & line);
     void planChange(const ChangeLine & line, const UByteArray & file);
     void planPatches(const ChangeLine & line);
+    bool isTooMuchWork(const BytePatch & patch, const UByteArray & body);
     void patchSection(const ChangeLine & line, const UModelIndex & section);
     void takeChanges();
 };
@@ -251,13 +255,13 @@ std::vector<UModelIndex> ListResolver::chosenBy(const ChangeLine & line)
     if (item.isAll || (item.which == 0 && count == 1))
         return matches;
     if (item.which > 0 && item.count == count)
-        return std::vector<UModelIndex>(1, matches[item.which - 1]);
+        return std::vector<UModelIndex>(1, matches[(size_t)item.which - 1]);
 
     UString text = usprintf("%u items fit ", count) + name;
     if (count == 1)
         text = UString("Only one item fits ") + name;
     if (item.which > 0)
-        text += usprintf(", and not %u as the line says", item.count);
+        text += UString(", and not ") + uFromUtf8(std::to_string(item.count)) + UString(" as the line says");
     else
         text += usprintf(", so the line has to say which one it means, such as 1/%u, or \"all\"", count);
     addProblem(line.line, text + sameOnes(model, matches), matches);
@@ -279,6 +283,15 @@ void ListResolver::planChange(const ChangeLine & line, const UByteArray & file)
     }
 }
 
+// A list for other programs can come from anywhere, so the format limits what its patches cost
+bool ListResolver::isTooMuchWork(const BytePatch & patch, const UByteArray & body)
+{
+    if (!list.isUtef || !patch.isPattern)
+        return false;
+    patchWork += (UINT64)body.size() * (uToUtf8(patch.find).size() / 2);
+    return patchWork > UtefLimits::PatchWork;
+}
+
 // Applies the patches of a line to a section as the lines before left it
 void ListResolver::patchSection(const ChangeLine & line, const UModelIndex & section)
 {
@@ -297,6 +310,10 @@ void ListResolver::patchSection(const ChangeLine & line, const UModelIndex & sec
     const UString name = nameOf(model, section);
     for (size_t i = 0; i < line.patches.size(); i++) {
         const UString patch = uFromUtf8(patchToText(line.patches[i]));
+        if (isTooMuchWork(line.patches[i], body)) {
+            addProblem(line.line, UString("The patches of the list have too much to look for in this image"));
+            return;
+        }
         UString problem;
         const UINT32 places = applyPatch(body, line.patches[i], problem);
         if (!problem.isEmpty())
@@ -375,6 +392,10 @@ ResolvedList ListResolver::resolve()
     // files that a GUID names
     if (!list.imageHash.isEmpty() && list.imageHash != hashOf(TCG_HASH_ALGORITHM_ID_SHA256, image.bytes)) {
         addProblem(list.imageLine, UString("The list is for another image, whose SHA-256 it names"));
+        return result;
+    }
+    if (list.hasImageSize && list.imageSize != (UINT64)image.bytes.size()) {
+        addProblem(list.imageLine, UString("The list names the SHA-256 of this image, but another size"));
         return result;
     }
     for (size_t i = 0; i < list.lines.size(); i++) {

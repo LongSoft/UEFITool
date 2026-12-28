@@ -63,11 +63,12 @@ static std::string described(const ChangeList & list)
                              str(item.name).c_str(), item.number));
         for (size_t k = 0; k < item.rows.size(); k++)
             text += "." + std::to_string((unsigned)item.rows[k]);
-        text += str(usprintf(" %u %u/%u [%s]", item.isAll, item.which, item.count, str(line.file).c_str()));
+        text += " " + std::to_string((int)item.isAll) + " " + std::to_string(item.which) + "/";
+        text += std::to_string(item.count) + " [" + str(line.file) + "]";
         for (size_t k = 0; k < line.patches.size(); k++) {
             const BytePatch & patch = line.patches[k];
-            text += str(usprintf(" %u:%X:%s:%s", patch.isPattern, patch.offset, str(patch.find).c_str(),
-                                 str(patch.replace).c_str()));
+            text += str(usprintf(" %u:%llX:%s:%s", patch.isPattern, (unsigned long long)patch.offset,
+                                 str(patch.find).c_str(), str(patch.replace).c_str()));
         }
         text += "\n";
     }

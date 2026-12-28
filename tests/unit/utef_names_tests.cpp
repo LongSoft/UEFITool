@@ -89,7 +89,8 @@ TEST_CASE("the schema lists the subtypes of each type")
     const JsonValue schema = readSchema();
     std::set<std::string> typesWithSubtypes;
     for (const JsonValue & rule : inside(schema, { "$defs", "line-item", "allOf" }).items) {
-        const JsonValue* properties = inside(rule, { "then" }).field("properties");
+        const JsonValue* const then = rule.field("then");
+        const JsonValue* const properties = then ? then->field("properties") : NULL;
         if (!properties || !properties->field("subtype"))
             continue;
         const std::set<std::string> listed = textsOf(inside(*properties, { "subtype", "enum" }));

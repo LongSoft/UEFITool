@@ -13,21 +13,78 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
 #include "listfiles.h"
 
+#include <algorithm>
+#include <map>
 #include <set>
 
 #include "listresolver.h"
 #include "utef/changes.h"
+#include "utef/values.h"
+#include "utility.h"
+
+namespace {
+
+// What a file of a list holds, or why it can't be read
+struct FileOfList {
+    UByteArray bytes;
+    std::string problem;
+};
+
+// Reads the files of a list
+class ListFileReader {
+public:
+    ListFileReader(const std::string & name, const bool isOfAnyone) : listName(name), isFromAnyone(isOfAnyone) { }
+    const FileOfList & read(const std::string & name);
+
+private:
+    std::string listName;
+    bool isFromAnyone;
+    std::map<std::string, FileOfList> known;
+};
+
+} // namespace
+
+const FileOfList & ListFileReader::read(const std::string & name)
+{
+    const std::map<std::string, FileOfList>::const_iterator found = known.find(name);
+    if (found != known.end())
+        return found->second;
+    FileOfList & file = known[name];
+    if (isFromAnyone)
+        (void)readFileBelow(folderOf(listName), name, file.bytes, file.problem);
+    else if (!readFile(besideFile(listName, name), file.bytes))
+        file.problem = " can't be read";
+    return file;
+}
+
+// Whether a file still is the one that the list was written for
+static std::string pinProblem(const ChangeLine & line, const UByteArray & bytes)
+{
+    if (line.hasFileSize && line.fileSize != (UINT64)bytes.size())
+        return " has another size than the list says";
+    if (!line.fileHash.isEmpty() && line.fileHash != hashOf(TCG_HASH_ALGORITHM_ID_SHA256, bytes))
+        return " has another SHA-256 than the list says";
+    return std::string();
+}
 
 ListFiles readListFiles(const std::string & listName, const ChangeList & list)
 {
     ListFiles files;
-    FilesByName filesByName;
+    ListFileReader reader(listName, list.isUtef);
     for (size_t i = 0; i < list.lines.size(); i++) {
         const std::string given = uToUtf8(list.lines[i].file);
         const std::string name = besideFile(listName, given);
         UByteArray bytes = list.lines[i].bytes;
-        if (!name.empty() && !filesByName.read(name, bytes)) {
-            const ListRemark remark = { list.lines[i].line, uFromUtf8(given + " can't be read"),
+        std::string problem;
+        if (!given.empty()) {
+            const FileOfList & file = reader.read(given);
+            bytes = file.bytes;
+            problem = file.problem;
+            if (problem.empty())
+                problem = pinProblem(list.lines[i], bytes);
+        }
+        if (!problem.empty()) {
+            const ListRemark remark = { list.lines[i].line, uFromUtf8(given + problem),
                                         std::vector<UModelIndex>() };
             files.unreadable.push_back(remark);
         }
@@ -42,19 +99,33 @@ namespace {
 // Finds a name for the data of each change of a list that is saved
 class ListSaver {
 public:
-    explicit ListSaver(const std::string & name) : listName(name) { }
+    ListSaver(const std::string & name, const bool isUtefList) : listName(name), isUtef(isUtefList) { }
     std::string nameFor(const ImageChange & change);
     std::vector<NewFile> files; // Those that have to be written
 
 private:
     std::string listName;
+    bool isUtef;
     FilesByName known;
 
+    std::string folder() const { return listName.substr(0, listName.size() - nameAlone(listName).size()); }
+    bool canName(const std::string & name, const std::string & source, const UByteArray & bytes) const;
     std::string nameOfSource(const ImageChange & change);
     std::string nameOfNewFile(const UByteArray & bytes);
 };
 
 } // namespace
+
+// Whether a line can have a name for the file a change came from. A list in the exchange format takes only names
+// that every reader does
+bool ListSaver::canName(const std::string & name, const std::string & source, const UByteArray & bytes) const
+{
+    if (!isUtef)
+        return canNameFile(name) && besideFile(listName, name) == source;
+    UByteArray found;
+    std::string problem;
+    return canNamePayload(name) && readFileBelow(folderOf(listName), name, found, problem) && found == bytes;
+}
 
 // The name of the file a change came from, as a line has it, or nothing if it can't lead to the same data
 std::string ListSaver::nameOfSource(const ImageChange & change)
@@ -63,13 +134,15 @@ std::string ListSaver::nameOfSource(const ImageChange & change)
     UByteArray bytes;
     if (source.empty() || !known.read(source, bytes) || bytes != change.bytes)
         return std::string();
-    const std::string folder = listName.substr(0, listName.size() - nameAlone(listName).size());
+    const std::string front = folder();
     std::string name = source;
-    if (source.compare(0, folder.size(), folder) == 0)
-        name = source.substr(folder.size());
-    if (!canNameFile(name) || besideFile(listName, name) != source)
-        return std::string();
-    return name;
+    if (source.compare(0, front.size(), front) == 0)
+        name = source.substr(front.size());
+#if defined(_WIN32)
+    if (isUtef)
+        std::replace(name.begin(), name.end(), '\\', '/');
+#endif
+    return canName(name, source, bytes) ? name : std::string();
 }
 
 // A file beside the list that has the data already, or gets it
@@ -81,9 +154,13 @@ std::string ListSaver::nameOfNewFile(const UByteArray & bytes)
             return nameAlone(files[i].name);
         taken.insert(files[i].name);
     }
+    // The name of the list can have characters that a name in the exchange format can't
+    std::string front = listName + ".";
+    if (isUtef && !canNamePayload(nameAlone(front) + "1.bin"))
+        front = folder() + "changes.utef.";
     NewFile file = { std::string(), bytes, true };
     for (unsigned number = 1; file.name.empty(); number++) {
-        const std::string name = listName + "." + std::to_string(number) + ".bin";
+        const std::string name = front + std::to_string(number) + ".bin";
         UByteArray older;
         if (known.read(name, older) && older == bytes)
             return nameAlone(name);
@@ -119,7 +196,7 @@ static bool isUtefName(const std::string & name)
 std::vector<NewFile> listToFiles(const ParsedImage & image, const std::vector<ImageChange> & changes,
                                  const std::string & listName, const std::string & version)
 {
-    ListSaver saver(listName);
+    ListSaver saver(listName, isUtefName(listName));
     std::vector<ImageChange> named = changes;
     for (size_t i = 0; i < named.size(); i++)
         named[i].source = uFromUtf8(saver.nameFor(named[i]));

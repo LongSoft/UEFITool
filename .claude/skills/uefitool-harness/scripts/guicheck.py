@@ -2292,6 +2292,18 @@ SCENARIOS = {
         same-as-extract image.bin tree.utef
           > same-as-extract: same
         do actionExportTree
+        file tree.utef
+        answer Yes
+        tell dialog
+          > dialog: message | */tree.utef.data is already there. Replace it? | No*, Yes
+        answer No
+        do actionExportTree
+        file tree.utef
+        answer Yes
+        answer Yes
+        same-as-extract image.bin tree.utef
+          > same-as-extract: same
+        do actionExportTree
         file image.bin
         answer Yes
         tell dialog
@@ -2338,7 +2350,7 @@ SCENARIOS = {
         file list.utef
         tell file list.utef
           > file: {"kind":"start","format":"utef","version":1,"content":"changes","program":"UEFITool",*}
-          > file: {"kind":"change","do":"insert","place":"after","item":{"guid":"*"},"file":"c.ffs"}
+          > file: {"kind":"change","do":"insert","position":"after","item":{"guid":"*"},"file":"c.ffs"}
           > file: {"kind":"end"}
         do actionSaveImageFile
         file new.bin

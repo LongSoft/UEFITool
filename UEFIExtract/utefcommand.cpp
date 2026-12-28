@@ -57,7 +57,7 @@ USTATUS UtefCommand::run(const ParsedImage & image, const UString & imagePath, U
         problem = usprintf("\"%s\" is the image itself, which stays as it is", dataPath.toLocal8Bit());
         return U_INVALID_PARAMETER;
     }
-    const UtefTreeWriter writer(image, programName, utefVersion(PROGRAM_VERSION));
+    const UtefTreeWriter writer(image, programName, utefVersion(PROGRAM_VERSION), hasInfo);
     UByteArray data;
     const UByteArray* writtenData = NULL;
     if (!dataPath.isEmpty()) {
@@ -73,7 +73,7 @@ USTATUS UtefCommand::run(const ParsedImage & image, const UString & imagePath, U
         writtenData = &data;
     }
     keepLineFeeds();
-    writer.write(std::cout, writtenData, hasInfo);
+    writer.write(std::cout, writtenData);
     std::cout.flush();
     if (!std::cout) {
         problem = UString("cannot write the whole tree");
@@ -94,7 +94,7 @@ void UtefCommand::printProblem(const USTATUS status, const UString & problem, co
     JsonObject start = utefStart("tree", programName, utefVersion(PROGRAM_VERSION));
     if (image)
         start.object("image", utefFile(*image));
-    std::cout << start.str() << "\n" << utefProblem(std::string(problem.toLocal8Bit())).str() << "\n";
+    std::cout << start.str() << "\n" << utefProblem(uToUtf8(problem)).str() << "\n";
     std::cout << utefEnd(exit, status).str() << "\n";
     std::cout.flush();
 }

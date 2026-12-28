@@ -78,11 +78,17 @@ private:
     ListFiles files;
     UByteArray savedImage;
     bool isSaved;
+    UtefLines lines;                 // Those of the outcome between the first and the last one
+    JsonObject answeredList;         // What the numbers of the lines in it refer to
+    std::string fileProblem;         // Why there is nothing else to say
     std::vector<ListRemark> skipped; // What is said about lines that did nothing, for the log
 
     std::string logName() const { return arguments.output + ".log"; }
     UINT8 stop(const UINT8 code, const std::string & why);
     UINT8 stopAtFile(const std::string & name, const std::string & why);
+    void tellProblem(const std::string & text);
+    void nameList(const UByteArray & text);
+    void writeOutcome(const UINT8 code);
     void writeRemarks(const std::vector<ListRemark> & remarks, const TreeModel & model, const bool areMistakes);
     std::vector<UString> remarkLines(const ListRemark & remark, const TreeModel & model) const;
     std::string remarkText(const ListRemark & remark) const;
@@ -94,6 +100,7 @@ private:
     UINT8 readFiles();
     UINT8 checkOutput(const std::string & name);
     UINT8 change(const ParsedImage & parsed);
+    UINT8 finish(const ParsedImage & parsed, const ResolvedList & resolved, const BuildOutcome & outcome);
     std::string withoutQuestions(const BuildOutcome & outcome) const;
     UINT8 save(const BuildOutcome & outcome, const std::string & log);
     UINT8 work();
@@ -111,9 +118,48 @@ UINT8 BuilderRun::stop(const UINT8 code, const std::string & why)
 // Other programs get the name of the file without its folder, which can hold the name of a user
 UINT8 BuilderRun::stopAtFile(const std::string & name, const std::string & why)
 {
-    if (arguments.isUtef)
-        utef << utefProblem(nameAlone(name) + why).str() << "\n";
+    tellProblem(nameAlone(name) + why);
     return stop(ExitCodes::WrongFile, name + why);
+}
+
+// A line that says why there is no outcome stands alone, so behind others it is a mistake
+void BuilderRun::tellProblem(const std::string & text)
+{
+    if (lines.isEmpty()) {
+        fileProblem = text;
+        return;
+    }
+    const ListRemark remark = { 0, uFromUtf8(text), std::vector<UModelIndex>() };
+    writeUtefRemarks(lines, TreeModel(), std::vector<ListRemark>(1, remark), true);
+}
+
+// The words of a change as one text that no other words give
+static std::string joined(const std::vector<std::string> & words)
+{
+    std::string all;
+    for (const std::string & word : words)
+        all += std::to_string(word.size()) + ":" + word;
+    return all;
+}
+
+// Which list the outcome is for. The hash of a stream is that of its lines, without what stands behind them
+void BuilderRun::nameList(const UByteArray & text)
+{
+    const bool isStream = list.isUtef && list.startCount <= 1;
+    UByteArray hashed = text;
+    if (!arguments.command.empty()) {
+        const std::string words = joined(arguments.listWords);
+        hashed = UByteArray(words.data(), (int)words.size());
+    }
+    else if (isStream)
+        hashed = text.left((int)list.streamSize);
+    std::string form = "text";
+    if (isStream)
+        form = "utef";
+    answeredList = JsonObject();
+    answeredList.text("form", form);
+    if (!isStream || list.streamSize > 0)
+        answeredList.form("sha256", sha256Text(hashed));
 }
 
 // A single change stands in the second line of the list that is made for it, but it is the first one there is
@@ -132,7 +178,7 @@ void BuilderRun::writeRemarks(const std::vector<ListRemark> & remarks, const Tre
         if (!arguments.command.empty())
             remark.line = lineOfCommand(remark.line);
     }
-    writeUtefRemarks(utef, model, written, areMistakes);
+    writeUtefRemarks(lines, model, written, areMistakes);
 }
 
 void BuilderRun::showLines(const ResolvedList & resolved, const TreeModel & model)
@@ -144,7 +190,7 @@ void BuilderRun::showLines(const ResolvedList & resolved, const TreeModel & mode
         if (!arguments.command.empty())
             line.line = lineOfCommand(line.line);
     }
-    writeUtefResolved(utef, model, written);
+    writeUtefResolved(lines, model, written);
 }
 
 // What is said about a line, which has no number if it is the only one
@@ -204,6 +250,7 @@ UINT8 BuilderRun::readList()
     std::vector<ListRemark> problems;
     std::vector<ListRemark> notes;
     const bool isRight = readChangeList(text, list, problems, notes);
+    nameList(text);
     showSkipped(notes);
     showProblems(problems, TreeModel());
     writeRemarks(problems, TreeModel(), true);
@@ -235,8 +282,7 @@ UINT8 BuilderRun::checkOutput(const std::string & name)
     const std::string problem = outputProblem(name, arguments.image, used);
     if (problem.empty())
         return ExitCodes::Done;
-    if (arguments.isUtef)
-        utef << utefProblem(withoutFolder(problem, name)).str() << "\n";
+    tellProblem(withoutFolder(problem, name));
     return stop(ExitCodes::WrongFile, problem);
 }
 
@@ -288,10 +334,16 @@ UINT8 BuilderRun::change(const ParsedImage & parsed)
         out << donePart(parsed.model, outcome.log);
     out.flush();
     if (arguments.isUtef)
-        writeUtefOutcome(utef, parsed.model, outcome, arguments.allowed);
+        writeUtefOutcome(lines, parsed.model, outcome, arguments.allowed);
+    const UINT8 code = finish(parsed, resolved, outcome);
     if (arguments.isUtef && arguments.showsLog)
-        writeUtefLog(utef, parsed.model, outcome.log);
+        writeUtefLog(lines, parsed.model, outcome.log, isSaved);
+    return code;
+}
 
+// Saves the new image, if nothing stands against it
+UINT8 BuilderRun::finish(const ParsedImage & parsed, const ResolvedList & resolved, const BuildOutcome & outcome)
+{
     const std::string options = withoutQuestions(outcome);
     if (!outcome.refusals.empty())
         return stop(ExitCodes::Refused, "There is no new image, as something is refused");
@@ -310,13 +362,7 @@ UINT8 BuilderRun::change(const ParsedImage & parsed)
 
 UINT8 BuilderRun::work()
 {
-    const bool isRead = readFile(arguments.image, image);
-    JsonObject start = startOfStream();
-    if (isRead)
-        start.object("image", utefFile(image));
-    if (arguments.isUtef)
-        utef << start.str() << "\n";
-    if (!isRead)
+    if (!readFile(arguments.image, image))
         return stopAtFile(arguments.image, " can't be read");
     UINT8 code = readList();
     if (code == ExitCodes::Done)
@@ -342,17 +388,39 @@ UINT8 BuilderRun::work()
     return change(parsed);
 }
 
-UINT8 BuilderRun::run()
+// Everything is known only at the end, such as whether there is more than one line
+void BuilderRun::writeOutcome(const UINT8 code)
 {
-    if (!arguments.isUtef)
-        return work();
-    keepLineFeeds();
-    const UINT8 code = work();
+    JsonObject start = startOfStream();
+    if (!image.isEmpty() || fileProblem.empty())
+        start.object("image", utefFile(image));
+    if (answeredList.str() != JsonObject().str())
+        start.object("list", answeredList);
+    if (arguments.isPlan)
+        start.boolean("plan", true);
+    if (lines.countLeftOut() > 0) {
+        JsonObject note;
+        note.text("kind", "note")
+            .text("text", std::to_string(lines.countLeftOut()) + " more lines have no room here");
+        lines.add(note, true);
+    }
+    utef << start.str() << "\n" << lines.str();
+    if (!fileProblem.empty())
+        utef << utefProblem(fileProblem).str() << "\n";
     JsonObject end = utefEnd(exitName(code), code);
     if (isSaved)
         end.object("new_image", utefFile(savedImage));
     utef << end.str() << "\n";
     utef.flush();
+}
+
+UINT8 BuilderRun::run()
+{
+    const UINT8 code = work();
+    if (arguments.isUtef) {
+        keepLineFeeds();
+        writeOutcome(code);
+    }
     return code;
 }
 

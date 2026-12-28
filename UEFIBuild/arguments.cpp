@@ -132,6 +132,33 @@ static bool readCommand(const std::vector<std::string> & words, std::string & co
     return true;
 }
 
+// The words are known to be right
+static std::vector<std::string> listWordsOf(const std::vector<std::string> & words)
+{
+    std::vector<std::string> kept;
+    bool hasImage = false;
+    bool hasOptions = true;
+    for (size_t i = 0; i < words.size(); i++) {
+        const std::string & word = words[i];
+        const bool isOption = hasOptions && word[0] == '-';
+        if (isOption && (word == "-o" || word == "--output")) {
+            i++;
+            continue;
+        }
+        if (!isOption && !hasImage) {
+            hasImage = true;
+            continue;
+        }
+        hasOptions = hasOptions && word != END_OF_OPTIONS;
+        kept.push_back(word);
+        if (isOption && word == "--allow") {
+            i++;
+            kept.push_back(words[i]);
+        }
+    }
+    return kept;
+}
+
 bool readArguments(const std::vector<std::string> & words, Arguments & arguments, std::string & problem)
 {
     arguments = Arguments();
@@ -161,6 +188,7 @@ bool readArguments(const std::vector<std::string> & words, Arguments & arguments
     if (beginsChange(others[0].substr(0, others[0].find(' ')))) {
         if (!readCommand(others, arguments.command, problem))
             return false;
+        arguments.listWords = listWordsOf(words);
     }
     else if (others.size() > 1) {
         problem = "Only one list of changes can be given, so " + others[1] + " is too much";

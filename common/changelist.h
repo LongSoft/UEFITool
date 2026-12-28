@@ -39,8 +39,8 @@ struct ItemSpec {
     std::vector<UINT32> rows; // Of a path, from the root on
     ItemPointer pointer;      // Of a place
     bool isAll;
-    UINT32 which; // Of several matches, from 1 on, or 0 if the line doesn't say
-    UINT32 count; // How many there have to be then
+    UINT64 which; // Of several matches, from 1 on, or 0 if the line doesn't say
+    UINT64 count; // How many there have to be then
 
     ItemSpec() : kind(0), guid(), sectionType(0), number(0), isAll(false), which(0), count(0) { }
 };
@@ -48,7 +48,7 @@ struct ItemSpec {
 // Bytes in hex digits, with a "." for a digit that can be any or stays as it is
 struct BytePatch {
     bool isPattern; // It has to be searched for, and lies at the offset otherwise
-    UINT32 offset;
+    UINT64 offset;
     UString find;
     UString replace;
 };
@@ -58,18 +58,26 @@ struct ChangeLine {
     UINT8 kind;  // One of ChangeKinds, or 0 for patches
     ItemSpec item;
     UString file;
+    UByteArray fileHash; // The SHA-256 the file has to have, or empty
+    bool hasFileSize;
+    UINT64 fileSize;  // The size it has to have then
     UByteArray bytes; // What the file would hold, if the list has it itself
     std::vector<BytePatch> patches;
 
-    ChangeLine() : line(0), kind(0) { }
+    ChangeLine() : line(0), kind(0), hasFileSize(false), fileSize(0) { }
 };
 
 struct ChangeList {
     UByteArray imageHash; // The SHA-256 of the image the list is for, if it names one
     UINT32 imageLine;     // Where it does
+    bool hasImageSize;
+    UINT64 imageSize; // Of the same image
     std::vector<ChangeLine> lines;
+    bool isUtef;       // Or a text otherwise
+    UINT32 streamSize; // Of the list as UTEF in bytes, or 0 if it has no end
+    UINT32 startCount; // How many streams begin in its file
 
-    ChangeList() : imageLine(0) { }
+    ChangeList() : imageLine(0), hasImageSize(false), imageSize(0), isUtef(false), streamSize(0), startCount(0) { }
 };
 
 // What is said about a line, and the items it is about if there are several

@@ -40,8 +40,28 @@ JsonObject utefPointer(const TreeModel & model, const UModelIndex & index);
 // The version of a program without the date behind it, so that the same input always gives the same text
 std::string utefVersion(const std::string & programVersion);
 
-// What a stream is about, for its first line
+// The hash and size of a file
 JsonObject utefFile(const UByteArray & bytes);
+
+// As many of the values, from the first one on, as fit into a line with another such list and a long text
+std::vector<JsonObject> utefListForLine(const std::vector<JsonObject> & values);
+
+// The lines between the first one of a stream and the last one, which a reader refuses if there are too many
+class UtefLines {
+public:
+    UtefLines() : count(0), leftOut(0) { }
+
+    // Returns false for a line that has no room, and leaves it out. There is always room for a few needed ones
+    bool add(const JsonObject & line, const bool isNeeded = false);
+    bool isEmpty() const { return count == 0; }
+    UINT64 countLeftOut() const { return leftOut; }
+    const std::string & str() const { return text; }
+
+private:
+    std::string text;
+    UINT64 count;
+    UINT64 leftOut;
+};
 JsonObject utefStart(const std::string & content, const std::string & program, const std::string & version);
 
 // What kept a program from its work

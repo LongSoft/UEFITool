@@ -19,9 +19,8 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include <cstring>
 #include <set>
 
-#define MAX_DEPTH             16 // The format has three levels, and unknown fields can have a few more
-#define LARGEST_NUMBER        9007199254740991ULL // 2^53 - 1, up to which every reader of JSON is exact
-#define REPLACEMENT_CHARACTER "\xEF\xBF\xBD"      // U+FFFD in UTF-8
+#include "characters.h"
+#include "limits.h"
 
 #define UNIT_DIGITS      4
 #define HEX_DIGITS       "0123456789abcdefABCDEF"
@@ -29,101 +28,12 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #define DECIMAL_BASE     10
 #define DELETE_CHARACTER 0x7F
 
-// In UTF-8, each byte of a character but the first one has these two bits, and six of the character
-#define NEXT_BYTE      0x80
-#define NEXT_BYTE_MASK 0xC0
-#define NEXT_BYTE_BITS 6
-
 // In UTF-16, characters from this one on have two halves with ten bits each
 #define FIRST_LARGE_CHARACTER 0x10000
 #define FIRST_HALF            0xD800
 #define SECOND_HALF           0xDC00
 #define HALVES_END            0xE000
 #define HALF_BITS             10
-
-struct ByteLimits {
-    UINT8 lowest;
-    UINT8 highest;
-};
-
-// The bytes that characters of one, two, three and four bytes begin with
-static const ByteLimits firstBytes[] = { { 0x00, 0x7F }, { 0xC2, 0xDF }, { 0xE0, 0xEF }, { 0xF0, 0xF4 } };
-// The first bytes that not every byte can follow, and those that can. The others would make a form longer than
-// needed, half of a character in UTF-16, or one over U+10FFFF
-static const UINT8 choosyBytes[] = { 0xE0, 0xED, 0xF0, 0xF4 };
-static const ByteLimits secondBytes[] = { { 0xA0, 0xBF }, { 0x80, 0x9F }, { 0x90, 0xBF }, { 0x80, 0x8F } };
-
-static bool isIn(const ByteLimits & limits, const UINT8 byte)
-{
-    return byte >= limits.lowest && byte <= limits.highest;
-}
-
-static bool isSecondByte(const UINT8 first, const UINT8 second)
-{
-    for (size_t i = 0; i < sizeof(choosyBytes); i++) {
-        if (first == choosyBytes[i])
-            return isIn(secondBytes[i], second);
-    }
-    return true;
-}
-
-// How many bytes a character has that begins with this one, or 0 if none does
-static size_t characterSize(const UINT8 first)
-{
-    for (size_t i = 0; i < sizeof(firstBytes) / sizeof(firstBytes[0]); i++) {
-        if (isIn(firstBytes[i], first))
-            return i + 1;
-    }
-    return 0;
-}
-
-// The size of the character at the offset, or 0 if there is none. Then badSize is how many bytes of one are there
-static size_t characterSizeAt(const std::string & text, const size_t offset, size_t & badSize)
-{
-    const UINT8 first = (UINT8)text[offset];
-    const size_t size = characterSize(first);
-    badSize = 1; // Of a whole character it is never larger than the size
-    for (size_t i = 1; i < size; i++) {
-        if (offset + i >= text.size())
-            return 0;
-        const UINT8 next = (UINT8)text[offset + i];
-        if ((next & NEXT_BYTE_MASK) != NEXT_BYTE || (i == 1 && !isSecondByte(first, next)))
-            return 0;
-        badSize = i + 1;
-    }
-    return size;
-}
-
-std::string wholeCharacters(const std::string & text)
-{
-    std::string whole;
-    size_t badSize = 0;
-    for (size_t offset = 0; offset < text.size();) {
-        const size_t size = characterSizeAt(text, offset, badSize);
-        if (size == 0)
-            whole += REPLACEMENT_CHARACTER;
-        else
-            whole.append(text, offset, size);
-        offset += std::max(size, badSize);
-    }
-    return whole;
-}
-
-static std::string characterToUtf8(const UINT32 character)
-{
-    // The first characters that need two, three and four bytes, and what the first byte has besides its bits
-    static const UINT32 limits[] = { 0x80, 0x800, FIRST_LARGE_CHARACTER };
-    static const UINT8 marks[] = { 0x00, 0xC0, 0xE0, 0xF0 };
-    size_t last = 0;
-    while (last < sizeof(limits) / sizeof(limits[0]) && character >= limits[last])
-        last++;
-    std::string text(last + 1, '\0');
-    UINT32 rest = character;
-    for (size_t i = last; i > 0; i--, rest >>= NEXT_BYTE_BITS)
-        text[i] = (char)(NEXT_BYTE | (rest & (UINT8)~NEXT_BYTE_MASK));
-    text[0] = (char)(marks[last] | rest);
-    return text;
-}
 
 namespace {
 
@@ -153,7 +63,7 @@ private:
 
     void skipSpaces()
     {
-        while (offset < line.size() && strchr(" \t\r\n", line[offset]) && line[offset] != '\0')
+        while (offset < line.size() && (line[offset] == ' ' || line[offset] == '\t'))
             offset++;
     }
 
@@ -185,7 +95,7 @@ private:
             return fail("a value is missing");
         const char first = line[offset];
         if (first == '{' || first == '[') {
-            if (depth == MAX_DEPTH)
+            if (depth == UtefLimits::Depth)
                 return fail("values lie too deep in each other");
             return first == '{' ? readObject(value, depth) : readList(value, depth);
         }
@@ -201,9 +111,8 @@ private:
         value.isTrue = takeWord("true");
         if (value.isTrue || takeWord("false"))
             return true;
-        if (takeWord("null"))
-            return fail("a value is null");
-        return fail("there is something that is no value");
+        value.kind = JsonKinds::Null;
+        return takeWord("null") || fail("there is something that is no value");
     }
 
     bool readNumber(JsonValue & value)
@@ -213,14 +122,14 @@ private:
         const size_t start = offset;
         for (; isDigit(); offset++) {
             // Larger ones don't get any larger, so nothing overflows
-            if (value.number <= LARGEST_NUMBER)
+            if (value.number <= UtefLimits::Number)
                 value.number = value.number * DECIMAL_BASE + (UINT64)(line[offset] - '0');
         }
         if (offset < line.size() && strchr(".eE", line[offset]) && line[offset] != '\0')
             return fail("a number isn't whole");
         if (beginsWithZero && offset - start > 1)
             return fail("a number begins with a zero");
-        return value.number <= LARGEST_NUMBER || fail("a number is too large");
+        return value.number <= UtefLimits::Number || fail("a number is too large");
     }
 
     // The four digits of a character in UTF-16
@@ -264,7 +173,7 @@ private:
                 return fail(HALF_CHARACTER);
             character = FIRST_LARGE_CHARACTER + ((character - FIRST_HALF) << HALF_BITS) + (second - SECOND_HALF);
         }
-        text += characterToUtf8(character);
+        text += utf8Of(character);
         return true;
     }
 
@@ -384,6 +293,11 @@ void JsonObject::add(const char* name, const std::string & value)
 }
 
 JsonObject & JsonObject::text(const char* name, const std::string & value)
+{
+    return form(name, shortened(value, UtefLimits::Characters));
+}
+
+JsonObject & JsonObject::form(const char* name, const std::string & value)
 {
     if (!value.empty())
         add(name, quoted(value));

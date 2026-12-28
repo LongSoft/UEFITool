@@ -15,6 +15,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
 #include "../types.h"
 #include "../utility.h"
+#include "limits.h"
 #include "names.h"
 
 std::string utefTypeText(const UINT8 type)
@@ -74,6 +75,40 @@ JsonObject utefFile(const UByteArray & bytes)
     file.text("sha256", std::string(digits.constData(), (size_t)digits.size()));
     file.number("size", (UINT64)bytes.size());
     return file;
+}
+
+std::vector<JsonObject> utefListForLine(const std::vector<JsonObject> & values)
+{
+    static const size_t mostBytes = UtefLimits::LineSize / 4; // Another quarter is for the other list
+    size_t size = 0;
+    size_t count = 0;
+    while (count < values.size() && size + values[count].str().size() < mostBytes) {
+        size += values[count].str().size() + 1; // The comma
+        count++;
+    }
+    return std::vector<JsonObject>(values.begin(), values.begin() + (std::ptrdiff_t)count);
+}
+
+bool UtefLines::add(const JsonObject & line, const bool isNeeded)
+{
+    static const UINT64 keptLines = 1000; // For those that are needed
+    static const UINT64 keptBytes = 8 * UtefLimits::LineSize;
+    const std::string added = line.str() + "\n";
+    // The first and the last line of the stream have their place in any case
+    UINT64 mostLines = UtefLimits::Lines - 2;
+    UINT64 mostBytes = UtefLimits::StreamSize - 2 * UtefLimits::LineSize;
+    if (!isNeeded) {
+        mostLines -= keptLines;
+        mostBytes -= keptBytes;
+    }
+    const bool hasRoom = count < mostLines && text.size() + added.size() <= mostBytes;
+    if (!hasRoom || added.size() > UtefLimits::LineSize + 1) {
+        leftOut++;
+        return false;
+    }
+    text += added;
+    count++;
+    return true;
 }
 
 JsonObject utefStart(const std::string & content, const std::string & program, const std::string & version)

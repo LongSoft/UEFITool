@@ -30,6 +30,17 @@ struct PlaceRange {
 
 typedef std::vector<PlaceRange> ItemPlace;
 
+// Whether the data of an item goes on at another place of the image, and it has all of them joined
+bool hasJoinedData(const TreeModel & model, const UModelIndex & index);
+
+// Whether an item lies in data that another one has besides its bytes: in unpacked or in joined data
+bool isInOwnData(const TreeModel & model, const UModelIndex & index);
+
+// Whether the items below an item lie in data of their own and not in its bytes: in what it is unpacked to, or in
+// all of its data if that lies at two places of the image. A place can't tell two places in unpacked data, so such
+// an item has only the items there that lie in its first part
+bool holdsOwnData(const TreeModel & model, const UModelIndex & index);
+
 ItemPlace placeOf(const TreeModel & model, const UModelIndex & index);
 
 // The GUID of a file, of a volume with an extended header, of a GUID-defined section, or the subtype GUID of a

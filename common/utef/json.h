@@ -20,10 +20,10 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "../basetypes.h"
 
 // The JSON of UTEF, the exchange format that utef.md describes. It allows less than others do: no field twice,
-// only whole numbers from 0 to 2^53 - 1, no null, and only whole characters
+// only whole numbers from 0 to 2^53 - 1, only whole characters, and no spaces but tabs and spaces
 
 namespace JsonKinds {
-enum : UINT8 { Boolean = 1, Number = 2, Text = 3, List = 4, Object = 5 };
+enum : UINT8 { Boolean = 1, Number = 2, Text = 3, List = 4, Object = 5, Null = 6 };
 }
 
 struct JsonValue {
@@ -42,13 +42,13 @@ struct JsonValue {
 // Reads the one value of a line. If it isn't as it has to be, returns false and says what is wrong
 bool readJson(const std::string & line, JsonValue & value, std::string & problem);
 
-// The same text with U+FFFD in place of all that is no character
-std::string wholeCharacters(const std::string & text);
-
-// Writes an object, with its fields in the order they are added. Empty texts and lists are left out
+// Writes an object, with its fields in the order they are added. Empty texts and lists are left out, and texts for
+// people that are too long for the format are shortened
 class JsonObject {
 public:
     JsonObject & text(const char* name, const std::string & value);
+    // For values that stand for something else, such as bytes in hex digits, which stay as long as they are
+    JsonObject & form(const char* name, const std::string & value);
     JsonObject & number(const char* name, const UINT64 value);
     JsonObject & boolean(const char* name, const bool value);
     JsonObject & object(const char* name, const JsonObject & value);

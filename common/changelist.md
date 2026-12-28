@@ -42,7 +42,7 @@ same. A list that begins with `{` is read as one.
   list, and that of a single change to the working directory.
 - A new file or section has to be a whole one with its header, as it is when it is extracted from an image. Other
   data, such as an `.efi` file, goes into the body of a section: `replace` item `10 body cpu.efi`.
-- The text is UTF-8, with the line ends of any system.
+- The text is UTF-8. A line feed ends a line, and a carriage return in front of it isn't part of the line.
 - Anything that doesn't fit is a problem of its line, and a list with a problem changes nothing.
 
 ## Saved lists
@@ -66,6 +66,8 @@ moved, together with it. A file that is there already stays as it is, and the ne
 
 - Several items can fit. Then the line has to say which one it means: `2/3` is the second one of three, in the order
   of the tree, and `all` is every one of them. With another number of items than the line says, nothing is changed.
+- `at` finds each item that begins at the offset. An item and the first one in it can begin at the same one.
+- GUID `18` also finds a freeform section with that GUID of its own, in any file.
 - `at` and `item` name a place, which holds something else in another image. So they need an `image` line,
   which a single change doesn't.
 - Types of sections: `10` is a PE32 image, `11` a PIC image, `12` a TE image, `13` a DXE dependency, `14` a version,
@@ -80,13 +82,17 @@ number of patches can follow.
 | Patch | What it does |
 |---|---|
 | `P:`find`:`write | Looks for bytes and writes others over them, at every place |
-| `O:`offset`:`write | Writes bytes at an offset of the section's data |
+| `O:`offset`:`write | Writes bytes at an offset in hex digits, from the first byte behind the section's header on |
 
 - Bytes are in hex digits, two for each. A `.` stands for a digit that can be any one when it is looked for, and that
   stays as it is when it is written.
 - Patches overwrite, so the size of the section stays as it is. More bytes can be written than were looked for, but
   not past the end of the data.
 - The patches of a section are applied in the order of the list, and each one sees what those before it wrote.
+  One that looks for bytes finds all places first, also those that overlap, and then writes them from the first to
+  the last.
+- A section that the image doesn't have, and bytes that are nowhere in it, are told in a note. They are no problem,
+  as such a list can be for several images. With `2/3` or `all` in the line, the sections have to be there.
 - The checksum of an ACPI or Video BIOS table in the section follows, if it was right before. Older lists that
   patch the checksum too go on working.
 - As in older versions, a line without a patch is skipped, and so is a patch that begins with something else. The

@@ -48,8 +48,9 @@ static std::string wholeFile(const std::string & path)
 static Words namesInSchema(const std::string & line, const std::string & field)
 {
     std::string text = wholeFile(UEFITOOL_UTEF_SCHEMA);
+    // A checkout can give the file the line ends of the system
     for (char & letter : text) {
-        if (letter == '\n')
+        if (letter == '\n' || letter == '\r')
             letter = ' ';
     }
     JsonValue schema;
@@ -151,6 +152,9 @@ static Stream streamOf(Words words)
     CHECK(start.field("program")->text == "UEFIBuild");
     CHECK(start.field("program_version")->text.find(' ') == std::string::npos);
     CHECK(start.field("image"));
+    const bool isPlan = std::find(words.begin(), words.end(), "--plan") != words.end();
+    REQUIRE((start.field("plan") != NULL) == isPlan);
+    CHECK((!isPlan || start.field("plan")->isTrue));
     const JsonValue & end = stream.lines.back();
     CHECK(end.field("kind")->text == "end");
     CHECK(end.field("exit_code")->number == stream.code);
@@ -264,7 +268,9 @@ TEST_CASE("what keeps the program from its work is a problem, without the names 
         CHECK(!err.str().empty());
         const std::string text = out.str();
         CAPTURE(text);
-        CHECK(text.find("{\"kind\":\"problem\",\"text\":\"" + example.problem + "\"}\n") != std::string::npos);
+        // It stands alone between the first line and the last one
+        const std::string line = "{\"kind\":\"problem\",\"text\":\"" + example.problem + "\"}\n";
+        CHECK(text.find("\n" + line + "{\"kind\":\"end\"") == text.find('\n'));
         CHECK(text.find("\"exit\":\"" + std::string(example.exit) + "\"") != std::string::npos);
         CHECK(text.find(folder.path) == std::string::npos);
     }
@@ -308,6 +314,50 @@ TEST_CASE("a question says whether it was allowed, and points to its items")
     const Stream answered = streamOf(allowed);
     CHECK(answered.code == ExitCodes::Done);
     CHECK(answered.ofKind("question")[0].field("allowed")->isTrue);
+}
+
+TEST_CASE("a stream has one refusal and no open question beside it, and says the rest in notes")
+{
+    TreeModel model;
+    BuildOutcome outcome;
+    const char* const refused[] = { "First", "Second" };
+    for (const char* const text : refused) {
+        BuildRefusal refusal = BuildRefusal();
+        refusal.kind = RefusalKinds::OtherTree;
+        refusal.tried.text = UString(text);
+        outcome.refusals.push_back(refusal);
+    }
+    for (const UINT8 risk : { RiskKinds::Recovery, RiskKinds::StartOrder }) {
+        BuildQuestion question = BuildQuestion();
+        question.risk = risk;
+        question.text = UString("Really?");
+        outcome.questions.push_back(question);
+    }
+    UtefLines lines;
+    writeUtefOutcome(lines, model, outcome, std::vector<UINT8>(1, RiskKinds::Recovery));
+    CHECK(lines.str()
+          == "{\"kind\":\"refusal\",\"reason\":\"other-tree\",\"tried\":{\"text\":\"First\"}}\n"
+             "{\"kind\":\"note\",\"text\":\"Refused too: Second\"}\n"
+             "{\"kind\":\"question\",\"risk\":\"recovery\",\"allowed\":true,\"text\":\"Really?\"}\n"
+             "{\"kind\":\"note\",\"text\":\"Open too: Really? (start-order)\"}\n");
+}
+
+TEST_CASE("a refusal says how much is missing only when something lacks room")
+{
+    TreeModel model;
+    for (UINT8 error = ReplaceErrors::NoSuchItem; utefErrorName(error); error++) {
+        BuildOutcome outcome;
+        BuildRefusal refusal = BuildRefusal();
+        refusal.kind = RefusalKinds::Build;
+        refusal.error = error;
+        refusal.missing = 16;
+        outcome.refusals.push_back(refusal);
+        UtefLines lines;
+        writeUtefOutcome(lines, model, outcome, std::vector<UINT8>());
+        CAPTURE(lines.str());
+        const bool lacksRoom = error == ReplaceErrors::NoRoom || error == ReplaceErrors::SizeTooLarge;
+        CHECK((lines.str().find("\"missing\":16") != std::string::npos) == lacksRoom);
+    }
 }
 
 TEST_CASE("the lines of a list lead to their items, and a single change is line 1")
@@ -359,12 +409,122 @@ TEST_CASE("the log has what was done, if it is asked for")
     CHECK(std::find(results.begin(), results.end(), "replaced") != results.end());
     for (const JsonValue & entry : log) {
         CHECK(entry.field("text"));
+        // There is no image yet that a place could be in
+        CHECK_FALSE(entry.field("written"));
+    }
+
+    const Stream saved =
+        streamOf({ folder.image, folder.list("replace " + guidOf('A') + " c.ffs"), "-o", folder.output, "--log" });
+    size_t replaced = 0;
+    for (const JsonValue & entry : saved.ofKind("log")) {
         if (entry.field("result")->text != "replaced")
             continue;
+        replaced++;
         CHECK(entry.field("item")->field("path")->text == "0.0.0");
         REQUIRE(entry.field("written"));
         CHECK(entry.field("written")->items[0].field("at")->number == 0x48);
     }
+    CHECK(replaced > 0);
+}
+
+// What the outcome says about the list it is for
+static std::string listOf(const Stream & stream)
+{
+    const JsonValue* const list = stream.lines.front().field("list");
+    if (!list)
+        return std::string();
+    const JsonValue* const hash = list->field("sha256");
+    const std::string text = hash ? hash->text : "without";
+    return list->field("form")->text + " " + text;
+}
+
+TEST_CASE("an outcome says which list its lines are of")
+{
+    OutcomeFolder folder;
+    const std::string a = guidOf('A');
+    const std::string text = "# One\nremove " + a + "\n";
+    CHECK(listOf(streamOf({ folder.image, folder.list(text), "--plan" })) == "text " + sha256Text(toBytes(text)));
+
+    const std::string start = "{\"kind\":\"start\",\"format\":\"utef\",\"version\":1,\"content\":\"changes\"}\n";
+    const std::string whole =
+        start + "{\"kind\":\"change\",\"do\":\"remove\",\"item\":{\"guid\":\"" + a + "\"}}\n{\"kind\":\"end\"}\n";
+    const std::string hash = sha256Text(toBytes(whole));
+    const Stream stream = streamOf({ folder.image, folder.list(whole), "--plan" });
+    CHECK(stream.code == ExitCodes::Done);
+    CHECK(listOf(stream) == "utef " + hash);
+    CHECK(stream.ofKind("resolved")[0].field("line")->number == 2);
+    // What stands behind the end is no part of the list
+    const Stream longer = streamOf({ folder.image, folder.list(whole + "x"), "--plan" });
+    CHECK(longer.code == ExitCodes::Done);
+    CHECK(listOf(longer) == "utef " + hash);
+    CHECK(longer.texts("remark", "level") == Words { "info" });
+    // One without an end has no bytes that are known to be all, and two in one file can only be named as that file
+    const Stream cutOff = streamOf({ folder.image, folder.list(start), "--plan" });
+    CHECK(cutOff.code == ExitCodes::WrongList);
+    CHECK(listOf(cutOff) == "utef without");
+    const Stream twice = streamOf({ folder.image, folder.list(whole + whole), "--plan" });
+    CHECK(twice.code == ExitCodes::WrongList);
+    CHECK(listOf(twice) == "text " + sha256Text(toBytes(whole + whole)));
+    CHECK_FALSE(twice.ofKind("remark")[0].field("line"));
+
+    // The words of a change count, and not where the image and the new one are
+    const std::string words = "6:remove36:" + a + "5:--log6:--utef";
+    CHECK(listOf(streamOf({ folder.image, "remove", a, "-o", folder.output, "--log" }))
+          == "text " + sha256Text(toBytes(words)));
+    CHECK(listOf(streamOf({ "--log", "--output", folder.output, folder.image, "remove", a }))
+          == "text " + sha256Text(toBytes("5:--log6:remove36:" + a + "6:--utef")));
+    CHECK(listOf(streamOf({ folder.image, folder.path + "/missing.txt", "--plan" })) == "");
+}
+
+TEST_CASE("what can't be written is a mistake behind other lines, as a problem would have to stand alone")
+{
+    OutcomeFolder folder;
+    const std::string list = folder.list(guidOf('B') + "\nremove " + guidOf('A'));
+    const Stream stream = streamOf({ folder.image, list, "-o", folder.image });
+    CHECK(exitOf(stream) == "wrong-file");
+    CHECK(stream.ofKind("problem").empty());
+    CHECK(stream.texts("remark", "level") == Words { "info", "error" });
+    CHECK_FALSE(stream.ofKind("remark")[1].field("line"));
+}
+
+TEST_CASE("lines that go beyond the limits of the format are left out, but for the needed ones")
+{
+    UtefLines lines;
+    JsonObject line;
+    line.form("bytes", std::string(0x100000 - 12, '0'));
+    REQUIRE(line.str().size() == 0x100000);
+    CHECK(lines.add(line));
+    JsonObject longer;
+    longer.form("bytes", std::string(0x100000 - 11, '0'));
+    CHECK_FALSE(lines.add(longer, true));
+    CHECK(lines.countLeftOut() == 1);
+    size_t count = 1;
+    while (lines.add(line))
+        count++;
+    CHECK(count < 256);
+    CHECK(count > 240);
+    CHECK(lines.add(line, true));
+    CHECK(lines.countLeftOut() == 2);
+    CHECK(lines.str().size() == (count + 1) * 0x100001);
+
+    UtefLines small;
+    JsonObject empty;
+    for (count = 0; small.add(empty);)
+        count++;
+    CHECK(count < 1000000 - 2);
+    while (small.add(empty, true))
+        count++;
+    CHECK(count == 1000000 - 2);
+}
+
+TEST_CASE("a line has only as many items as fit into it")
+{
+    JsonObject item;
+    item.form("bytes", std::string(1000, '0'));
+    const std::vector<JsonObject> some = utefListForLine(std::vector<JsonObject>(1000, item));
+    CHECK(some.size() > 200);
+    CHECK(some.size() < 300);
+    CHECK(utefListForLine(std::vector<JsonObject>(3, item)).size() == 3);
 }
 
 TEST_SUITE_END();

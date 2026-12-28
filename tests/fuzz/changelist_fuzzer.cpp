@@ -33,7 +33,7 @@
 #include "../../common/listresolver.h"
 #include "../../common/types.h"
 #include "../../common/utef/changes.h"
-#include "../../common/utef/json.h"
+#include "../../common/utef/values.h"
 #include "../unit/image_helpers.h"
 #include "../unit/parsed_image.h"
 
@@ -169,11 +169,16 @@ static std::string textsOf(const std::vector<ListRemark> & remarks)
 static std::vector<std::string> partsOf(const ChangeList & list)
 {
     std::vector<std::string> parts(1, textOf(list.imageHash));
+    if (list.hasImageSize)
+        parts.push_back(std::to_string(list.imageSize));
     for (size_t i = 0; i < list.lines.size(); i++) {
         const ChangeLine & line = list.lines[i];
         parts.push_back(str(usprintf("%u", line.kind)));
         parts.push_back(itemSpecToText(line.item));
         parts.push_back(uToUtf8(line.file));
+        parts.push_back(textOf(line.fileHash));
+        if (line.hasFileSize)
+            parts.push_back(std::to_string(line.fileSize));
         for (size_t j = 0; j < line.patches.size(); j++)
             parts.push_back(patchToText(line.patches[j]));
     }
@@ -222,13 +227,13 @@ static void checkListOf(const ParsedImage & image, const std::vector<ImageChange
         fail("the list of changes means others:", textOf(writeChangeList(list)));
 }
 
-// A list has to mean the same changes in the exchange format, whichever form it had. A name that isn't UTF-8 can't
-// stay as it is there, and names stand for what a file holds here
+// A list has to mean the same changes in the exchange format, whichever form it had. A name that some reader
+// refuses can't stay as it is there, and names stand for what a file holds here
 static void checkExchanged(const ParsedImage & image, const ChangeList & list,
                            const std::vector<ImageChange> & changes, const std::string & input)
 {
     for (const ChangeLine & line : list.lines) {
-        if (wholeCharacters(uToUtf8(line.file)) != uToUtf8(line.file))
+        if (!line.file.isEmpty() && !canNamePayload(uToUtf8(line.file)))
             return;
     }
     const UByteArray text = writeUtefChanges(image, list, "UEFITool", "1");
@@ -292,6 +297,9 @@ extern "C" int LLVMFuzzerTestOneInput(const unsigned char* data, size_t size)
         sha256(opened.bytes.constData(), (unsigned long)opened.bytes.size(), hash);
         list.imageHash = UByteArray(reinterpret_cast<const char*>(hash), sizeof(hash));
     }
+    // Every size but 0 stands for the one of the image, for the same reason
+    if (list.hasImageSize && list.imageSize != 0)
+        list.imageSize = (UINT64)opened.bytes.size();
     const ResolvedList resolved = resolveChangeList(image, list, filesOf(list, input));
     if (!resolved.problems.empty())
         return 0;

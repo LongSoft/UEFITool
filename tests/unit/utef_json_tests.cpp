@@ -35,9 +35,9 @@ TEST_CASE("a line is read with all it holds")
 {
     JsonValue value;
     std::string problem;
-    REQUIRE(readJson(
-        "{\"kind\":\"item\", \"at\":9007199254740991,\"list\":[1,{\"size\":0}],\"allowed\":true,\"no\":false}\r",
-        value, problem));
+    REQUIRE(readJson("{\"kind\":\"item\", \"at\":9007199254740991,\"list\":[1,{\"size\":0}],"
+                     "\"allowed\":true,\"no\":false,\"none\":null\t}",
+                     value, problem));
     REQUIRE(value.kind == JsonKinds::Object);
     REQUIRE(value.field("kind"));
     CHECK(value.field("kind")->text == "item");
@@ -46,6 +46,7 @@ TEST_CASE("a line is read with all it holds")
     CHECK(value.field("list")->items[1].field("size")->kind == JsonKinds::Number);
     CHECK(value.field("allowed")->isTrue);
     CHECK_FALSE(value.field("no")->isTrue);
+    CHECK(value.field("none")->kind == JsonKinds::Null);
     CHECK_FALSE(value.field("other"));
     CHECK_FALSE(value.items[0].field("kind")); // A text has no fields
 }
@@ -64,7 +65,8 @@ TEST_CASE("what isn't JSON is refused")
     static const char* const lines[] = {
         "",          " ",    "{",     "}",          "{\"a\"}",     "{\"a\":}", "{\"a\":1,}", "{\"a\":1 \"b\":2}",
         "{a:1}",     "[1,]", "[1 2]", "{\"a\":1}{", "{\"a\":1} x", "\"a",      "\"\\x\"",    "\"\\u12G4\"",
-        "\"\\u12\"", "tru",  "01",    "+1",         "'a'",         "\"a\nb\"", "nul"
+        "\"\\u12\"", "tru",  "01",    "+1",         "'a'",         "\"a\nb\"", "nul",        "[1,\r2]",
+        "[1,\n2]"
     };
     for (size_t i = 0; i < sizeof(lines) / sizeof(lines[0]); i++) {
         CAPTURE(lines[i]);
@@ -80,7 +82,6 @@ TEST_CASE("what JSON allows and the format doesn't is refused with the reason")
     CHECK(faultOf("{\"a\":1e3}") == "a number isn't whole");
     CHECK(faultOf("{\"a\":9007199254740992}") == "a number is too large");
     CHECK(faultOf("{\"a\":99999999999999999999999}") == "a number is too large");
-    CHECK(faultOf("{\"a\":null}") == "a value is null");
 }
 
 TEST_CASE("text that is no whole characters is refused")
@@ -105,8 +106,8 @@ TEST_CASE("text that is no whole characters is refused")
 
 TEST_CASE("values that lie too deep are refused before they take the stack")
 {
-    CHECK(faultOf(std::string(16, '[') + std::string(16, ']')).empty());
-    CHECK(faultOf(std::string(17, '[') + std::string(17, ']')) == "values lie too deep in each other");
+    CHECK(faultOf(std::string(64, '[') + std::string(64, ']')).empty());
+    CHECK(faultOf(std::string(65, '[') + std::string(65, ']')) == "values lie too deep in each other");
     CHECK(faultOf(std::string(1000000, '[')) == "values lie too deep in each other");
 }
 
@@ -122,6 +123,22 @@ TEST_CASE("a line that is written has its fields in their order, and is read bac
           == "{\"kind\":\"item\",\"large\":9007199254740991,\"allowed\":false,\"inner\":{\"at\":5,\"size\":0},"
              "\"place\":[{\"at\":5,\"size\":0},{\"at\":5,\"size\":0}]}");
     CHECK(faultOf(object.str()).empty());
+}
+
+TEST_CASE("a text for people is written up to a length, and a value of another kind as a whole")
+{
+    // Two bytes in each character
+    std::string longest;
+    for (int i = 0; i < 0x10000; i++)
+        longest += "\xC3\xA9";
+    JsonObject object;
+    object.text("fits", longest).text("long", longest + "a").form("bytes", longest + "a");
+    JsonValue value;
+    std::string problem;
+    REQUIRE(readJson(object.str(), value, problem));
+    CHECK(value.field("fits")->text == longest);
+    CHECK(value.field("long")->text == longest.substr(0, 2 * 0xFFFD) + "...");
+    CHECK(value.field("bytes")->text == longest + "a");
 }
 
 TEST_CASE("any bytes become text that can be read")

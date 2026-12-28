@@ -64,6 +64,10 @@ HEADERS += uefitool.h \
  ../common/buildreport.h \
  ../common/buildsession.h \
  ../common/changelist.h \
+ ../common/utef/characters.h \
+ ../common/utef/fields.h \
+ ../common/utef/limits.h \
+ ../common/utef/values.h \
  ../common/utef/json.h \
  ../common/utef/names.h \
  ../common/utef/lines.h \
@@ -344,6 +348,7 @@ SOURCES += uefitool_main.cpp \
  ../common/buildreport.cpp \
  ../common/buildsession.cpp \
  ../common/changelist.cpp \
+ ../common/utef/characters.cpp \
  ../common/utef/json.cpp \
  ../common/utef/names.cpp \
  ../common/utef/lines.cpp \
@@ -356,6 +361,8 @@ SOURCES += uefitool_main.cpp \
  ../common/listresolver.cpp \
  ../common/utef/changes.cpp \
  ../common/utef/changeswriter.cpp \
+ ../common/utef/fields.cpp \
+ ../common/utef/values.cpp \
  ../common/utef/outcomewriter.cpp \
  ../common/treecomparison.cpp \
  ../common/ffsbuilder.cpp \

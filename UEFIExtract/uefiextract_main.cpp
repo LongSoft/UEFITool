@@ -227,7 +227,7 @@ static int run(int argc, const char* const* argv)
 
     if (buffer.isEmpty()) {
         if (isUtef)
-            return failUtef(U_INVALID_PARAMETER, UString("the image is empty"), NULL);
+            return failUtef(U_INVALID_IMAGE, UString("the image is empty"), NULL);
         return fail(U_INVALID_PARAMETER, usprintf("\"%s\" is empty", path.toLocal8Bit()));
     }
 

@@ -17,7 +17,9 @@
 #include <string>
 #include <vector>
 
+#include "../../common/buildreport.h"
 #include "../../common/changelist.h"
+#include "../../common/formats/uefi/uefi_section.h"
 #include "../../common/listfiles.h"
 #include "../../common/listresolver.h"
 #include "../../common/types.h"
@@ -129,16 +131,16 @@ TEST_CASE("each wrong list of the examples is refused for its own reason")
         { "other_guid", "2 the file at 220h isn't in the image" },
         { "other_size", "2 the file at 220h isn't in the image" },
         { "other_type", "2 the padding at 220h isn't in the image" },
-        { "unknown_field_in_item", "2 Nothing is known about the field \"only_if\"" },
-        { "unknown_field_in_start", "1 Nothing is known about the field \"only_if\"" },
-        { "unknown_field", "2 Nothing is known about the field \"only_if\"" },
+        { "unknown_field_in_item", "2 The field \"only_if\" isn't known here" },
+        { "unknown_field_in_start", "1 The field \"only_if\" isn't known here" },
+        { "unknown_field", "2 The field \"only_if\" isn't known here" },
         { "unknown_kind", "2 A list can't have a line of the kind \"condition\"" },
         { "unknown_name", "2 The field \"do\" has a wrong value" },
         { "without_image", "2 An item can be named by its place only" },
         { "patch_of_a_file", "2 Only the bytes of a section can be patched" },
         { "patch_of_a_volume", "2 Only the bytes of a section can be patched" },
         { "patch_of_no_section", "2 000000A7-1111-4111-8111-0000000000A7 10 isn't in the image" },
-        { "not_finished", "3 The program that wrote the list ended with \"wrong-file\"" },
+        { "not_finished", "3 The program that wrote the list didn't finish it, and ended with \"wrong-file\"" },
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         CAPTURE(cases[i].name);
@@ -158,6 +160,7 @@ TEST_CASE("each wrong list of the examples is refused for its own reason")
 TEST_CASE("a stream that isn't a whole list of changes is refused")
 {
     const std::string start = startLine;
+    const std::string endLine = "{\"kind\":\"end\"}\n";
     const std::string change =
         "{\"kind\":\"change\",\"do\":\"keep\",\"item\":{\"guid\":\"" + guidOf('A') + "\"}}\n";
     CHECK(textsOf(ReadList(start + change + endLine).problems) == "");
@@ -166,18 +169,33 @@ TEST_CASE("a stream that isn't a whole list of changes is refused")
         const char* reason;
     } cases[] = {
         { start + change, "2 The list has no end" },
-        { start + change + "{\"kind\":\"end\"}", "3 The line is cut off" },
-        { start + change + endLine + change, "4 There is something behind the end" },
-        { start + start + endLine, "2 A list has to begin with one line" },
-        { change + endLine, "1 A list has to begin with one line" },
-        { "{}\n", "1 The field \"kind\" is missing" },
+        { start + change + "{\"kind\":\"end\"}", "3 The line has no line feed at its end" },
+        { start + start + endLine, "2 Another list begins in front of the end" },
+        { start + change + endLine + start + endLine, "0 The file has several lists in it" },
+        { change + endLine, "1 The list doesn't begin with a line of the kind" },
+        { start + "\n" + endLine, "2 The line doesn't begin with {" },
+        { start + " " + change + endLine, "2 The line doesn't begin with {" },
+        { start + change.substr(0, change.size() - 1) + "\r\n" + endLine, "2 The line has a carriage return" },
+        { start + change + endLine.substr(0, 14) + "\r\n", "3 The line has a carriage return" },
+        { start + "{\"kind\":\"problem\",\"text\":\"No\\u001b file\"}\n" + endLine,
+          "2 The program that wrote the list couldn't finish it: No\xEF\xBF\xBD file" },
+        { start + change + "{\"kind\":\"problem\",\"text\":\"No file\"}\n" + endLine,
+          "3 A line of the kind \"problem\" stands only behind the first one" },
+        { start + "{\"kind\":\"end\",\"exit\":\"done\"}\n", "2 The field \"exit\" has a wrong value" },
+        { start + "{\"kind\":\"end\",\"exit_code\":0}\n", "2 The field \"exit_code\" stands only beside" },
+        { start + "{\"kind\":\"message\"}\n" + endLine, "2 A list can't have a line of the kind \"message\"" },
+        { start + "{\"kind\":\"change\",\"x-a\":1,\"x-a\":1}\n" + endLine, "2 field \"x-a\" is there twice" },
+        { "{\"kind\":\"start\",\"format\":1e2}\n" + change + endLine, "1 a number isn't whole" },
+        { start + "{\"a\":\"" + std::string(0x100000, 'a') + "\"}\n" + endLine, "2 The line has more than" },
+        { "{}\n" + std::string(endLine), "1 The field \"kind\" is missing" },
         { "{\"kind\":\"start\",\"format\":\"utef\",\"version\":2,\"content\":\"changes\"}\n" + change + endLine,
           "1 The list has a version" },
-        { "{\"kind\":\"start\",\"format\":\"other\",\"version\":1,\"content\":\"changes\"}\n", "1 The format" },
+        { "{\"kind\":\"start\",\"format\":\"other\",\"version\":1,\"content\":\"changes\"}\n" + change + endLine,
+          "1 The format" },
         { contentOf("tree.utef"), "1 The file has no changes in it" },
-        { start + "[]\n" + endLine, "2 " },
+        { start + "[]\n" + endLine, "2 The line doesn't begin with {" },
         { start + change + "{\"kind\":\"end\",\"exit\":\"wrong-file\"}\n",
-          "3 The program that wrote the list ended" },
+          "3 The program that wrote the list didn't finish it" },
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         CAPTURE(i);
@@ -187,12 +205,150 @@ TEST_CASE("a stream that isn't a whole list of changes is refused")
     }
 }
 
+static std::string imageStart(const UINT64 size)
+{
+    return "{\"kind\":\"start\",\"format\":\"utef\",\"version\":1,\"content\":\"changes\",\"image\":{\"sha256\":\""
+        + std::string(64, 'a')
+        + "\",\"size\":"
+        + std::to_string(size)
+        + "}}\n";
+}
+
+TEST_CASE("what stands behind a whole list is a note, and the list is known by its own bytes")
+{
+    const std::string whole = std::string(startLine) + endLine;
+    const std::string another = std::string("\r\n") + startLine;
+    for (const std::string & behind : { std::string("x"), std::string("\n"), another }) {
+        CAPTURE(behind);
+        const ReadList read(whole + behind);
+        CHECK(textsOf(read.problems) == "");
+        CHECK(textsOf(read.notes) == "3 What stands behind the end of the list isn't read\n");
+        CHECK(read.list.streamSize == whole.size());
+        CHECK((read.list.startCount == 2) == (behind == another));
+    }
+    CHECK(ReadList(whole).list.isUtef);
+    CHECK(ReadList(whole).notes.empty());
+    CHECK(ReadList(startLine).list.streamSize == 0);
+}
+
+TEST_CASE("an item can be named by a place that is in the image")
+{
+    const struct {
+        const char* place;
+        const char* problem;
+    } cases[] = {
+        { "[{\"at\":0,\"size\":100}]", "" },
+        { "[{\"at\":100,\"size\":0}]", "" },
+        { "[{\"at\":1,\"size\":100}]", "beyond the end of the image" },
+        { "[{\"at\":9007199254740991,\"size\":9007199254740991}]", "beyond the end of the image" },
+        { "[{\"at\":0,\"size\":1},{\"at\":9007199254740991,\"size\":1}]", "" },
+        { "[{\"at\":0,\"size\":1,\"of\":1}]", "\"of\" isn't known here" },
+        { "[1]", "\"place\" has a wrong value" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(cases[i].place);
+        const std::string line = "{\"kind\":\"change\",\"do\":\"keep\",\"item\":{\"type\":\"file\",\"place\":"
+            + std::string(cases[i].place)
+            + "}}\n";
+        const std::string problem = textsOf(ReadList(imageStart(100) + line + endLine).problems);
+        CHECK(problem.empty() == (cases[i].problem[0] == 0));
+        CHECK(holds(problem, cases[i].problem));
+    }
+    std::string range = "{\"at\":0,\"size\":1}";
+    std::string ranges = range;
+    for (int i = 1; i < 32; i++)
+        ranges += "," + range;
+    const std::string front = "{\"kind\":\"change\",\"do\":\"keep\",\"item\":{\"type\":\"file\",\"place\":[";
+    CHECK(ReadList(imageStart(100) + front + ranges + "]}}\n" + endLine).isRight);
+    CHECK_FALSE(ReadList(imageStart(100) + front + ranges + "," + range + "]}}\n" + endLine).isRight);
+    CHECK(ReadList(imageStart(0x100000000ULL) + endLine).isRight);
+    CHECK_FALSE(ReadList(imageStart(0x100000001ULL) + endLine).isRight);
+}
+
+TEST_CASE("a list has only so many patches, which look for only so many bytes")
+{
+    const std::string item = "{\"kind\":\"change\",\"do\":\"patch\",\"item\":{\"guid\":\""
+        + guidOf('A')
+        + "\",\"number\":25},\"patches\":[";
+    const auto lineWith = [&](const size_t count, const std::string & patch) {
+        std::string patches = patch;
+        for (size_t i = 1; i < count; i++)
+            patches += "," + patch;
+        return item + patches + "]}\n";
+    };
+    const auto listWith = [&](const size_t lines, const std::string & line) {
+        std::string text = startLine;
+        for (size_t i = 0; i < lines; i++)
+            text += line;
+        return text + endLine;
+    };
+    const std::string atOffset = "{\"offset\":0,\"write\":\"00\"}";
+    const auto lookingFor = [&](const size_t size) {
+        return "{\"write\":\"00\",\"find\":\"" + std::string(2 * size, 'a') + "\"}";
+    };
+    CHECK(ReadList(listWith(64, lineWith(64, atOffset))).isRight);
+    CHECK(textsOf(ReadList(listWith(1, lineWith(65, atOffset))).problems)
+          == "2 The change has more than 64 patches\n");
+    CHECK(textsOf(ReadList(listWith(65, lineWith(64, atOffset))).problems)
+          == "66 The list has more than 4096 patches\n");
+    CHECK(ReadList(listWith(4, lineWith(64, lookingFor(4096)))).isRight);
+    CHECK(textsOf(ReadList(listWith(1, lineWith(1, lookingFor(4097)))).problems)
+          == "2 A patch looks for more than 4096 bytes\n");
+    CHECK(holds(textsOf(ReadList(listWith(5, lineWith(64, lookingFor(4096)))).problems),
+                "6 The patches of the list"));
+}
+
+TEST_CASE("a list for another size than that of the image is refused")
+{
+    const Parsed parsed(volumeOf(fileWith('A', driverSize), fileWith('B', driverSize)));
+    const std::string hash = sha256Text(parsed.bytes);
+    const std::string line =
+        "{\"kind\":\"change\",\"do\":\"remove\",\"item\":{\"guid\":\"" + guidOf('A') + "\"}}\n";
+    for (const int more : { 0, 1 }) {
+        std::string problem;
+        if (more > 0)
+            problem = "1 The list names the SHA-256 of this image, but another size\n";
+        std::string start = imageStart((UINT64)(parsed.bytes.size() + more));
+        start.replace(start.find(std::string(64, 'a')), 64, hash);
+        const ReadList read(start + line + endLine);
+        REQUIRE(read.isRight);
+        const ResolvedList resolved = resolveChangeList(parsed.image(), read.list, std::vector<UByteArray>(1));
+        CHECK(textsOf(resolved.problems) == problem);
+    }
+}
+
+TEST_CASE("the work of all patches that look for something is limited, for a list that can come from anywhere")
+{
+    ChangeList list;
+    const Parsed parsed(volumeOf(fileWith('A', 0x8000), padFile(0x200)));
+    ChangeLine line;
+    line.line = 2;
+    line.item.kind = ItemSpecKinds::Section;
+    REQUIRE(ustringToGuid(uFromUtf8(guidOf('A')), line.item.guid));
+    line.item.sectionType = EFI_SECTION_RAW;
+    BytePatch patch = { };
+    patch.isPattern = true;
+    patch.find = uFromUtf8(std::string(2 * 4096, 'f'));
+    patch.replace = UString("00");
+    line.patches.assign(64, patch);
+    list.lines.assign(9, line); // Each has 8000h bytes to look through 64 times for 1000h, which makes 2^33
+    list.isUtef = true;
+    const std::vector<UByteArray> files(list.lines.size());
+    const std::string tooMuch = "2 The patches of the list have too much to look for in this image\n";
+    CHECK(holds(textsOf(resolveChangeList(parsed.image(), list, files).problems), tooMuch));
+    list.lines.resize(7);
+    CHECK_FALSE(holds(textsOf(resolveChangeList(parsed.image(), list, files).problems), tooMuch));
+    list.lines.resize(9, line);
+    list.isUtef = false;
+    CHECK_FALSE(holds(textsOf(resolveChangeList(parsed.image(), list, files).problems), tooMuch));
+}
+
 TEST_CASE("a line with a wrong or missing field is refused")
 {
     const std::string file = "\"item\":{\"guid\":\"" + guidOf('A') + "\"}";
     const std::string keep = "{\"kind\":\"change\",\"do\":\"keep\",\"item\":";
     const std::string patch =
-        "{\"kind\":\"change\",\"do\":\"patch\",\"item\":{\"guid\":\"" + guidOf('A') + "\",\"section\":25},";
+        "{\"kind\":\"change\",\"do\":\"patch\",\"item\":{\"guid\":\"" + guidOf('A') + "\",\"number\":25},";
     const std::string replace = "{\"kind\":\"change\",\"do\":\"replace\"," + file;
     const struct {
         std::string line;
@@ -200,7 +356,7 @@ TEST_CASE("a line with a wrong or missing field is refused")
     } cases[] = {
         { keep + "{\"guid\":\"" + guidOf('A') + "\",\"x-why\":true},\"x-by\":\"me\"}", "" },
         { keep + "{\"region\":\"me\"}}", "" },
-        { keep + "{\"microcode\":\"0x906ea\",\"which\":{\"number\":2,\"of\":3}}}", "" },
+        { keep + "{\"microcode\":\"0x906ea\",\"which\":\"2/3\"}}", "" },
         { keep + "{\"region\":\"unknown\"}}", "\"region\" has a wrong value" },
         { keep + "{\"region\":\"ME\"}}", "\"region\" has a wrong value" },
         { keep + "{\"microcode\":\"906EA\"}}", "\"microcode\" has a wrong value" },
@@ -208,50 +364,63 @@ TEST_CASE("a line with a wrong or missing field is refused")
         { keep + "{\"microcode\":\"0x1000906ea\"}}", "\"microcode\" has a wrong value" },
         { keep + "{\"volume\":\"8c8ce578-8a3d-4f1c-9935-896185c32dd3\"}}", "\"volume\" has a wrong value" },
         { keep + "{\"region\":\"me\",\"volume\":\"" + guidOf('A') + "\"}}",
-          "\"region\", which could be a condition" },
+          "\"region\" isn't known here, and could be a condition" },
         { keep + "{\"region\":\"me\",\"which\":\"any\"}}", "\"which\" has a wrong value" },
-        { keep + "{\"region\":\"me\",\"which\":{\"number\":3,\"of\":2}}}", "\"which\" has a wrong value" },
-        { keep + "{\"region\":\"me\",\"which\":{\"number\":0,\"of\":2}}}", "\"which\" has a wrong value" },
-        { keep + "{\"region\":\"me\",\"which\":{\"number\":1}}}", "\"of\" is missing" },
-        { keep + "{\"guid\":\"" + guidOf('A') + "\",\"section\":256}}", "\"section\" has a wrong value" },
-        { keep + "{\"section\":16}}", "\"guid\" is missing" },
-        { keep + "{}}", "\"guid\" is missing" },
+        { keep + "{\"region\":\"me\",\"which\":\"3/2\"}}", "\"which\" has a wrong value" },
+        { keep + "{\"region\":\"me\",\"which\":\"0/2\"}}", "\"which\" has a wrong value" },
+        { keep + "{\"region\":\"me\",\"which\":\"02/3\"}}", "\"which\" has a wrong value" },
+        { keep + "{\"region\":\"me\",\"which\":\"1/9007199254740992\"}}", "\"which\" has a wrong value" },
+        { keep + "{\"region\":\"me\",\"which\":\"1/9007199254740991\"}}", "" },
+        { keep + "{\"region\":\"me\",\"which\":{\"number\":1,\"of\":1}}}", "\"which\" has a wrong value" },
+        { keep + "{\"guid\":\"" + guidOf('A') + "\",\"section\":16}}", "\"section\" isn't known here" },
+        { keep + "{\"guid\":\"" + guidOf('A') + "\",\"number\":256}}", "\"number\" has a wrong value" },
+        { keep + "{\"number\":16}}", "nothing that names the item" },
+        { keep + "{}}", "nothing that names the item" },
+        { keep + "null}", "\"item\" has a wrong value" },
         { keep + "\"me\"}", "\"item\" has a wrong value" },
         { "{\"kind\":\"change\",\"do\":\"keep\"}", "\"item\" is missing" },
         { "{\"kind\":\"change\"," + file + "}", "\"do\" is missing" },
-        { "{\"kind\":\"change\",\"do\":\"keep\"," + file + ",\"bytes\":\"00\"}",
-          "\"bytes\", which could be a condition" },
-        { "{\"kind\":\"change\",\"do\":\"insert\"," + file + ",\"bytes\":\"00\"}", "\"place\" is missing" },
-        { "{\"kind\":\"change\",\"do\":\"insert\",\"place\":\"over\"," + file + ",\"bytes\":\"00\"}",
-          "\"place\" has a wrong value" },
+        { "{\"kind\":\"change\",\"do\":\"keep\"," + file + ",\"bytes\":\"00\"}", "\"bytes\" isn't known here" },
+        { "{\"kind\":\"change\",\"do\":\"insert\"," + file + ",\"bytes\":\"00\"}", "\"position\" is missing" },
+        { "{\"kind\":\"change\",\"do\":\"insert\",\"position\":\"over\"," + file + ",\"bytes\":\"00\"}",
+          "\"position\" has a wrong value" },
         { replace + ",\"bytes\":\"0f\"}", "" },
         { replace + "}", "either in \"file\" or in \"bytes\"" },
         { replace + ",\"file\":\"a\",\"bytes\":\"00\"}", "either in \"file\" or in \"bytes\"" },
         { replace + ",\"file\":\"\"}", "\"file\" has a wrong value" },
-        { replace + ",\"file\":\"a\\u0001\"}", "\"file\" has a wrong value" },
+        { replace + ",\"file\":\"a\\u0001\"}", "The name of the file a\xEF\xBF\xBD has a character" },
+        { replace + ",\"file\":\"../a\"}", "The name of the file ../a has a part that leads to no other folder" },
+        { replace + ",\"file\":\"a\",\"size\":4294967296}", "" },
+        { replace + ",\"file\":\"a\",\"size\":4294967297}", "\"size\" has a wrong value" },
+        { replace + ",\"file\":\"a\",\"sha256\":\"" + std::string(64, 'a') + "\"}", "" },
+        { replace + ",\"file\":\"a\",\"sha256\":\"" + std::string(64, 'A') + "\"}",
+          "\"sha256\" has a wrong value" },
+        { replace + ",\"bytes\":\"00\",\"size\":1}", "\"size\" isn't known here" },
+        { replace + ",\"bytes\":\"00\",\"x-why\":[null,\"\",[]]}", "" },
         { replace + ",\"bytes\":\"0\"}", "\"bytes\" has a wrong value" },
         { replace + ",\"bytes\":\"0F\"}", "\"bytes\" has a wrong value" },
         { replace + ",\"bytes\":\"0.\"}", "\"bytes\" has a wrong value" },
         { replace + ",\"bytes\":\"00\",\"part\":\"header\"}", "\"part\" has a wrong value" },
-        { patch + "\"patches\":[{\"find\":\"0.\",\"write\":\"..\"},{\"at\":0,\"write\":\"00\"}]}", "" },
+        { patch + "\"patches\":[{\"find\":\"0.\",\"write\":\"..\"},{\"offset\":0,\"write\":\"00\"}]}", "" },
         { patch + "\"patches\":[]}", "\"patches\" has a wrong value" },
         { patch + "\"patches\":[1]}", "\"patches\" has a wrong value" },
         { patch + "\"patches\":[{\"find\":\"00\"}]}", "\"write\" is missing" },
-        { patch + "\"patches\":[{\"write\":\"00\"}]}", "\"at\" is missing" },
-        { patch + "\"patches\":[{\"find\":\"00\",\"at\":0,\"write\":\"00\"}]}",
-          "\"at\", which could be a condition" },
-        { patch + "\"patches\":[{\"at\":4294967296,\"write\":\"00\"}]}", "\"at\" has a wrong value" },
-        { "{\"kind\":\"change\",\"do\":\"patch\"," + file + ",\"patches\":[{\"at\":0,\"write\":\"00\"}]}",
+        { patch + "\"patches\":[{\"write\":\"00\"}]}", "either \"find\" or \"offset\"" },
+        { patch + "\"patches\":[{\"find\":\"00\",\"offset\":0,\"write\":\"00\"}]}",
+          "either \"find\" or \"offset\"" },
+        { patch + "\"patches\":[{\"at\":0,\"write\":\"00\"}]}", "either \"find\" or \"offset\"" },
+        { patch + "\"patches\":[{\"offset\":9007199254740991,\"write\":\"00\"}]}", "" },
+        { "{\"kind\":\"change\",\"do\":\"patch\"," + file + ",\"patches\":[{\"offset\":0,\"write\":\"00\"}]}",
           "Only the bytes of a section" },
-        { keep + "{\"path\":\"0.1\"}}", "only in a list that names its image" },
-        { keep + "{\"path\":\"0.01\"}}", "\"path\" has a wrong value" },
+        { keep + "{\"path\":\"0.1\"}}", "can't be named by its path alone" },
+        { keep + "{\"place\":[{\"at\":1,\"size\":2}],\"type\":\"file\",\"path\":\"0.01\"}}",
+          "\"path\" has a wrong value" },
+        { keep + "{\"place\":[{\"at\":1,\"size\":2}],\"type\":\"file\"}}", "only in a list that names its image" },
         { keep + "{\"place\":[{\"at\":1,\"size\":2}]}}", "\"type\" is missing" },
         { keep + "{\"place\":[{\"at\":1}],\"type\":\"file\"}}", "\"size\" is missing" },
-        { keep + "{\"place\":[{\"at\":4294967296,\"size\":1}],\"type\":\"file\"}}",
-          "\"place\" has a wrong value" },
         { keep + "{\"place\":[{\"at\":1,\"size\":2}],\"type\":\"drawer\"}}", "\"type\" has a wrong value" },
         { keep + "{\"place\":[{\"at\":1,\"size\":2}],\"type\":\"file\",\"which\":\"all\"}}",
-          "\"which\", which could be a condition" },
+          "only in a list that names its image" },
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         CAPTURE(i);
@@ -267,7 +436,7 @@ TEST_CASE("bytes in the list are used like those of a file")
     const ReadList read(std::string(startLine)
                         + "{\"kind\":\"change\",\"do\":\"replace\",\"item\":{\"guid\":\""
                         + guidOf('A')
-                        + "\",\"section\":25},\"part\":\"body\",\"bytes\":\"616263\"}\n"
+                        + "\",\"number\":25},\"part\":\"body\",\"bytes\":\"616263\"}\n"
                         + endLine);
     CHECK(textsOf(read.problems) == "");
     const ListFiles files = readListFiles("list.utef", read.list);
@@ -281,8 +450,8 @@ TEST_CASE("a patch follows which section its line means")
 {
     const std::string file = fileWith('A', driverSize);
     const Parsed parsed(volumeOf(packedVolume('V', { file }), file));
-    const std::string item = "{\"guid\":\"" + guidOf('A') + "\",\"section\":25";
-    const std::string patches = "},\"patches\":[{\"at\":0,\"write\":\"00\"}]}\n";
+    const std::string item = "{\"guid\":\"" + guidOf('A') + "\",\"number\":25";
+    const std::string patches = "},\"patches\":[{\"offset\":0,\"write\":\"00\"}]}\n";
     const struct {
         const char* which;
         size_t changes;
@@ -290,8 +459,8 @@ TEST_CASE("a patch follows which section its line means")
     } cases[] = {
         { "", 2, "" },
         { ",\"which\":\"all\"", 2, "" },
-        { ",\"which\":{\"number\":2,\"of\":2}", 1, "" },
-        { ",\"which\":{\"number\":1,\"of\":3}", 0, "2 2 items fit" },
+        { ",\"which\":\"2/2\"", 1, "" },
+        { ",\"which\":\"1/3\"", 0, "2 2 items fit" },
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         CAPTURE(i);
@@ -358,6 +527,38 @@ TEST_CASE("a text list written as UTEF means the same changes")
         CHECK(one.changes[i].bytes == other.changes[i].bytes);
         CHECK(one.changes[i].source == other.changes[i].source);
     }
+}
+
+TEST_CASE("a list that was read is written as the same one")
+{
+    const Parsed parsed(volumeOf(fileWith('A', driverSize), fileWith('B', driverSize)));
+    const std::string start = "{\"kind\":\"start\",\"format\":\"utef\",\"version\":1,\"content\":\"changes\","
+                              "\"program\":\"me\",\"program_version\":\"1\",\"image\":{\"sha256\":\"";
+    const std::string change = "{\"kind\":\"change\",\"do\":";
+    const std::string file = "\"item\":{\"guid\":\"" + guidOf('A') + "\"";
+    const std::string section = file + ",\"number\":25";
+    const std::string lines[] = {
+        "\"replace\"," + section + ",\"which\":\"1/1\"},\"part\":\"body\",\"bytes\":\"00abcdef\"}",
+        "\"insert\",\"position\":\"after\","
+            + file
+            + "},\"file\":\"new files/a.ffs\",\"sha256\":\""
+            + std::string(64, 'a')
+            + "\",\"size\":4294967296}",
+        "\"insert\",\"position\":\"into\",\"item\":{\"region\":\"bios\",\"which\":\"all\"},\"file\":\"b\"}",
+        "\"patch\","
+            + section
+            + "},\"patches\":[{\"find\":\"0a.b\",\"write\":\"..ff\"},"
+              "{\"offset\":9007199254740991,\"write\":\"00\"}]}",
+        "\"remove\",\"item\":{\"microcode\":\"0x906ea\"}}",
+    };
+    const std::string size = std::to_string(parsed.bytes.size());
+    std::string text = start + sha256Text(parsed.bytes) + "\",\"size\":" + size + "}}\n";
+    for (const std::string & line : lines)
+        text += change + line + "\n";
+    text += endLine;
+    const ReadList read(text);
+    CHECK(textsOf(read.problems) == "");
+    CHECK(textOf(writeUtefChanges(parsed.image(), read.list, "me", "1")) == text);
 }
 
 TEST_SUITE_END();

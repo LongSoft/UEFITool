@@ -41,8 +41,8 @@ def faults(value, rules, root, place='line'):
     if isinstance(rules, bool):
         return [] if rules else ['%s must not be there' % place]
     known = SILENT | {'$ref', 'type', 'properties', 'required', 'patternProperties', 'additionalProperties',
-                      'minProperties', 'enum', 'const', 'pattern', 'minLength', 'minimum', 'maximum', 'items',
-                      'minItems', 'allOf', 'anyOf', 'oneOf', 'if'}
+                      'minProperties', 'enum', 'const', 'pattern', 'minLength', 'maxLength', 'minimum', 'maximum',
+                      'items', 'minItems', 'maxItems', 'allOf', 'anyOf', 'oneOf', 'if'}
     if set(rules) - known:
         raise ValueError('unknown keywords in the schema: %s' % ', '.join(sorted(set(rules) - known)))
     out = []
@@ -54,14 +54,20 @@ def faults(value, rules, root, place='line'):
         out.append('%s is %r' % (place, value))
     if isinstance(value, dict):
         out += object_faults(value, rules, root, place)
-    if isinstance(value, str) and (len(value) < rules.get('minLength', 0)
-                                   or not re.search(rules.get('pattern', ''), value)):
-        out.append('%s is %r' % (place, value))
+    if isinstance(value, str):
+        # Python's $ also fits in front of a line feed at the end
+        pattern = re.sub(r'\$$', r'\\Z', rules.get('pattern', ''))
+        if len(value) < rules.get('minLength', 0) or not re.search(pattern, value):
+            out.append('%s is %r' % (place, value))
+        elif len(value) > rules.get('maxLength', len(value)):
+            out.append('%s has %d characters' % (place, len(value)))
     if is_kind(value, 'integer') and not rules.get('minimum', value) <= value <= rules.get('maximum', value):
         out.append('%s is %d' % (place, value))
     if isinstance(value, list):
         if len(value) < rules.get('minItems', 0):
             out.append('%s has too few items' % place)
+        if len(value) > rules.get('maxItems', len(value)):
+            out.append('%s has too many items' % place)
         for number, item in enumerate(value):
             out += faults(item, rules.get('items', True), root, '%s[%d]' % (place, number))
     for part in rules.get('allOf', []):

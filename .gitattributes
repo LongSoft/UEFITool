@@ -3,6 +3,7 @@
 
 # The tests compare the bytes of these with what the programs write
 *.utef                 text eol=lf
+*.schema.json          text eol=lf
 common/guids.csv       text eol=lf
 
 # Custom for Visual Studio

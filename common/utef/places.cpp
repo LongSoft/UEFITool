@@ -18,10 +18,26 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "../records.h"
 #include "../types.h"
 
-// The items below lie in data of their own and not in the bytes of the item
-static bool holdsOwnData(const TreeModel & model, const UModelIndex & index)
+bool hasJoinedData(const TreeModel & model, const UModelIndex & index)
 {
-    return index.isValid() && !model.hasEmptyUncompressedData(index);
+    SPLIT_ITEM_RECORD splitRecord = { };
+    return model.type(index) == Types::CpdPartition && model.record(index, splitRecord);
+}
+
+bool isInOwnData(const TreeModel & model, const UModelIndex & index)
+{
+    for (UModelIndex item = index.parent(); item.isValid(); item = item.parent()) {
+        if (!model.hasEmptyUncompressedData(item))
+            return true;
+    }
+    return false;
+}
+
+bool holdsOwnData(const TreeModel & model, const UModelIndex & index)
+{
+    if (!index.isValid() || model.hasEmptyUncompressedData(index))
+        return false;
+    return !hasJoinedData(model, index) || !isInOwnData(model, index);
 }
 
 // Where an item begins in the bytes of the one above, or in the data of that. Its offset counts the header of the

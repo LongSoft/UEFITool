@@ -8,6 +8,7 @@ SET(COMMON_SOURCES
  databases.cpp
  files.cpp
  filesystem.cpp
+ utef/characters.cpp
  utef/json.cpp
  utef/names.cpp
  utef/lines.cpp
@@ -272,6 +273,8 @@ SET(COMMON_BUILDER_SOURCES
  listresolver.cpp
  utef/changes.cpp
  utef/changeswriter.cpp
+ utef/fields.cpp
+ utef/values.cpp
  utef/outcomewriter.cpp
  ffsbuilder.cpp
  packedstream.cpp

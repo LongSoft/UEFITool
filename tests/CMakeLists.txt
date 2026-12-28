@@ -214,6 +214,7 @@ ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/image_helpers.cpp
                unit/buildsession_tests.cpp
                unit/changelist_tests.cpp
                unit/utef_json_tests.cpp
+               unit/utef_values_tests.cpp
                unit/utef_names_tests.cpp
                unit/unverifieditems_tests.cpp
                unit/utef_changes_tests.cpp
