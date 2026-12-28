@@ -190,11 +190,6 @@ UString spacedHexBytes(const UByteArray & bytes)
     return result;
 }
 
-UINT32 littleEndian24(const UINT8* bytes)
-{
-    return (UINT32)bytes[2] << 16 | (UINT32)bytes[1] << 8 | bytes[0];
-}
-
 UINT32 bigEndian32(const UINT8* bytes)
 {
     UINT32 value = 0;
@@ -355,12 +350,9 @@ UString errorCodeToUString(USTATUS errorCode)
         case U_CUSTOMIZED_DECOMPRESSION_FAILED: return UString("Customized decompression failed");
         case U_UNKNOWN_COMPRESSION_TYPE:        return UString("Unknown compression type");
         case U_UNKNOWN_EXTRACT_MODE:            return UString("Unknown extract mode");
-        case U_UNKNOWN_REPLACE_MODE:            return UString("Unknown replace mode");
         case U_DIR_ALREADY_EXIST:               return UString("Directory already exists");
         case U_DIR_CREATE:                      return UString("Directory can't be created");
-        case U_DIR_CHANGE:                      return UString("Change directory failed");
         case U_DEPEX_PARSE_FAILED:              return UString("Dependency expression parsing failed");
-        case U_TRUNCATED_IMAGE:                 return UString("Image is truncated");
         case U_INVALID_CAPSULE:                 return UString("Invalid capsule");
         case U_STORES_NOT_FOUND:                return UString("No known firmware found");
         case U_INVALID_STORE:                   return UString("Invalid store");

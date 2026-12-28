@@ -62,7 +62,6 @@ static const char* jedecVendor(const UINT8 vendorId)
     return NULL;
 }
 
-// Return human-readable chip name for given JEDEC ID
 // The names of flash chips by their JEDEC ID: the vendor's byte, then the two of the device
 struct JedecChip {
     UINT32 id;

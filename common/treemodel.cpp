@@ -14,8 +14,6 @@
 #include "treemodel.h"
 #include "records.h"
 
-#include "stack"
-
 #if defined(QT_CORE_LIB)
 QVariant TreeModel::data(const UModelIndex & index, int role) const
 {

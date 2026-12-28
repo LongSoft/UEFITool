@@ -21,13 +21,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 namespace Actions {
 enum ActionTypes {
     NoAction = 50,
-    Erase,
-    Create,
-    Insert,
-    Replace,
     Remove,
-    Rebuild,
-    Rebase,
 };
 }
 
@@ -444,11 +438,6 @@ enum DvarEntrySubtypes {
     NameIdDvarEntry,
     UnknownDvarEntry,
     NameStringDvarEntry,
-};
-
-enum MicrocodeSubtypes {
-    IntelMicrocode = 190,
-    AmdMicrocode,
 };
 
 enum HpBootBlockSubtypes {

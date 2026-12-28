@@ -53,7 +53,7 @@ USTATUS parseSmscFirmware(ParserContext & context, const UByteArray & data, cons
     item.headerSize = sizeof(header);
     item.tailSize = SMSC_KEY_SIZE;
     item.info.number("Header version", header.Version);
-    item.info.hex("Flags", littleEndian24(header.Flags), 2 * sizeof(header.Flags));
+    item.info.hex("Flags", uint24ToUint32(header.Flags), 2 * sizeof(header.Flags));
     describeControllerCode(code, item);
     item.info.hex("Load address", header.LoadAddress, 8);
     item.info.hex("Entry point", header.EntryPoint, 8);

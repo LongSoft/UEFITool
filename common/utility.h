@@ -36,14 +36,16 @@ UString visibleAsciiOrHex(const UINT8* bytes, UINT32 length);
 // The bytes of an array as a string, which the hash functions and item infos take
 std::string byteString(const UByteArray & data);
 
-// Whether a byte holds a number of two decimal digits between the first and the last one
 // The highest values of a byte of packed BCD, and of the parts of a date and a time in one
 #define BCD_LAST_BYTE   0x99
 #define BCD_LAST_MONTH  0x12
 #define BCD_LAST_DAY    0x31
 #define BCD_LAST_HOUR   0x23
 #define BCD_LAST_MINUTE 0x59
+
+// Whether a byte holds a number of two decimal digits between the first and the last one
 bool isBcd(const UINT8 value, const UINT8 first, const UINT8 last);
+
 // Whether a date in decimal digits makes sense, in a year between the first and the last one
 bool isBcdDate(const UINT8 day, const UINT8 month, const UINT16 year, const UINT16 firstYear,
                const UINT16 lastYear);
@@ -82,10 +84,8 @@ UINT32 uint24ToUint32(const UINT8* ffsSize);
 // Bytes as hex, with a space between every two digits
 UString spacedHexBytes(const UByteArray & bytes);
 
-// A big-endian number of 4 bytes
-UINT32 littleEndian24(const UINT8* bytes);
+// Big-endian numbers of 4 and 2 bytes
 UINT32 bigEndian32(const UINT8* bytes);
-
 UINT16 bigEndian16(const UINT8* bytes);
 
 // Returns unique name for tree item
@@ -101,10 +101,10 @@ UString inOneLine(const UString & text);
 // Converts error code to UString
 UString errorCodeToUString(USTATUS errorCode);
 
-// EFI/Tiano/LZMA decompression routine
 // The largest size data of this many compressed bytes is allowed to decompress to
 UINT64 maxDecompressedSize(const UINT64 compressedSize);
 
+// Unpacks the data of a compressed section, by the type of compression its header has.
 // algorithm holds the likely one of EFI 1.1 and Tiano before the call, if it is known, and the real one after it.
 // damage gets what is wrong with data that could be unpacked only in part or with errors, NULL if nothing is.
 USTATUS decompress(const UByteArray & compressed, const UINT8 compressionType, UINT8 & algorithm,

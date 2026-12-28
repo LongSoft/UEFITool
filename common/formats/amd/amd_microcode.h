@@ -41,8 +41,6 @@ struct ParserContext;
 // The dates in a header are BCD, and no update was dated outside these years
 #define AMD_MICROCODE_FIRST_YEAR 0x2001
 #define AMD_MICROCODE_LAST_YEAR  0x2029
-#define AMD_MICROCODE_LAST_MONTH 0x12
-#define AMD_MICROCODE_LAST_DAY   0x31
 
 // The vendor ID that the chipset fields hold when they aren't zero
 #define AMD_PCI_VENDOR_ID 0x1022

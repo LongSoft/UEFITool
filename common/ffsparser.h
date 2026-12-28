@@ -28,9 +28,6 @@ WITHWARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 // keeps records for the first GUIDs only and leaves room for its other records
 #define MAX_PAD_FILE_GUID_RECORDS 256
 
-struct FmpCapsule;
-struct VolumeEntries;
-
 // The class the programs parse images with. It holds the context the parsers of the formats work through
 class FfsParser {
 public:

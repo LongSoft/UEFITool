@@ -44,11 +44,8 @@ typedef size_t USTATUS;
 #define U_UNKNOWN_COMPRESSION_TYPE        27
 #define U_DEPEX_PARSE_FAILED              28
 #define U_UNKNOWN_EXTRACT_MODE            29
-#define U_UNKNOWN_REPLACE_MODE            30
 #define U_DIR_ALREADY_EXIST               34
 #define U_DIR_CREATE                      35
-#define U_DIR_CHANGE                      36
-#define U_TRUNCATED_IMAGE                 37
 #define U_INVALID_CAPSULE                 38
 #define U_STORES_NOT_FOUND                39
 #define U_INVALID_IMAGE                   40
@@ -106,12 +103,9 @@ typedef ptrdiff_t INTN;
 #define IN
 #define OUT
 #define EFIAPI
-#define EFI_STATUS            UINTN
 #define EFI_SUCCESS           U_SUCCESS
 #define EFI_INVALID_PARAMETER U_INVALID_PARAMETER
-#define EFI_OUT_OF_RESOURCES  U_OUT_OF_RESOURCES
 #define EFI_BUFFER_TOO_SMALL  U_BUFFER_TOO_SMALL
-#define EFI_ERROR(X)          (X)
 
 // Compression algorithms
 #define COMPRESSION_ALGORITHM_UNKNOWN           0
@@ -142,23 +136,6 @@ typedef ptrdiff_t INTN;
 #define EXTRACT_MODE_AS_IS        0
 #define EXTRACT_MODE_BODY         1
 #define EXTRACT_MODE_UNCOMPRESSED 2
-
-// Item replace modes
-#define REPLACE_MODE_AS_IS 0
-#define REPLACE_MODE_BODY  1
-
-// Item patch modes
-#define PATCH_MODE_HEADER 0
-#define PATCH_MODE_BODY   1
-
-// Patch types
-#define PATCH_TYPE_OFFSET  'O'
-#define PATCH_TYPE_PATTERN 'P'
-
-// Erase polarity types
-#define ERASE_POLARITY_FALSE   0
-#define ERASE_POLARITY_TRUE    1
-#define ERASE_POLARITY_UNKNOWN 0xFF
 
 // Search modes
 #define SEARCH_MODE_HEADER 1
@@ -202,10 +179,6 @@ typedef struct EFI_TIME_ {
 
 // Unused parameter declaration
 #define U_UNUSED_PARAMETER(x) ((void)x)
-
-// Assert macro
-#include <assert.h>
-#define ASSERT(x) assert(x)
 
 // Hash sizes in bytes
 #define SHA1_HASH_SIZE   0x14

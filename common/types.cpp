@@ -696,12 +696,7 @@ UString actionTypeToUString(const UINT8 action)
 {
     switch (action) {
         case Actions::NoAction: return UString();
-        case Actions::Create:   return UString("Create");
-        case Actions::Insert:   return UString("Insert");
-        case Actions::Replace:  return UString("Replace");
         case Actions::Remove:   return UString("Remove");
-        case Actions::Rebuild:  return UString("Rebuild");
-        case Actions::Rebase:   return UString("Rebase");
     }
 
     return usprintf("Unknown %02Xh", action);

@@ -136,27 +136,10 @@ UINT32 amdMicrocodeTagSize(const ByteReader & reader, const UINT64 offset)
     return isTag ? AMD_MICROCODE_TAG_SIZE : 0;
 }
 
-#define BCD_DIGIT_BITS 4 // A digit of a BCD number is a hexadecimal one
-#define BCD_LAST_DIGIT 9
-
-// Whether a value lies in a range and is BCD, each of its hexadecimal digits up to 9
-static bool isBcdInRange(const UINT32 value, const UINT32 first, const UINT32 last)
-{
-    if (value < first || value > last)
-        return false;
-    for (UINT32 digits = value; digits != 0; digits >>= BCD_DIGIT_BITS) {
-        if (digits % (1u << BCD_DIGIT_BITS) > BCD_LAST_DIGIT)
-            return false;
-    }
-    return true;
-}
-
 bool amdMicrocodeHeaderValid(const AMD_MICROCODE_HEADER* ucodeHeader)
 {
-    const bool dateValid = isBcdInRange(amdMicrocodeGetDay(ucodeHeader), 1, AMD_MICROCODE_LAST_DAY)
-        && isBcdInRange(amdMicrocodeGetMonth(ucodeHeader), 1, AMD_MICROCODE_LAST_MONTH)
-        && isBcdInRange(amdMicrocodeGetYear(ucodeHeader), AMD_MICROCODE_FIRST_YEAR, AMD_MICROCODE_LAST_YEAR);
-    if (!dateValid)
+    if (!isBcdDate(amdMicrocodeGetDay(ucodeHeader), amdMicrocodeGetMonth(ucodeHeader),
+                   amdMicrocodeGetYear(ucodeHeader), AMD_MICROCODE_FIRST_YEAR, AMD_MICROCODE_LAST_YEAR))
         return false;
 
     // An update for no processor has one of the sizes of older loaders

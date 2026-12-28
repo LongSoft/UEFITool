@@ -24,4 +24,4 @@ void sha1(const void* U_SIZED_BY(inlen) U_NULLABLE in, unsigned long inlen, void
 #ifdef __cplusplus
 }
 #endif
-#endif // SHA2_H
+#endif // SHA1_H
