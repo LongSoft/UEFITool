@@ -674,6 +674,7 @@ class Findings(unittest.TestCase):
                 ('driver', 'Volume header checksum is invalid', 1),
                 ('driver', "PSP binary can't hold data of another size", 1),
                 ('new-amd-binary', "PSP binary can't hold data of another size", 0),
+                ('new-amd-binary', 'BIOS binary lacks 25h bytes', 0),
                 ('insert', 'warning IMG-010 at 0h: Volume has room for another executable at base 20h', 0),
                 ('patch', 'warning IMG-010 at 0h: Volume has room for another executable at base 20h', 1)):
             with self.subTest(task=task, text=text):

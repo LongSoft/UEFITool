@@ -760,8 +760,8 @@ REFUSALS = {
     'driver': NO_ROOM, 'option-rom': NO_ROOM, 'foreign-driver': NO_ROOM, 'larger-microcode': NO_ROOM,
     'microcode-insert': NO_ROOM, 'microcode-remove': (" can't be removed",),
     'insert': (*NO_ROOM, 'Volume has room for another executable'), 'large-volume': (' lacks ', "can't hold that"),
-    'amd-binary': NO_ROOM, 'new-amd-binary': ("can't hold data of another size",), 'coreboot-module': NO_ROOM,
-    'coreboot-move': NO_ROOM}
+    'amd-binary': NO_ROOM, 'new-amd-binary': (' lacks ', "can't hold data of another size"),
+    'coreboot-module': NO_ROOM, 'coreboot-move': NO_ROOM}
 
 # What the bytes of an image have to have for some of the tasks
 NEEDS = {'larger-microcode': has_fit, 'smaller-microcode': has_fit,
