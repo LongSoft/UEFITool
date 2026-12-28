@@ -40,6 +40,8 @@ LogWarning = collections.namedtuple('LogWarning', 'path line key text')
 Allowed = collections.namedtuple('Allowed', 'jobs path key reason')
 # status is ok, failed, changed, not mirrored or skipped; log the path of the job's log, or None
 Result = collections.namedtuple('Result', 'job status warnings allowed log note')
+# CI's jobs that need the project's token for a service on the web. Only CI has it, so they have no copy here
+SERVICE_JOBS = ('check_coverity_quota', 'build_analyze_linux_coverity')
 
 # CI's jobs, by their keys in main.yml: each step that builds or tests, by its name there, with its folder and its
 # commands as CI has them. CI's ${{runner.workspace}} is @@workspace@@, and what CI's runners and the machines
@@ -275,11 +277,11 @@ def fingerprint(block):
 
 def drift(workflow, jobs):
     """(changed, not mirrored): jobs whose block in the workflow isn't the one they were copied from, and CI's jobs
-    that jobs doesn't have. A job without a fingerprint isn't one of CI's"""
+    that jobs doesn't have, but for SERVICE_JOBS. A job without a fingerprint isn't one of CI's"""
     blocks = job_blocks(workflow)
     changed = [key for key, job in jobs.items() if job.fingerprint is not None
                and (key not in blocks or fingerprint(blocks[key]) != job.fingerprint)]
-    return sorted(changed), sorted(key for key in blocks if key not in jobs)
+    return sorted(changed), sorted(key for key in blocks if key not in jobs and key not in SERVICE_JOBS)
 
 
 def fill(text, values, where):
@@ -726,6 +728,8 @@ def run_jobs(repo, keys, config, out, jobs=JOBS, workflow=None, report=None, par
                            'platforms.py') for key in changed}
     results.update((key, Result(key, 'not mirrored', 0, 0, None, 'CI has it, platforms.py has no copy'))
                    for key in missing)
+    results.update((key, Result(key, 'skipped', 0, 0, None, 'needs a token that only CI has'))
+                   for key in wanted if key in SERVICE_JOBS and key not in jobs)
     by_machine = collections.OrderedDict()
     for key in wanted:
         if key in results:

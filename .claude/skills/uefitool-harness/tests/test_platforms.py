@@ -37,6 +37,15 @@ class Workflow(unittest.TestCase):
         jobs['job_a'] = Job('bash', {}, [], current)
         self.assertEqual(platforms.drift(WORKFLOW, jobs), ([], ['job_b']))
 
+    def test_a_job_with_a_token_of_ci_needs_no_steps_here(self):
+        key = platforms.SERVICE_JOBS[0]
+        workflow = WORKFLOW.replace('job_b', key)
+        self.assertEqual(platforms.drift(workflow, {}), ([], ['job_a']))
+        with tempfile.TemporaryDirectory() as logs:
+            results = platforms.run_jobs(REPO, None, None, logs, {}, workflow, tree='0' * 40)
+        self.assertEqual([(r.job, r.status, r.note) for r in results if r.job == key],
+                         [(key, 'skipped', 'needs a token that only CI has')])
+
 
 MACHINE = {'shell': 'bash', 'dir': '/w', 'run': ['bash', '@@script@@'],
            'copy': ['tar', '-x', '-C', '@@workspace@@']}

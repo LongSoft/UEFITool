@@ -621,32 +621,67 @@ jobs:
           path: ${{runner.workspace}}/dist/*.zip
 
 # Static Analysis
-# Coverity is currently broken, stub it out for now
-#  build_analyze_linux_coverity:
-#    env:
-#      PROJECT_TYPE: TOOL
-#      JOB_TYPE: COVERITY
-#    if: github.repository_owner == 'LongSoft' && github.event_name != 'pull_request'
-#    name: Coverity Static Analysis (shared Qt 6.5.0)
-#    runs-on: ubuntu-latest
-#    steps:
-#      - uses: actions/checkout@v6
-#      - name: Install Qt
-#        uses: jurplel/install-qt-action@v3
-#        with:
-#          version: '6.5.0'
-#          host: 'linux'
-#          target: 'desktop'
-#      - name: Create build directory
-#        run: cmake -E make_directory ${{runner.workspace}}/build
-#      - name: Configure everything
-#        working-directory: ${{runner.workspace}}/build
-#        run: cmake ../UEFITool
-#      - name: Run Coverity
-#        working-directory: ${{runner.workspace}}/build
-#        run: |
-#          src=$(/usr/bin/curl -Lfs https://raw.githubusercontent.com/acidanthera/ocbuild/master/coverity/covstrap-linux.sh) && eval "$src" || exit 1
-#        env:
-#          COVERITY_SCAN_TOKEN: ${{ secrets.COVERITY_SCAN_TOKEN }}
-#          COVERITY_SCAN_EMAIL: ${{ secrets.COVERITY_SCAN_EMAIL }}
-#          COVERITY_BUILD_COMMAND: cmake --build .
+  # Coverity takes a limited number of builds per day and week. GitHub can only show the analysis as skipped if it
+  # knows before the start that there will be none, so this job asks first
+  check_coverity_quota:
+    name: Coverity quota check
+    if: github.repository_owner == 'LongSoft' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    outputs:
+      permitted: ${{ steps.ask.outputs.permitted }}
+    steps:
+      - name: Ask whether Coverity takes a build now
+        id: ask
+        shell: bash
+        run: |
+          reply=$(curl -sS --retry 3 --max-time 60 --form-string "project=$GITHUB_REPOSITORY" \
+            --form-string "token=$COVERITY_SCAN_TOKEN" https://scan.coverity.com/api/upload_permitted)
+          permitted=$(jq -r .upload_permitted <<< "$reply" || true)
+          case "$permitted" in
+            true) ;;
+            false) echo "::notice::Coverity takes no build before $(jq -r .next_upload_permitted_at <<< "$reply")" ;;
+            *) echo "::error::Coverity doesn't say whether it takes a build: $reply"; exit 1 ;;
+          esac
+          echo "permitted=$permitted" >> "$GITHUB_OUTPUT"
+        env:
+          COVERITY_SCAN_TOKEN: ${{ secrets.COVERITY_SCAN_TOKEN }}
+
+  build_analyze_linux_coverity:
+    env:
+      PROJECT_TYPE: TOOL
+      JOB_TYPE: COVERITY
+    needs: check_coverity_quota
+    if: needs.check_coverity_quota.outputs.permitted == 'true'
+    name: Coverity Static Analysis (shared Qt 6.5.0)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v4.3.1
+        with:
+          version: '6.5.0'
+          host: 'linux'
+          target: 'desktop'
+      - name: Create build directory
+        run: cmake -E make_directory ${{runner.workspace}}/build
+      - name: Configure everything
+        working-directory: ${{runner.workspace}}/build
+        run: cmake ../UEFITool
+      - name: Run Coverity
+        working-directory: ${{runner.workspace}}/build
+        shell: bash
+        run: |
+          src=$(/usr/bin/curl -Lfs https://raw.githubusercontent.com/acidanthera/ocbuild/master/coverity/covstrap-linux.sh)
+          (eval "$src") 2>&1 | tee coverity.log
+          # The script takes any answer to the upload for a success, also when Coverity refuses the build
+          refused='Your build is already in the queue|The build submission quota for this project has been reached'
+          if reply=$(tr '\r' '\n' < coverity.log | grep -oE "($refused).*"); then
+            echo "::warning::Coverity didn't take this build: $reply"
+          elif ! grep -q 'Build successfully submitted' coverity.log; then
+            echo "::error::Coverity didn't confirm that it took this build"
+            exit 1
+          fi
+        env:
+          COVERITY_SCAN_TOKEN: ${{ secrets.COVERITY_SCAN_TOKEN }}
+          COVERITY_SCAN_EMAIL: ${{ secrets.COVERITY_SCAN_EMAIL }}
+          COVERITY_BUILD_COMMAND: cmake --build .

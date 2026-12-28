@@ -152,7 +152,8 @@ processor, in seconds for one format (`references/setup.md`). Each job of `platf
 - `failed`: a step failed, a warning outside the list came up, or the machine didn't answer;
 - `changed`: CI changed the job since its steps were copied, so it didn't run: copy them again;
 - `not mirrored`: CI has a job that `platforms.py` lacks;
-- `skipped`: no machine runs it. That is not a pass: name the skipped jobs when you report.
+- `skipped`: no machine runs it, or it needs a token that only CI has (`SERVICE_JOBS`). That is not a pass: name
+  the skipped jobs when you report.
 
 ## What the user decides
 
