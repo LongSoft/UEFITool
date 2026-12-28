@@ -17,7 +17,7 @@ class Lines(unittest.TestCase):
         return utefschema.faults(line, SCHEMA, SCHEMA)
 
     def test_all_examples_of_the_format_fit(self):
-        """Those with one stream that a reader takes. Two of them have fields that a reader skips"""
+        """Those with one stream that a reader takes. Some have fields that it skips or names it doesn't know"""
         with open(os.path.join(EXAMPLES, '..', 'vectors.json'), encoding='utf-8') as f:
             names = [name for name, vector in json.load(f).items()
                      if [answer.get('accepted') for answer in vector['says']] == [True]]
@@ -27,7 +27,12 @@ class Lines(unittest.TestCase):
             with open(os.path.join(EXAMPLES, name), encoding='utf-8') as f:
                 if utefschema.stream_faults(f.read(), SCHEMA):
                     odd.append(name)
-        self.assertEqual(sorted(odd), ['newer.utef', 'which_in_findings.utef'])
+        self.assertEqual(sorted(odd), [
+            'finding_new_type.utef', 'new_microcode.utef', 'new_region.utef', 'new_type_of_the_root.utef',
+            'new_type_with_guid_only.utef', 'new_type_with_number.utef', 'new_type_with_number_only.utef',
+            'new_type_without_number.utef', 'new_types_same_place.utef', 'newer.utef',
+            'outcome_new_risk_allowed.utef', 'outcome_new_risk_open.utef', 'outcome_new_words.utef',
+            'run_new_words.utef', 'subtype_on_none.utef', 'which_in_findings.utef'])
 
     def test_numbers_of_lines_need_the_list_they_count_in(self):
         start = {'kind': 'start', 'format': 'utef', 'version': 1, 'content': 'outcome', 'program': 'A',

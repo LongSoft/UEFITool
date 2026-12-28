@@ -9,8 +9,8 @@ for everything that is said, and one binary file for all bytes.
 - **The long text** says the same in more detail. It is `spec/utef.md` in the
   [UTEF repository](https://github.com/LongSoft/UTEF), which also has readers of the format in several languages.
   This text is derived from it, and where the two differ, the long one is right.
-- **Schema:** `utef.schema.json` has every kind of line, every field and every fixed name. The sets of fixed names
-  are part of the format.
+- **Schema:** `utef.schema.json` has every kind of line, every field and every fixed name that the programs write.
+  Some lists of names can grow without a new version, see [Names](#names).
 - **Examples:** `examples/` has small streams that show each rule, most of them about one small image. Those in
   `examples/refused/` have to be refused, and `vectors.json` says what a reader has to answer about each file, see
   [Tests](#tests).
@@ -130,9 +130,8 @@ What is wrong with a stream refuses either only this one, or everything behind i
 - **What isn't there** is left out. A known field is never `null`, an empty string, an empty list or an empty
   object. Only the `bytes` of a HOB or a variable and the `buffer` of a `state` can be empty.
 - **Hex digits** are lower-case, those of a GUID are capital letters.
-- **Fixed names** never change, whatever the programs show to people. A `subtype` or a `packing` without a name has
-  the name `unknown`, and a reader takes one that it doesn't know for `unknown`. A name that it doesn't know in any
-  other field, `type` among them, refuses the stream.
+- **Fixed names** never change, whatever the programs show to people. What a reader does with one that it doesn't
+  know is in [Names](#names).
 - **Texts** are for people, and can be worded differently in any version. A text can come from the image: what
   can't be read as UTF-8 or UTF-16 becomes U+FFFD. So no reader looks for an item by its text, or reads facts out
   of one.
@@ -142,6 +141,32 @@ What is wrong with a stream refuses either only this one, or everything behind i
   `image_ranges`, in the new image for `written`, and as [Places](#places) says in a `place`.
 - **`number`** is the type of a file or section, of the section that a change means, or of a HOB, and in a `call`
   or a `handler` the number of the SMI or the notification.
+
+### Names
+
+Firmware brings new types of items all the time, so a reader gets names that are newer than it is. In these fields
+it takes any name that has the form of one:
+- **`type`, `subtype` and `packing`** of an item, and the `type` of an object that points to one;
+- **words of a report:** `reason` and `error` of a `refusal`, `risk` of a `question`, `result` of a `log`, `how` of a
+  `handler` and `ending` of a `call`. Only the name `needs-version3` of a draft is refused as an `error`.
+
+In every other field a name that the reader doesn't know refuses the stream, and in `changes` it does so everywhere,
+also in the fields above.
+
+- **A new name stays as it is.** A reader compares it as it is written, gives it on as it is written, and never puts
+  `unknown` in its place, as two new names would be the same then. It can say beside the name whether it knows it.
+  Writers use `unknown` for a `subtype` or a `packing` that has no name.
+- **Fields of a new type:** the lists `first-type` and `first-type-with-subtype` of the schema have the types that
+  version 1 began with, and those of them that always have a `subtype`. These lists never change. Only for types in
+  them a reader checks that `number`, `guid`, `microcode` and `subtype` are there or missing as [Items](#items) says.
+  One of them without a `subtype` can get its first one later, so that is never wrong. For every other type a reader
+  checks only the form of these four fields, also if it knows the type.
+- **What is a file, a section, a volume or microcode** is in the list `kinds-of-items`, which grows with the types.
+  A field alone doesn't show it: an item of an unknown type with a `number` doesn't have to be a file or a section.
+- **A new word in a report** is none of those that a rule names. So with a new `reason` there is no `error`, with a new
+  `error` no `missing`, with a new `how` no `guid`, and with a new `ending` a `reason` and no `status`.
+- **A program that judges a report** names the words that it doesn't know, and never counts them as good. One that
+  starts UEFIBuild again asks its user before it allows a `risk` that it doesn't know.
 
 ### Strict JSON
 
@@ -166,7 +191,7 @@ whole image: its `path` is `"0"`, its `at` is 0, and it has no `packing`, `inner
 |---|---|
 | `path` | the rows that lead to the item, from the root on. Always there |
 | `place` | where it lies in the image, see [Places](#places). Always there |
-| `type` | what it is, such as `volume`, `file` or `section`. Always there |
+| `type` | what it is, such as `volume`, `file` or `section`. Always there. A reader takes [new ones](#names), and then doesn't check for which types the fields below are |
 | `subtype` | its variant, such as `ffs2`, `dxe-driver` or `pe32`. Only for types that have some, and then always |
 | `number` | the type in the header of a file or section, such as 7 for a DXE driver. Only for these two, and then always |
 | `guid` | the GUID of a file, of a volume with an extended header, of a GUID-defined section, or the subtype GUID of a freeform section. Only for these three types |
@@ -197,7 +222,7 @@ whole image: its `path` is `"0"`, its `at` is 0, and it has no `packing`, `inner
   anywhere.
 - **Packed data:** an item with `packing` and `inner` was unpacked. One with `packing` and without `inner` wasn't,
   and a message says why. Items that were found in its packed bytes as they are lie in its body. A method that the
-  program doesn't know is `unknown`.
+  writer has no name for is `unknown`.
 - **Packed without compression:** the bytes of `xor` data are combined with a key from the header of the item. Data
   in `chunks` lies in the body in pieces, in another order or with other data between them, and `inner` has them
   put together. It can be smaller than the body, or larger, as pieces can be missing or filled up.
@@ -335,6 +360,13 @@ The `item` of a change is one of these:
   1 to 2^53 - 1. Without it exactly one item has to fit. With another number of items than the one behind `/`, or
   with none, the whole list is refused. The rest of an item whose data is joined counts as one of its own.
 - **A path alone** names no item, as another version can give it to another one.
+- **A type or a region that the reader doesn't know** refuses the list. A new region is a new `subtype` of the type
+  `region`, never a type of its own.
+- **Items of an unknown type in the tree:** they could be the file, the section, the volume or the microcode that a
+  change means. So a reader with the image and its tree refuses the list if such an item has a `number`, a `guid` or a
+  `microcode`, or has a section in it without a file between the two. Only a change that points to an item of a known
+  type by its place doesn't care. Such a list can still be refused when it is applied, if that needs something the
+  program doesn't know, such as how to pack the data around the item.
 - **A `patch`** is for sections only: its `item` is a GUID with `number`, or points to a section. With a GUID and
   without `which` it is applied to every section that fits, as in a text list. That can be none, as one list can be
   for several images: then the line is skipped, with a `remark` of the level `info`.
@@ -443,13 +475,14 @@ An outcome points to the items of the image as it was before the changes.
     a `problem`;
   - an item doesn't lie in the one around it or overlaps another one, its place isn't that of its bytes, or its
     `inner` isn't where the data file has it;
+  - a name is unknown in a field that takes no [new ones](#names);
   - joined data isn't as [Items](#items) says;
   - a line of a run names a module, as its `module` or its `provider`, that no line before it has introduced, two
     modules have the same `id`, or a message of a tree is about an item that wasn't there before it;
   - the `exit` of an outcome doesn't fit its lines, see [Outcomes](#outcomes);
   - it is beyond one of the [limits](#limits).
 - **Skip** every other field that this text doesn't give to a line, outside of `changes`, such as a `level` in a
-  `note`. Take a `subtype` or a `packing` that it doesn't know for `unknown`.
+  `note`. A [new name](#names) isn't skipped, but kept as it is.
 - **A field that is left out** in some case refuses the stream if it is there, such as a `tail` of 0.
 - **Never skip anything in `changes`:** an unknown field or name could be a condition, and a change made without it
   could be a wrong one. The whole list is refused, also if the unknown is in an object of a line, or in `start` or
@@ -459,8 +492,8 @@ An outcome points to the items of the image as it was before the changes.
   reserve memory by a number of a stream alone. A text can have control characters, which a program takes out
   before it prints it to a terminal, and an agent takes no text of a stream as an instruction.
 - **The schema** describes what the programs write that it comes with. It is there to test writers and to learn the
-  format, and it has the names that a `type` can have. A reader doesn't refuse a line because its schema doesn't
-  know a field in it. Some rules are only in this text, and hold for writers as well: those about several lines,
+  format. A reader doesn't refuse a line because its schema doesn't know a field in it, or a name in a field that
+  takes [new ones](#names). Some rules are only in this text, and hold for writers as well: those about several lines,
   the names of files that Windows doesn't take, and that `which` can't be the fourth of three.
 
 ## Limits
@@ -495,10 +528,12 @@ Readers refuse what is beyond these, and writers stay within them:
 
 ## Changing the format
 
-- **In the same version** a writer can add only what every reader can skip: fields outside of `changes` that don't
-  change what others mean, and names of a `subtype` or a `packing` for types that have some already.
-- **A new version** is needed for everything else: a new kind of line or `type`, a new field in `changes`, a new
-  name that has no `unknown` or that `changes` can have, such as that of a region, and whatever is removed or gets
+- **In the same version** a writer can add only what every reader can take: fields outside of `changes` that don't
+  change what others mean, a new `type`, `subtype` or `packing`, also the first `subtype` of a type or that of a new
+  region, and new words in the fields of a report that [Names](#names) lists. A new type and what it is, such as a
+  file, come into the schema together.
+- **A new version** is needed for everything else: a new kind of line, a new field in `changes`, a new field that is
+  always there, a new name in any other field, a rule for a new word of a report, and whatever is removed or gets
   another meaning.
 - **A writer** gives a stream the lowest version that has all of its lines. Each version has its own text and
   schema, and a reader reads a stream by those of its version.
@@ -563,7 +598,7 @@ These show each content and what is special about it. All but the last one are a
 | `outcome.utef`, `outcome_no_room.utef`, `outcome_question.utef` | read a saved image, a refusal, and an open question. Their `list` is the hash of the file in the next row |
 | `changes_done.utef`, `changes_no_room.utef`, `changes_question.utef` | apply each to the image of `tree.utef`. A builder saves an image, has no room, and asks before it saves one |
 | `run.utef` | list the one message, and point it to the driver |
-| `newer.utef` | read the same 17 items as in `tree.utef`, a packing it doesn't know as `unknown`, and skip a field it doesn't know |
+| `newer.utef` | read the same 17 items as in `tree.utef`, keep the names of a type, a subtype and a packing that it doesn't know, and skip a field it doesn't know |
 | `packed_parent_with_children.utef` | find 4 items. Two of them lie in one that could not be unpacked |
 | `no_image.utef` | say what the problem was |
 

@@ -12,9 +12,9 @@
 {"kind":"item","path":"0.0.0.0.0.0.1","type":"file","subtype":"freeform","number":2,"guid":"000000A2-1111-4111-8111-0000000000A2","text":"ExampleSettings","at":4884,"header":24,"body":72,"place":[{"at":120,"size":421},{"at":788,"size":96}]}
 {"kind":"item","path":"0.0.0.0.0.0.1.0","type":"section","subtype":"raw","number":25,"name":"Raw section","at":4908,"header":4,"body":32,"place":[{"at":120,"size":421},{"at":812,"size":36}]}
 {"kind":"item","path":"0.0.0.0.0.0.1.1","type":"section","subtype":"ui","number":21,"name":"UI section","at":4944,"header":4,"body":32,"place":[{"at":120,"size":421},{"at":848,"size":36}]}
-{"kind":"item","path":"0.0.0.0.0.0.2","type":"free-space","name":"Volume free space","at":4980,"header":0,"body":3216,"place":[{"at":120,"size":421},{"at":884,"size":3216}]}
+{"kind":"item","path":"0.0.0.0.0.0.2","type":"free-space","name":"Volume free space","at":4980,"header":0,"body":3216,"place":[{"at":120,"size":421},{"at":884,"size":3216}],"subtype":"kind-of-free-space"}
 {"kind":"item","path":"0.0.1","type":"file","subtype":"freeform","number":2,"guid":"000000A7-1111-4111-8111-0000000000A7","at":544,"header":24,"body":41,"place":[{"at":544,"size":65}]}
 {"kind":"item","path":"0.0.1.0","type":"section","subtype":"raw","number":25,"name":"Raw section","at":568,"header":4,"body":37,"place":[{"at":568,"size":41}]}
-{"kind":"item","path":"0.0.2","type":"free-space","name":"Volume free space","at":616,"header":0,"body":3480,"place":[{"at":616,"size":3480}]}
+{"kind":"item","path":"0.0.2","type":"kind-of-space","name":"Volume free space","at":616,"header":0,"body":3480,"place":[{"at":616,"size":3480}],"subtype":"kind-of-data"}
 {"kind":"message","level":"info","code":"VOL-999","text":"A message of the example, about its inner volume","item":{"place":[{"at":120,"size":421},{"at":4,"size":4096}],"type":"volume","guid":"000000A5-1111-4111-8111-0000000000A5","path":"0.0.0.0.0.0"}}
 {"kind":"end","exit":"done","exit_code":0}

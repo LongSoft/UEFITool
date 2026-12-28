@@ -1,0 +1,3 @@
+{"kind":"start","format":"utef","version":1,"content":"changes","program":"UEFITool","program_version":"9.9","image":{"sha256":"5489182cdf7d3d1cdaf5ee0745daa6b05f15c4c657b2a244b99a13d0cb708421","size":4096}}
+{"kind":"change","do":"keep","item":{"place":[{"at":120,"size":421},{"at":100,"size":686}],"type":"kind-of-file","guid":"000000A1-1111-4111-8111-0000000000A1"}}
+{"kind":"end"}

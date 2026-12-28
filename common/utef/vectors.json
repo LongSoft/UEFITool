@@ -1715,14 +1715,6 @@
       }
     ]
   },
-  "refused/subtype_on_none.utef": {
-    "data": "tree.utef.data",
-    "says": [
-      {
-        "accepted": false
-      }
-    ]
-  },
   "refused/text_over_limit.utef": {
     "tree": "tree.utef",
     "says": [
@@ -2022,6 +2014,16 @@
   },
   "changes_unchecked_without_image.utef": {
     "tree": "tree.utef",
+    "no-image": true,
+    "says": [
+      {
+        "accepted": true,
+        "content": "changes"
+      }
+    ]
+  },
+  "changes_new_type_without_image.utef": {
+    "tree": "new_type_without_number.utef",
     "no-image": true,
     "says": [
       {
@@ -2712,6 +2714,13 @@
       }
     ]
   },
+  "refused/outcome_old_error.utef": {
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
   "refused/two_inner_one_place.utef": {
     "says": [
       {
@@ -2725,6 +2734,351 @@
       {
         "accepted": true,
         "content": "outcome"
+      }
+    ]
+  },
+  "new_type_with_number.utef": {
+    "image": "tree.image",
+    "says": [
+      {
+        "accepted": true,
+        "content": "tree",
+        "items": 17
+      }
+    ]
+  },
+  "new_type_without_number.utef": {
+    "image": "tree.image",
+    "says": [
+      {
+        "accepted": true,
+        "content": "tree",
+        "items": 17
+      }
+    ]
+  },
+  "new_type_of_the_root.utef": {
+    "image": "tree.image",
+    "says": [
+      {
+        "accepted": true,
+        "content": "tree",
+        "items": 17
+      }
+    ]
+  },
+  "new_types_same_place.utef": {
+    "image": "tree.image",
+    "says": [
+      {
+        "accepted": true,
+        "content": "tree",
+        "items": 18
+      }
+    ]
+  },
+  "refused/new_type_twice_at_a_place.utef": {
+    "image": "tree.image",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "new_region.utef": {
+    "image": "tree.image",
+    "says": [
+      {
+        "accepted": true,
+        "content": "tree",
+        "items": 2
+      }
+    ]
+  },
+  "new_microcode.utef": {
+    "image": "tree.image",
+    "says": [
+      {
+        "accepted": true,
+        "content": "tree",
+        "items": 3
+      }
+    ]
+  },
+  "subtype_on_none.utef": {
+    "data": "tree.utef.data",
+    "says": [
+      {
+        "accepted": true,
+        "content": "tree",
+        "items": 17
+      }
+    ]
+  },
+  "finding_new_type.utef": {
+    "tree": "new_type_with_number.utef",
+    "image": "tree.image",
+    "says": [
+      {
+        "accepted": true,
+        "content": "findings",
+        "found": [
+          {
+            "line": 2,
+            "items": [
+              "0.0.0.0.0.0.0"
+            ]
+          },
+          {
+            "line": 3,
+            "items": [
+              "0.0.0.0.0.0.0"
+            ]
+          },
+          {
+            "line": 4,
+            "items": [
+              "0.0.0.0.0.0.0.1"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "changes_place_beside_new_type.utef": {
+    "tree": "new_type_with_number.utef",
+    "image": "tree.image",
+    "says": [
+      {
+        "accepted": true,
+        "content": "changes",
+        "found": [
+          {
+            "line": 2,
+            "items": [
+              "0.0.0.0.0.0.0.1"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "changes_new_region_by_place.utef": {
+    "tree": "new_region.utef",
+    "image": "tree.image",
+    "says": [
+      {
+        "accepted": true,
+        "content": "changes",
+        "found": [
+          {
+            "line": 2,
+            "items": [
+              "0.0"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "refused/changes_new_file_type.utef": {
+    "tree": "new_type_with_number.utef",
+    "image": "tree.image",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/changes_beside_new_type.utef": {
+    "tree": "new_type_with_number.utef",
+    "image": "tree.image",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/changes_section_in_new_type.utef": {
+    "tree": "new_type_without_number.utef",
+    "image": "tree.image",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/changes_new_type.utef": {
+    "tree": "new_type_with_number.utef",
+    "image": "tree.image",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/changes_new_region.utef": {
+    "tree": "new_region.utef",
+    "image": "tree.image",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/changes_microcode_new_type.utef": {
+    "tree": "new_microcode.utef",
+    "image": "tree.image",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/changes_microcode_beside_new_type.utef": {
+    "tree": "new_microcode.utef",
+    "image": "tree.image",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "outcome_new_words.utef": {
+    "says": [
+      {
+        "accepted": true,
+        "content": "outcome"
+      }
+    ]
+  },
+  "run_new_words.utef": {
+    "says": [
+      {
+        "accepted": true,
+        "content": "run"
+      }
+    ]
+  },
+  "outcome_new_risk_allowed.utef": {
+    "says": [
+      {
+        "accepted": true,
+        "content": "outcome"
+      }
+    ]
+  },
+  "outcome_new_risk_open.utef": {
+    "says": [
+      {
+        "accepted": true,
+        "content": "outcome"
+      }
+    ]
+  },
+  "refused/outcome_new_risk_open_and_done.utef": {
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/refusal_new_reason_with_error.utef": {
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/refusal_new_error_with_missing.utef": {
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/handler_new_how_with_guid.utef": {
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/call_new_ending_with_status.utef": {
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/call_new_ending_without_reason.utef": {
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "changes_beside_harmless_type.utef": {
+    "tree": "new_type_of_the_root.utef",
+    "image": "tree.image",
+    "says": [
+      {
+        "accepted": true,
+        "content": "changes",
+        "found": [
+          {
+            "line": 2,
+            "items": [
+              "0.0.0.0.0.0.0.1"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "new_type_with_number_only.utef": {
+    "image": "tree.image",
+    "says": [
+      {
+        "accepted": true,
+        "content": "tree",
+        "items": 4
+      }
+    ]
+  },
+  "new_type_with_guid_only.utef": {
+    "image": "tree.image",
+    "says": [
+      {
+        "accepted": true,
+        "content": "tree",
+        "items": 4
+      }
+    ]
+  },
+  "refused/changes_region_beside_new_type.utef": {
+    "tree": "new_type_with_number_only.utef",
+    "image": "tree.image",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/changes_volume_beside_new_type.utef": {
+    "tree": "new_type_with_guid_only.utef",
+    "image": "tree.image",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/new_type_with_name_and_guid.utef": {
+    "image": "tree.image",
+    "says": [
+      {
+        "accepted": false
       }
     ]
   }

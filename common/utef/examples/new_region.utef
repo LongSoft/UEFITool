@@ -1,0 +1,4 @@
+{"kind":"start","format":"utef","version":1,"content":"tree","program":"UEFITool","program_version":"9.9","image":{"sha256":"5489182cdf7d3d1cdaf5ee0745daa6b05f15c4c657b2a244b99a13d0cb708421","size":4096}}
+{"kind":"item","path":"0","type":"image","subtype":"intel","name":"Intel image","at":0,"header":0,"body":4096,"place":[{"at":0,"size":4096}]}
+{"kind":"item","path":"0.0","type":"region","subtype":"kind-of-region","name":"New region","at":0,"header":0,"body":4096,"place":[{"at":0,"size":4096}]}
+{"kind":"end","exit":"done","exit_code":0}

@@ -1,0 +1,4 @@
+{"kind":"start","format":"utef","version":1,"content":"run","program":"UEFITool","program_version":"9.9","image":{"sha256":"5489182cdf7d3d1cdaf5ee0745daa6b05f15c4c657b2a244b99a13d0cb708421","size":4096}}
+{"kind":"module","id":1,"role":"main"}
+{"kind":"call","module":1,"what":"entry","ending":"kind-of-word","reason":"It ended in a new way","status":"0x0"}
+{"kind":"end","exit":"done","exit_code":0}

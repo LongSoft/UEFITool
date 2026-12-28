@@ -1,0 +1,6 @@
+{"kind":"start","format":"utef","version":1,"content":"tree","program":"UEFIExtract","program_version":"9.9","image":{"sha256":"5489182cdf7d3d1cdaf5ee0745daa6b05f15c4c657b2a244b99a13d0cb708421","size":4096}}
+{"kind":"item","path":"0","type":"image","at":0,"header":0,"body":4096,"place":[{"at":0,"size":4096}],"subtype":"intel","name":"Intel image"}
+{"kind":"item","path":"0.0","type":"region","at":0,"header":0,"body":2048,"place":[{"at":0,"size":2048}],"subtype":"bios","name":"BIOS region"}
+{"kind":"item","path":"0.1","type":"volume","at":2048,"header":0,"body":1024,"place":[{"at":2048,"size":1024}],"subtype":"ffs2","guid":"000000A4-1111-4111-8111-0000000000A4"}
+{"kind":"item","path":"0.2","type":"kind-of-section","at":3072,"header":0,"body":64,"place":[{"at":3072,"size":64}],"number":16}
+{"kind":"end","exit":"done","exit_code":0}
