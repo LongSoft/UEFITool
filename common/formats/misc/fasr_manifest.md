@@ -111,6 +111,7 @@ whether the signature is valid, or why it isn't verified.
 | FASR-006 | error | PCR value ... of the FASR manifest at ... has hashes other than one SHA-256 | as for FASR-003 |
 | FASR-007 | error | PCR... of the FASR manifest at ... differs from the value its events give | one of them was changed |
 | FASR-008 | warning | Event ... of the FASR manifest at ... measures no volume of the image | the volume was changed, or the image doesn't have it |
+| FASR-009 | error | Signature of the FASR manifest at ... is invalid | the manifest was changed after it was signed |
 
 ## Not done yet
 

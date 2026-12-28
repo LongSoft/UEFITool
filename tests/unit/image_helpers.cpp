@@ -1287,6 +1287,23 @@ std::vector<INTEGRITY_RECORD> integrityOf(const TreeModel & model, const UModelI
     return integrity;
 }
 
+static void addResults(const TreeModel & model, const UINT8 mechanism, const UModelIndex & index,
+                       std::set<UINT8> & results)
+{
+    const std::vector<INTEGRITY_RECORD> records = integrityOf(model, index, mechanism);
+    for (size_t i = 0; i < records.size(); i++)
+        results.insert(records[i].result);
+    for (int i = 0; i < model.rowCount(index); i++)
+        addResults(model, mechanism, model.index(i, 0, index), results);
+}
+
+UINT8 commonResult(const TreeModel & model, const UINT8 mechanism, const UModelIndex & index)
+{
+    std::set<UINT8> results;
+    addResults(model, mechanism, index, results);
+    return results.size() == 1 ? *results.begin() : 0;
+}
+
 bool hasUnplacedHash(const TreeModel & model, const UModelIndex & item, const UINT8 mechanism, const UINT8 result)
 {
     const std::vector<INTEGRITY_RECORD> records = integrityOf(model, item, mechanism);

@@ -118,6 +118,42 @@ static std::string fasrManifest(const bool badPcr2, const std::vector<std::strin
     return header + pcrs + events + signatureSize + std::string(8, '\x30');
 }
 
+// The value of the signature of fasrManifest(false), with the hash and the test key of pkcs7TestSignature(false)
+static const char* const MANIFEST_SIGNATURE =
+    "BDF10857590D3CD83D87AB278CEF26856F92FEEB056044738BD71BE085FCAEE6459D921D613A8864DBBA4D8C5FC25D461A0165C7"
+    "01B072B7E87A5C4381FACD97D716A5C0C122FC7A9B12BC605FF9620D0BEE5E67A59D0CFD9F19EFF042939E94047ADCEC7C17183E"
+    "98D934B216EBBFE05D5AA944F52196541665036653D39869751268244713354F16319370C9E974336A747A56B96B67BDD4B2BAEC"
+    "F58FC1AABE58478F2CA788813A787848541D309A033CC2146271B983A7AC920AE124C474DB2B6D18D97B6D32E9D4102701C14D5B"
+    "F461BF3C6EC63560EAEBEC2945412731442076410C653E5533F631D4BD33F9E7DB8F64775E1B7813BD94AA84635BD8C1";
+
+TEST_CASE("The signature of a FASR manifest covers all in front of it, and a wrong one is an error")
+{
+    const std::string manifest = fasrManifest(false);
+    const std::string value = bytesOfHex(MANIFEST_SIGNATURE);
+    std::string signature = pkcs7TestSignature(false);
+    signature.replace(signature.size() - value.size(), value.size(), value);
+    std::string whole = manifest.substr(0, manifest.size() - 12) + std::string(4, '\0') + signature;
+    put(whole, manifest.size() - 12, signature.size(), 4);
+    for (int isChanged = 0; isChanged < 2; isChanged++) {
+        CAPTURE(isChanged);
+        if (isChanged)
+            whole[0x12]++; // The second of the build time
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(componentImage(whole)) == U_SUCCESS);
+        const UModelIndex item = firstItem(model, Types::FasrManifest);
+        REQUIRE(item.isValid());
+        const char* result = isChanged ? "\nSignature: invalid" : "\nSignature: valid";
+        CHECK(str(model.info(item)).find(result) != std::string::npos);
+        const std::string text =
+            str(usprintf("Signature of the FASR manifest at %Xh is invalid", model.base(item)));
+        CHECK(countMessages(parser, text, item) == (size_t)isChanged);
+        CHECK(commonResult(model, IntegrityMechanisms::FasrSignature) == integrityResultOf(!isChanged));
+        if (isChanged)
+            CHECK(messageLevel(parser, text) == MessageLevels::Error);
+    }
+}
+
 // A volume ending at 4 GB with the data at 60h and an OEM entry of the FIT that leads there
 static UByteArray fasrImage(const std::string & data)
 {

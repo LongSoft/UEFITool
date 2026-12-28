@@ -35,6 +35,7 @@ enum FasrMessage {
     PcrHashesUnknown = MessageFormats::Fasr + 6,
     PcrValueDiffers = MessageFormats::Fasr + 7,
     MeasuredVolumeMissing = MessageFormats::Fasr + 8,
+    SignatureInvalid = MessageFormats::Fasr + 9,
 };
 }
 

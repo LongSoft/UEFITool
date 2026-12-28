@@ -114,17 +114,18 @@ static UByteArray sha1Of(const UByteArray & data)
     return hashOf(TCG_HASH_ALGORITHM_ID_SHA1, data);
 }
 
-static void addRecordFields(ItemInfo & info, const UByteArray & data, const LENOVO_TCPA_BLOCK_HEADER & block)
+// Returns whether nothing is wrong with the hash of the version, the only one that is verified here
+static bool addRecordFields(ItemInfo & info, const UByteArray & data, const LENOVO_TCPA_BLOCK_HEADER & block)
 {
     const ByteReader reader(data);
     LENOVO_TCPA_HASH_RECORD hashRecord;
     if (!reader.read(0, hashRecord))
-        return;
+        return true;
     const UINT8 type = hashRecord.Header.Type;
     info.hex("Record type", type, 2);
     info.hex("Record index", hashRecord.Header.Index, 2);
     if (type == LENOVO_TCPA_RECORD_EMPTY || isSignatureRecord(hashRecord.Header))
-        return;
+        return true;
 
     const char* const sha1 = reinterpret_cast<const char*>(hashRecord.Sha1);
     info.text("SHA-1 hash", hexBytes(std::string(sha1, SHA1_HASH_SIZE)));
@@ -135,13 +136,16 @@ static void addRecordFields(ItemInfo & info, const UByteArray & data, const LENO
     }
     if (type == LENOVO_TCPA_RECORD_OTHER && hashRecord.Header.Index == LENOVO_TCPA_INDEX_VERSION) {
         const UByteArray version(block.Version, sizeof(block.Version));
-        info.result("Hash", sha1Of(version) == UByteArray(sha1, SHA1_HASH_SIZE));
+        const bool isValid = sha1Of(version) == UByteArray(sha1, SHA1_HASH_SIZE);
+        info.result("Hash", isValid);
+        return isValid;
     }
     LENOVO_TCPA_MICROCODE_RECORD microcode;
     if (type == LENOVO_TCPA_RECORD_MICROCODE && reader.read(0, microcode)) {
         info.text("Date", usprintf("%02X.%02X.%04X", microcode.DateDay, microcode.DateMonth, microcode.DateYear));
         info.hex("CPU signature", microcode.ProcessorSignature, 8);
     }
+    return true;
 }
 
 USTATUS parseLenovoTcpaBlock(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
@@ -167,9 +171,12 @@ USTATUS parseLenovoTcpaBlock(ParserContext & context, const UByteArray & data, c
     while (readRecordHeader(reader, offset, record)) {
         const UByteArray body = data.mid((int)offset, record.Size);
         ItemInfo recordInfo;
-        addRecordFields(recordInfo, body, header);
-        model->addItem(offset, Types::LenovoTcpaRecord, 0, recordName(record), UString(), recordInfo.toString(),
-                       UByteArray(), body, UByteArray(), index);
+        const bool isValid = addRecordFields(recordInfo, body, header);
+        const UModelIndex item = model->addItem(offset, Types::LenovoTcpaRecord, 0, recordName(record), UString(),
+                                                recordInfo.toString(), UByteArray(), body, UByteArray(), index);
+        if (!isValid)
+            context.msgError(TcpaMessages::VersionHashInvalid,
+                             UString("Version hash of the Lenovo TCPA block is invalid"), item);
         offset += record.Size;
     }
     context.verifyLater(ItemLists::LenovoTcpaBlocks, index);

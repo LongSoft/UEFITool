@@ -85,12 +85,17 @@ static UByteArray imageWith(const std::string & block)
     return imageWithControllerFirmware(bytes);
 }
 
-static std::string infoOf(const std::string & block)
+// The info of the block, which has a message when the hash of its hardware ID is wrong
+static std::string infoOf(const std::string & block, const bool isHashInvalid = false)
 {
     TreeModel model;
     FfsParser parser(&model);
     REQUIRE(parser.parse(imageWith(block)) == U_SUCCESS);
     REQUIRE(countItems(model, Types::VbootGbb) == 1);
+    const std::string text = "Hardware ID hash of the Google binary block is invalid";
+    CHECK(countMessages(parser, text, firstItem(model, Types::VbootGbb)) == (size_t)isHashInvalid);
+    if (isHashInvalid)
+        CHECK(messageLevel(parser, text) == MessageLevels::Error);
     return str(model.info(firstItem(model, Types::VbootGbb))) + "\n";
 }
 
@@ -125,7 +130,8 @@ TEST_CASE("Pictures, a wrong hash of the hardware ID, and a version without this
 {
     std::string changed = rootKeyBlock();
     changed[ID_OFFSET] = 'X';
-    CHECK(infoOf(changed).find("Hardware ID: XOARD TEST 1234\nHardware ID hash: invalid") != std::string::npos);
+    CHECK(infoOf(changed, true).find("Hardware ID: XOARD TEST 1234\nHardware ID hash: invalid")
+          != std::string::npos);
     put(changed, offsetof(VBOOT_GBB_HEADER, MinorVersion), 1, 2);
     CHECK(infoOf(changed).find("Hardware ID hash") == std::string::npos);
 

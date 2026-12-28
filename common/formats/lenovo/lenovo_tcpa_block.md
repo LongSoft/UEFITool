@@ -82,7 +82,9 @@ version is "invalid". The signatures aren't verified.
 
 ## Messages
 
-None.
+| Number | Level | Message | Meaning |
+|--------|-------|---------|---------|
+| TCPA-001 | error | Version hash of the Lenovo TCPA block is invalid | the version in the header was changed |
 
 ## Decisions
 

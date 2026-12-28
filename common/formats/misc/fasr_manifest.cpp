@@ -329,6 +329,10 @@ USTATUS parseFasrManifest(ParserContext & context, const UByteArray & data, cons
         context.model->addItem(localOffset, Types::FasrManifest, 0, UString("FASR manifest"), UString(),
                                info.lines(), data.left(headerSize), data.mid(headerSize), UByteArray(), parent);
     context.addOwnProtection(item, protection);
+    if (protection.result == IntegrityResults::Invalid)
+        context.msgError(FasrMessages::SignatureInvalid,
+                         usprintf("Signature of the FASR manifest at %Xh is invalid", context.model->base(item)),
+                         item);
     if (isComplete(manifest)) {
         context.securityInfo += manifestText(context, manifest, computed, item);
         context.verifyLater(ItemLists::FasrManifests, item);

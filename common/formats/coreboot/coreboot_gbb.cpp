@@ -22,6 +22,7 @@
 #include "../../types.h"
 #include "../../utility.h"
 #include "../formats.h"
+#include "coreboot_vboot.h"
 
 namespace {
 
@@ -141,12 +142,14 @@ USTATUS parseVbootGbb(ParserContext & context, const UByteArray & data, const UI
     info.text("Version", usprintf("%u.%u", header.MajorVersion, header.MinorVersion));
     addFlagsInfo(header.Flags, info);
     info.text("Hardware ID", hardwareId);
+    bool isHashValid = true;
     if (header.MinorVersion >= VBOOT_GBB_HASH_VERSION) {
         const std::string text(field.constData(), (size_t)field.size());
         const UByteArray hash =
             hashOf(TCG_HASH_ALGORITHM_ID_SHA256, field.left((int)text.substr(0, text.find('\0')).size()));
         const UByteArray stored(reinterpret_cast<const char*>(header.HardwareIdHash), SHA256_HASH_SIZE);
-        info.result("Hardware ID hash", hash == stored);
+        isHashValid = hash == stored;
+        info.result("Hardware ID hash", isHashValid);
     }
     addKeyInfo("Root key algorithm", "Root key version", gbb.rootKey, info);
     if (header.PicturesSize != 0)
@@ -154,7 +157,11 @@ USTATUS parseVbootGbb(ParserContext & context, const UByteArray & data, const UI
     addKeyInfo("Recovery key algorithm", "Recovery key version", gbb.recoveryKey, info);
 
     const int headerSize = sizeof(header);
-    context.model->addItem(localOffset, Types::VbootGbb, 0, UString("Google binary block"), hardwareId,
-                           info.toString(), data.left(headerSize), data.mid(headerSize), UByteArray(), parent);
+    const UModelIndex index =
+        context.model->addItem(localOffset, Types::VbootGbb, 0, UString("Google binary block"), hardwareId,
+                               info.toString(), data.left(headerSize), data.mid(headerSize), UByteArray(), parent);
+    if (!isHashValid)
+        context.msgError(VbootMessages::HardwareIdHashInvalid,
+                         UString("Hardware ID hash of the Google binary block is invalid"), index);
     return U_SUCCESS;
 }

@@ -85,6 +85,7 @@ as covered.
 | VBOOT-001 | error | Signature of the verified boot block is invalid | the preamble changed |
 | VBOOT-002 | error | Signature of the firmware in ... is invalid | the files changed |
 | VBOOT-003 | error | The verified boot block isn't signed with the root key | the key block or the root key changed |
+| VBOOT-004 | error | Hardware ID hash of the Google binary block is invalid | the ID was changed without its hash, see [coreboot_gbb.md](coreboot_gbb.md) |
 
 ## Decisions
 

@@ -72,7 +72,8 @@ the root key itself.
 
 ## Messages
 
-None of its own. A key block that the root key didn't sign gets VBOOT-003.
+VBOOT-004 for a wrong hash of the hardware ID, and VBOOT-003 for a key block that the root key didn't sign. Both are listed
+in [coreboot_vboot.md](coreboot_vboot.md).
 
 ## Not done yet
 

@@ -312,6 +312,8 @@ std::string storedHashes(const TreeModel & model, const UModelIndex & item, cons
 // Those of one mechanism
 std::vector<INTEGRITY_RECORD> integrityOf(const TreeModel & model, const UModelIndex & index,
                                           const UINT8 mechanism);
+// The result that all records of a mechanism on an item and below it have, or 0 without one or if they differ
+UINT8 commonResult(const TreeModel & model, const UINT8 mechanism, const UModelIndex & index = UModelIndex());
 // Whether the item has one signature block record for each of its signatures, at this offset from its start and of
 // this size, and shows as covered in full with this result
 bool isCoveredBySignature(const TreeModel & model, const UModelIndex & index, const UINT32 blockOffset,

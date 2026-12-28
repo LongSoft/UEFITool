@@ -17,11 +17,18 @@
 
 #include "../../basetypes.h"
 #include "../../crypto/sha1.h"
+#include "../../messages.h"
 #include "../../treemodel.h"
 #include "../../ubytearray.h"
 
 struct ParserContext;
 struct RawAreaSearch;
+
+namespace TcpaMessages {
+enum TcpaMessage {
+    VersionHashInvalid = MessageFormats::Tcpa + 1,
+};
+}
 
 // Make sure we use right packing rules
 #pragma pack(push, 1)

@@ -100,6 +100,7 @@ enum MessageFormat {
     Vboot = 63 * MESSAGES_PER_FORMAT,
     Qualcomm = 64 * MESSAGES_PER_FORMAT,
     Var2 = 65 * MESSAGES_PER_FORMAT,
+    Tcpa = 66 * MESSAGES_PER_FORMAT,
 };
 }
 

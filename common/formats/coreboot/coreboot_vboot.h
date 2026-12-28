@@ -31,6 +31,7 @@ enum VbootMessage {
     PreambleSignatureInvalid = MessageFormats::Vboot + 1,
     FilesSignatureInvalid = MessageFormats::Vboot + 2,
     KeyBlockSignatureInvalid = MessageFormats::Vboot + 3,
+    HardwareIdHashInvalid = MessageFormats::Vboot + 4,
 };
 }
 

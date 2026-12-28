@@ -250,6 +250,9 @@ TEST_CASE("A wrong version hash of a TCPA block is invalid")
     REQUIRE(parser.parse(toBytes(volumeWith('a') + block("BBLK", records))) == U_SUCCESS);
     const std::vector<std::string> expected = { "Version hash: invalid", "Empty record" };
     CHECK(results(model, firstItem(model, Types::LenovoTcpaBlock)) == expected);
+    const std::string text = "Version hash of the Lenovo TCPA block is invalid";
+    REQUIRE(countMessages(parser, text, firstItem(model, Types::LenovoTcpaRecord)) == 1);
+    CHECK(messageLevel(parser, text) == MessageLevels::Error);
 }
 
 TEST_CASE("Data that only starts like a TCPA block is none")

@@ -16,6 +16,7 @@
 #include "unit_tests.h"
 #include "../../common/messages.h"
 #include "../../common/formats/intel/intel_pfr.h"
+#include "../../common/formats/lenovo/lenovo_tcpa_block.h"
 #include "../../common/formats/uefi/uefi_section.h"
 
 namespace {
@@ -25,6 +26,7 @@ TEST_CASE("A message number is shown as the letters of its format and three digi
     CHECK(str(messageNumberToUString(PfrMessages::ContentHashInvalid)) == "PFR-001");
     CHECK(str(messageNumberToUString(ImageMessages::NestedTooDeep)) == "IMG-001");
     CHECK(str(messageNumberToUString(SectionMessages::Crc32Invalid)) == "SEC-011");
+    CHECK(str(messageNumberToUString(TcpaMessages::VersionHashInvalid)) == "TCPA-001");
 }
 
 TEST_CASE("A number outside of the blocks of the formats is still shown")
