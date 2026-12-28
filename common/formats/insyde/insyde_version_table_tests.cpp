@@ -87,7 +87,7 @@ TEST_CASE("Insyde's version table is an item that ends at the blank bytes which 
         CHECK(model.fullSize(index) == cases[i].size);
         const std::string info = str(model.info(index));
         CHECK(info.find("Version: F.37\nProduct: SharkBay7\nCore version: CCB.03.52.31.\n"
-                        "Build date: 03.04.2014 16:57:25\n")
+                        "Build date: 2014-04-03 16:57:25\n")
               != std::string::npos);
         CHECK((info.find("ESRT GUID: B5F7DCC1-568C-50F8-A4DD-E39D1F93FDA1\nESRT version: 307h (775)\n")
                != std::string::npos)
@@ -104,9 +104,9 @@ TEST_CASE("Insyde's version table shows its release date, in BCD or in binary, a
         std::string microcode; // Start and size of the second area of $BME$
         const char* microcodeLine;
     } cases[] = {
-        { "\x14\x04\x04", "Release date: 04.04.2014\n", std::string("\0\x20\x2A\0\0\0\x02\0", 8),
+        { "\x14\x04\x04", "Release date: 2014-04-04\n", std::string("\0\x20\x2A\0\0\0\x02\0", 8),
           "Microcode area: 002A2000h-002C1FFFh\n" },
-        { "\x0D\x0A\x07", "Release date: 07.10.2013\n", std::string(8, '\0'), "Microcode area: none\n" },
+        { "\x0D\x0A\x07", "Release date: 2013-10-07\n", std::string(8, '\0'), "Microcode area: none\n" },
         { "\xFF\xFF\xFF", "", std::string(8, '\0'), "Microcode area: none\n" },
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
@@ -119,7 +119,7 @@ TEST_CASE("Insyde's version table shows its release date, in BCD or in binary, a
         REQUIRE(parser.parse(imageWithControllerFirmware(table + std::string(0x80, '\xFF'))) == U_SUCCESS);
         REQUIRE(countItems(model, Types::InsydeVersionTable) == 1);
         const std::string info = str(model.info(firstItem(model, Types::InsydeVersionTable))) + "\n";
-        CHECK(info.find("Build date: 03.04.2014 16:57:25\n" + std::string(cases[i].dateLine) + "ESRT GUID")
+        CHECK(info.find("Build date: 2014-04-03 16:57:25\n" + std::string(cases[i].dateLine) + "ESRT GUID")
               != std::string::npos);
         CHECK(info.find(std::string("Table area: 00001000h-00001FFFh\n") + cases[i].microcodeLine)
               != std::string::npos);

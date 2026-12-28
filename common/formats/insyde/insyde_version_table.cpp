@@ -94,8 +94,8 @@ static void addBuildDate(ItemInfo & info, const INSYDE_VERSION_TABLE & table)
         || !isBcd(table.Date[2], 0x01, BCD_LAST_DAY))
         return;
     info.text("Build date",
-              usprintf("%02X.%02X.20%02X %02X:%02X:%02X", table.Date[2], table.Date[1], table.Date[0],
-                       table.Time[0], table.Time[1], table.Time[2]));
+              bcdDateText(BCD_CENTURY | table.Date[0], table.Date[1], table.Date[2])
+                  + usprintf(" %02X:%02X:%02X", table.Time[0], table.Time[1], table.Time[2]));
 }
 
 static void addReleaseDate(ItemInfo & info, const UByteArray & data)
@@ -106,13 +106,13 @@ static void addReleaseDate(ItemInfo & info, const UByteArray & data)
     if (offset == std::string::npos || !ByteReader(data).read((UINT64)offset + name.size(), date))
         return;
     if (isBcdDate(date.Day, date.Month, date.Year, 0, INSYDE_VERSION_TABLE_BCD_LAST_YEAR)) {
-        info.text("Release date", usprintf("%02X.%02X.20%02X", date.Day, date.Month, date.Year));
+        info.text("Release date", bcdDateText(BCD_CENTURY | date.Year, date.Month, date.Day));
         return;
     }
     const bool binaryMonth = date.Month >= 1 && date.Month <= INSYDE_VERSION_TABLE_LAST_MONTH;
     const bool binaryDay = date.Day >= 1 && date.Day <= INSYDE_VERSION_TABLE_LAST_DAY;
     if (date.Year <= INSYDE_VERSION_TABLE_LAST_YEAR && binaryMonth && binaryDay)
-        info.text("Release date", usprintf("%02u.%02u.20%02u", date.Day, date.Month, date.Year));
+        info.text("Release date", dateText(INSYDE_VERSION_TABLE_CENTURY + date.Year, date.Month, date.Day));
 }
 
 // An area without a size has no place, and one that runs past 4 GB is none of the flash

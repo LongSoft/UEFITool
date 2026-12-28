@@ -28,7 +28,7 @@ Its info:
 ```
 Platform: M71
 BIOS version: 01.09.02
-Date: 21.08.2026
+Date: 2026-08-21
 Revision: 0123456789abcdef0123456789abcdef01234567
 Variable store: address FF990000h, size 3E000h
 FTW store: address FF9CE000h, size 2000h

@@ -198,7 +198,11 @@ UModelIndex addMeManifest(ParserContext & context, const UINT32 offset, const UI
     info.hex("Header version", manifestHeader.HeaderVersion);
     info.hex("Flags", manifestHeader.Flags, 8);
     info.hex("Vendor", manifestHeader.Vendor);
-    info.hex("Date", manifestHeader.Date);
+    const UString date = bcdDateText(manifestHeader.Date);
+    if (date.isEmpty())
+        info.hex("Date", manifestHeader.Date);
+    else
+        info.text("Date", date);
     info.size("Size", manifestSize);
     info.text("Version",
               usprintf("%u.%u.%u.%u", manifestHeader.VersionMajor, manifestHeader.VersionMinor,

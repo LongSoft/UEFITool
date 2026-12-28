@@ -112,7 +112,7 @@ static std::string updateWithoutSizes()
     return update;
 }
 
-static const char plainFields[] = "Date: 15.06.2020\nCPU signature: 000906A3h\nRevision: 00000000h\n"
+static const char plainFields[] = "Date: 2020-06-15\nCPU signature: 000906A3h\nRevision: 00000000h\n"
                                   "Minimal update revision: 00000000h\nCPU platform ID: 00000000h\n";
 
 TEST_CASE("The info of an Intel microcode update has the fields of its header")

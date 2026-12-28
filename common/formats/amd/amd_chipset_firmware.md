@@ -37,7 +37,7 @@ The info of the last one:
 
 ```
 Chip: 3308A
-Date: 25.12.2023
+Date: 2023-12-25
 Checksum: 00B891DCh, valid
 ```
 

@@ -30,9 +30,9 @@ Version: 1
 Room for the log: F00h (3840)
 Records: 10
 Updates: 3
-Update: 07.12.2024 13:03:15, 08A3D.BIN, F.18 -> F.22
+Update: 2024-12-07 13:03:15, 08A3D.BIN, F.18 -> F.22
 Update: invalid date, 08924F06 -> 08924F30
-Update: 31.01.2025 00:00:59
+Update: 2025-01-31 00:00:59
 ```
 
 ## Layout

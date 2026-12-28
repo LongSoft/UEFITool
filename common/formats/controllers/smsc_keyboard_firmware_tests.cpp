@@ -71,7 +71,7 @@ TEST_CASE("The two blocks of SMSC keyboard controller firmware in HP laptops are
     CHECK(model.text(second) == UString("patek"));
     CHECK(model.bodySize(second) == 0xFB5C);
     CHECK(str(model.info(second))
-              .find("Project: patek\nBuild date: 02.09.2009\nCode size: FB5Ch (64348)\nCode checksum: ")
+              .find("Project: patek\nBuild date: 2009-09-02\nCode size: FB5Ch (64348)\nCode checksum: ")
           != std::string::npos);
     CHECK(str(model.info(second)).find("h, valid") != std::string::npos);
     CHECK(ParserInvariants(&model).verify(image).empty());

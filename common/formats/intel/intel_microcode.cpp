@@ -171,7 +171,7 @@ USTATUS addIntelMicrocode(ParserContext & context, const UByteArray & data, cons
     const INTEL_MICROCODE_HEADER & header = update.header;
     const UINT32 checksum = header.Checksum + checksumOf(update.bytes);
     ItemInfo info;
-    info.text("Date", usprintf("%02X.%02X.%04x", header.DateDay, header.DateMonth, header.DateYear));
+    info.text("Date", bcdDateText(header.DateYear, header.DateMonth, header.DateDay));
     info.hex("CPU signature", header.ProcessorSignature, 8);
     info.hex("Revision", header.UpdateRevision, 8);
     info.hex("Minimal update revision", header.UpdateRevisionMin, 8);
@@ -263,6 +263,6 @@ USTATUS intelMicrocodeFitInfo(const ByteReader & reader, const UINT64 offset, It
         return U_INVALID_MICROCODE;
     info.hex("CPU signature", header.ProcessorSignature, 8);
     info.hex("Revision", header.UpdateRevision, 8);
-    info.text("Date", usprintf("%02X.%02X.%04X", header.DateDay, header.DateMonth, header.DateYear));
+    info.text("Date", bcdDateText(header.DateYear, header.DateMonth, header.DateDay));
     return U_SUCCESS;
 }

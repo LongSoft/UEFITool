@@ -209,6 +209,22 @@ TEST_CASE("A byte is a decimal number between two others, or not")
     CHECK_FALSE(isBcdDate(0x01, 0x01, 0x201A, 0x1990, 0x2049));
 }
 
+TEST_CASE("Dates are shown with the year first, from plain numbers and from decimal digits")
+{
+    CHECK(str(dateText(2026, 12, 31)) == "2026-12-31");
+    CHECK(str(dateText(987, 1, 2)) == "0987-01-02");
+    CHECK(str(bcdDateText(0x2026, 0x12, 0x31)) == "2026-12-31");
+    CHECK(str(bcdDateText(BCD_CENTURY | 0x07, 0x01, 0x02)) == "2007-01-02");
+    CHECK(str(bcdDateText(0x20000101)) == "2000-01-01");
+    CHECK(str(bcdDateText(0x20991231)) == "2099-12-31");
+    const UINT32 noDates[] = { 0,          0x19991231, 0x21000101, 0x20261301,
+                               0x20260132, 0x20260100, 0x202A0101, UINT32_MAX };
+    for (const UINT32 date : noDates) {
+        CAPTURE(date);
+        CHECK(bcdDateText(date).isEmpty());
+    }
+}
+
 TEST_CASE("characters that a file name can't hold everywhere become underscores")
 {
     // A control character and DEL, in octal, which ends after three digits

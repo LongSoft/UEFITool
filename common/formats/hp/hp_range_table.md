@@ -35,7 +35,7 @@ The text is the platform and the version of the BIOS. Its info:
 Version: 1
 Platform: M71
 BIOS version: 01.31
-Date: 24.02.2020
+Date: 2020-02-24
 Table signature: valid
 Signature 1: valid
 Signature 2: valid

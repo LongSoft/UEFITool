@@ -69,7 +69,7 @@ static ItemInfo signatureInfo(const HP_HASH_TABLE_SIGNATURE_HEADER & header)
     ItemInfo info;
     info.text("Platform", fieldText(header.Platform, sizeof(header.Platform)));
     info.text("BIOS version", biosVersion(header));
-    info.text("Date", usprintf("%02u.%02u.%04u", header.Day, header.Month, header.Year));
+    info.text("Date", dateText(header.Year, header.Month, header.Day));
     info.text("Revision", fieldText(header.Revision, sizeof(header.Revision)));
     for (size_t i = 0; i < HP_HASH_TABLE_SIGNATURE_STORES; i++) {
         const HP_RANGE & store = header.Stores[i];

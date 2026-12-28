@@ -117,11 +117,6 @@ UINT32 intelAcmSize(RawAreaSearch & search, const UINT32 offset)
     return acm.size;
 }
 
-static UString dateText(const INTEL_ACM_HEADER & header)
-{
-    return usprintf("%02X.%02X.%04X", header.DateDay, header.DateMonth, header.DateYear);
-}
-
 struct AcmSignature {
     rsa_signature_check check;
     UINT16 algorithm;        // Of the hash that is signed
@@ -297,7 +292,7 @@ USTATUS parseIntelAcm(ParserContext & context, const UByteArray & data, const UI
     info.hex("Header version", header.HeaderVersion, 8);
     info.hex("Chipset ID", header.ChipsetId, 4);
     info.hex("Flags", header.Flags, 4);
-    info.text("Date", dateText(header));
+    info.text("Date", bcdDateText(header.DateYear, header.DateMonth, header.DateDay));
     info.hex("ACM SVN", header.AcmSvn, 4);
     info.hex("SE SVN", header.SeSvn, 4);
     info.hex("Entry point", header.EntryPoint, 8);
@@ -427,7 +422,7 @@ static UString headerText(const INTEL_ACM_HEADER & header)
     info.hex("Chipset ID", header.ChipsetId, 4);
     info.hex("Flags", header.Flags, 4);
     info.hex("Module vendor", header.ModuleVendor, 4);
-    info.text("Date", dateText(header));
+    info.text("Date", bcdDateText(header.DateYear, header.DateMonth, header.DateDay));
     info.hex("Module size", header.ModuleSize * (UINT32)sizeof(UINT32), 8);
     info.hex("ACM SVN", header.AcmSvn, 4);
     info.hex("SE SVN", header.SeSvn, 4);
@@ -480,7 +475,7 @@ USTATUS showIntelAcm(ParserContext & context, const UByteArray & data, const UIN
     info.hex("Local offset", offset, 8);
     info.hex("Entry point", header.EntryPoint, 8);
     info.hex("ACM SVN", header.AcmSvn, 4);
-    info.text("Date", dateText(header));
+    info.text("Date", bcdDateText(header.DateYear, header.DateMonth, header.DateDay));
     // A module that is an item was verified when the item was made, with its message
     const AcmSignature signature = verifyRsaSignature(context, acm, module);
     addSignatureLine(info, signature, "RSA signature");

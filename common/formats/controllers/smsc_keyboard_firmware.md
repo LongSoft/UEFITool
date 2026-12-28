@@ -28,7 +28,7 @@ The info of the second one, which is HP's main firmware:
 
 ```
 Project: patek
-Build date: 02.09.2009
+Build date: 2009-09-02
 Code size: FCFCh (64764)
 Code checksum: 10B4h, valid
 ```

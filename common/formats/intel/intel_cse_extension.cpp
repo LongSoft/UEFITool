@@ -827,7 +827,7 @@ static UINT32 cpdExtensionEntry(const UINT32 type, const bool inMetadata, const 
             }
             name = usprintf("Chunk %u", entry.Chunk);
             info.size("Size", entry.Size);
-            info.text("Date", usprintf("%04X-%02X-%02X", entry.Year, entry.Month, entry.Day));
+            info.text("Date", bcdDateText(entry.Year, entry.Month, entry.Day));
             info.text("Hash", cpdHashToUstring(entries, offset + (UINT32)sizeof(entry), hashSize, false));
             return (UINT32)sizeof(entry) + hashSize + CpdExtAntiCloningSkuIdEntryTailSize;
         }

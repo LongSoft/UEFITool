@@ -59,6 +59,7 @@ static void checkTaggedMicrocode(const TreeModel & model, const UModelIndex & pa
     CHECK(model.type(plain) == Types::AmdMicrocode);
     CHECK(model.header(plain).isEmpty());
     CHECK(str(model.info(plain)).find("Tag") == std::string::npos);
+    CHECK(str(model.info(plain)).find("Date: 2014-12-09\n") != std::string::npos);
     CHECK(model.type(model.index(3, 0, parent)) == Types::Padding);
 }
 

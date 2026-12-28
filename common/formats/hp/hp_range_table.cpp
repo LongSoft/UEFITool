@@ -183,7 +183,7 @@ USTATUS parseHpRangeTable(ParserContext & context, const UByteArray & data, cons
     info.number("Version", table.start.Version);
     info.text("Platform", platform);
     info.text("BIOS version", version);
-    info.text("Date", usprintf("%02u.%02u.%04u", table.header.Day, table.header.Month, table.header.Year));
+    info.text("Date", dateText(table.header.Year, table.header.Month, table.header.Day));
     const UINT32 rangesOffset = offsetof(HP_RANGE_TABLE_START, Ranges);
     const UModelIndex index =
         model->addItem(localOffset, Types::HpRangeTable, 0, UString("HP signed range table"),

@@ -175,6 +175,7 @@ TEST_CASE("A TCPA block shows its records, and the hashes cover the ranges and m
         "Empty record"
     };
     CHECK(results(model, cpuBlock) == cpuResults);
+    CHECK(str(model.info(model.index(0, 0, cpuBlock))).find("\nDate: 2020-06-15\n") != std::string::npos);
     CHECK(str(model.info(model.index(0, 0, mainBlock))).find("\nBase of the range: 1000h\n") != std::string::npos);
 
     const std::vector<INTEGRITY_RECORD> ranges = integrityOf(model, mainBlock);

@@ -84,7 +84,8 @@ static void addBuildTime(const std::string & time, ItemInfo & info)
     const UINT8 minute = numbers[4];
     const bool isDate = isBcd(month, 0x01, BCD_LAST_MONTH) && isBcd(day, 0x01, BCD_LAST_DAY);
     if (isDate && isBcd(hour, 0, BCD_LAST_HOUR) && isBcd(minute, 0, BCD_LAST_MINUTE))
-        info.text("Build time", usprintf("%02X.%02X.20%02X %02X:%02X", day, month, numbers[0], hour, minute));
+        info.text("Build time",
+                  bcdDateText(BCD_CENTURY | numbers[0], month, day) + usprintf(" %02X:%02X", hour, minute));
 }
 
 static void addFields(std::string text, ItemInfo & info)

@@ -94,6 +94,26 @@ bool isBcdDate(const UINT8 day, const UINT8 month, const UINT16 year, const UINT
         && isBcd((UINT8)year, 0, lastNumber);
 }
 
+UString dateText(const UINT32 year, const UINT8 month, const UINT8 day)
+{
+    return usprintf("%04u-%02u-%02u", year, month, day);
+}
+
+UString bcdDateText(const UINT16 year, const UINT8 month, const UINT8 day)
+{
+    return usprintf("%04X-%02X-%02X", year, month, day);
+}
+
+UString bcdDateText(const UINT32 date)
+{
+    const UINT16 year = (UINT16)(date >> 16);
+    const UINT8 month = (UINT8)(date >> 8);
+    const UINT8 day = (UINT8)date;
+    if (!isBcdDate(day, month, year, BCD_CENTURY, BCD_CENTURY | BCD_LAST_BYTE))
+        return UString();
+    return bcdDateText(year, month, day);
+}
+
 UString paddedString(const CHAR8* chars, const UINT32 size)
 {
     std::string text;
@@ -107,8 +127,8 @@ UString paddedString(const CHAR8* chars, const UINT32 size)
 
 UString efiTimeToUString(const EFI_TIME & time)
 {
-    return usprintf("%04u-%02u-%02uT%02u:%02u:%02u.%u", time.Year, time.Month, time.Day, time.Hour, time.Minute,
-                    time.Second, time.Nanosecond);
+    return dateText(time.Year, time.Month, time.Day)
+        + usprintf("T%02u:%02u:%02u.%u", time.Hour, time.Minute, time.Second, time.Nanosecond);
 }
 
 UString fieldText(const char* field, const size_t size)

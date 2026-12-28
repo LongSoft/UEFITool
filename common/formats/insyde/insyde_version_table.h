@@ -74,7 +74,8 @@ typedef struct INSYDE_VERSION_TABLE_DATE_ {
     UINT8 Day;
 } INSYDE_VERSION_TABLE_DATE;
 
-// The last year of the century in BCD and in binary, the last month and the last day of a month
+// The first year of the century, its last one in BCD and in binary, the last month and the last day of a month
+#define INSYDE_VERSION_TABLE_CENTURY       2000
 #define INSYDE_VERSION_TABLE_BCD_LAST_YEAR 0x99
 #define INSYDE_VERSION_TABLE_LAST_YEAR     99
 #define INSYDE_VERSION_TABLE_LAST_MONTH    12

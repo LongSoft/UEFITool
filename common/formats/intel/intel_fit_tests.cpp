@@ -826,7 +826,7 @@ TEST_CASE("A FIT in a raw area is a table with an item for each entry")
     const std::string entryInfo = fitEntryInfo(model, 1);
     CHECK(entryInfo.find("\nSize: 1h (1)\n") != std::string::npos);
     CHECK(entryInfo.find("\nComponent size: 400h (1024)\n"
-                         "CPU signature: 000906A3h\nRevision: 00000000h\nDate: 15.06.2020\n")
+                         "CPU signature: 000906A3h\nRevision: 00000000h\nDate: 2020-06-15\n")
           != std::string::npos);
     // An entry that leads nowhere shows only its own fields
     CHECK(fitEntryInfo(model, 2).find("\nChecksum: 00h, not used\n") != std::string::npos);
@@ -1039,7 +1039,7 @@ TEST_CASE("An OEM FIT entry at a whole microcode update is read as one, and one 
     const std::string info = fitEntryInfo(model, 1);
     CHECK(info.find("\nType: 70h\n") != std::string::npos);
     CHECK(info.find("\nComponent size: 400h (1024)\n"
-                    "CPU signature: 000906A3h\nRevision: 00000000h\nDate: 15.06.2020\n")
+                    "CPU signature: 000906A3h\nRevision: 00000000h\nDate: 2020-06-15\n")
           != std::string::npos);
     CHECK(model.name(fitEntry(model, 2)) == UString("Platform Manufacturer 70h"));
     CHECK(fitEntryInfo(model, 2).find("Component size") == std::string::npos);

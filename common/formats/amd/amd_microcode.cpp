@@ -265,8 +265,8 @@ USTATUS parseAmdMicrocodeHeader(ParserContext & context, const UByteArray & micr
     // Add info
     ItemInfo info;
     info.text("Date",
-              usprintf("%02X.%02X.%04x", amdMicrocodeGetDay(&ucodeHeader), amdMicrocodeGetMonth(&ucodeHeader),
-                       amdMicrocodeGetYear(&ucodeHeader)));
+              bcdDateText(amdMicrocodeGetYear(&ucodeHeader), amdMicrocodeGetMonth(&ucodeHeader),
+                          amdMicrocodeGetDay(&ucodeHeader)));
     info.hex("CPU signature", ucodeHeader.ProcessorSignature, 8);
     info.hex("Revision", ucodeHeader.UpdateRevision, 8);
     if (tagSize != 0)

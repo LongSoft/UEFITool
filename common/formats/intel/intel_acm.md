@@ -30,7 +30,7 @@ Its info:
 Header version: 00030000h
 Chipset ID: B00Ch
 Flags: 0000h
-Date: 27.04.2021
+Date: 2021-04-27
 ACM SVN: 0002h
 SE SVN: 0000h
 Entry point: 00003BB1h

@@ -126,9 +126,9 @@ TEST_CASE("AMD Promontory firmware is checked by its size, chip and checksum")
         const std::string info = str(model.info(item));
         const char* chipInfo;
         if (i == 1)
-            chipInfo = "Chip: 3328A\nDate: 28.04.2021\nChecksum: ";
+            chipInfo = "Chip: 3328A\nDate: 2021-04-28\nChecksum: ";
         else
-            chipInfo = "Chip: 3306B\nDate: 28.04.2021\nChecksum: ";
+            chipInfo = "Chip: 3306B\nDate: 2021-04-28\nChecksum: ";
         CHECK(info.find(chipInfo) != std::string::npos);
         const char* checksumText = i == 2 ? "h, invalid" : "h, valid";
         CHECK((info.find(checksumText) != std::string::npos));

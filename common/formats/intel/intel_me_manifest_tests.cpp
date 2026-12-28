@@ -57,7 +57,7 @@ TEST_CASE("A manifest's header is its item's header, and its info lists the head
     CHECK(countItems(model, Types::CpdExtension, item) == 2);
     const std::string info = str(model.info(item));
     CHECK(info.find("\nHeader type: 4\nHeader length: 80h (128)\nHeader version: 10000h\n") != std::string::npos);
-    CHECK(info.find("\nDate: 20230113h\n") != std::string::npos);
+    CHECK(info.find("\nDate: 2023-01-13\n") != std::string::npos);
     CHECK(info.find("\nVersion: 16.1.30.2307\nSecurity version number: 5\n") != std::string::npos);
     CHECK(info.find("leaked") == std::string::npos);
 }

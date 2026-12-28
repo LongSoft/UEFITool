@@ -28,8 +28,8 @@ Its info:
 Version: F.37
 Product: SharkBay7
 Core version: CCB.03.52.31.
-Build date: 03.04.2014 16:57:25
-Release date: 04.04.2014
+Build date: 2014-04-03 16:57:25
+Release date: 2014-04-04
 ESRT GUID: B5F7DCC1-568C-50F8-A4DD-E39D1F93FDA1
 ESRT version: 307h (775)
 Table area: 002C7ED0h-002C80CFh

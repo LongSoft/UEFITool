@@ -142,7 +142,7 @@ static bool addRecordFields(ItemInfo & info, const UByteArray & data, const LENO
     }
     LENOVO_TCPA_MICROCODE_RECORD microcode;
     if (type == LENOVO_TCPA_RECORD_MICROCODE && reader.read(0, microcode)) {
-        info.text("Date", usprintf("%02X.%02X.%04X", microcode.DateDay, microcode.DateMonth, microcode.DateYear));
+        info.text("Date", bcdDateText(microcode.DateYear, microcode.DateMonth, microcode.DateDay));
         info.hex("CPU signature", microcode.ProcessorSignature, 8);
     }
     return true;

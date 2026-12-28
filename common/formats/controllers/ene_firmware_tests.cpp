@@ -85,8 +85,8 @@ TEST_CASE("ENE controller firmware is an item whose size follows from the chip f
         CHECK(model.base(item) == 0x1000);
         CHECK(model.bodySize(item) == cases[i].size);
         const std::string info = str(model.info(item));
-        CHECK(info.find("Boot code version: 09\nBoot code date: 06.07.2020") != std::string::npos);
-        CHECK((info.find("Firmware name: ENE Haru\nFirmware date: 23.12.2013") != std::string::npos) == haru);
+        CHECK(info.find("Boot code version: 09\nBoot code date: 2020-07-06") != std::string::npos);
+        CHECK((info.find("Firmware name: ENE Haru\nFirmware date: 2013-12-23") != std::string::npos) == haru);
         CHECK((info.find("Chip family: ") != std::string::npos)
               == (model.text(item) == UString(cases[i].family) && *cases[i].family != '\0'));
         CHECK(info.find("Signature") == std::string::npos);

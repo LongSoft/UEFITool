@@ -67,8 +67,8 @@ static UString timeText(const std::vector<char> & data)
         || !isBcd(time.Minute, 0x00, BCD_LAST_MINUTE)
         || !isBcd(time.Second, 0x00, BCD_LAST_MINUTE))
         return UString("invalid date");
-    return usprintf("%02X.%02X.%02X%02X %02X:%02X:%02X", time.Day, time.Month, time.Century, time.Year, time.Hour,
-                    time.Minute, time.Second);
+    return bcdDateText((UINT16)(time.Century << 8 | time.Year), time.Month, time.Day)
+        + usprintf(" %02X:%02X:%02X", time.Hour, time.Minute, time.Second);
 }
 
 USTATUS parseHpFlashLog(ParserContext & context, const UByteArray & data, const UINT32 localOffset,

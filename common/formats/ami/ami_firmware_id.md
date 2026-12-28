@@ -29,7 +29,7 @@ BIOS tag: BOARD012
 GUID: B5C59087-FEAC-4B41-9D80-790BA5AA070F
 Core version: 05.14
 Project version: 00.07
-Build time: 18.05.2016 21:09:46
+Build time: 2016-05-18 21:09:46
 ACPI OEM ID: ALASKA
 ACPI OEM table ID: A M I
 Windows product key: not set

@@ -242,15 +242,11 @@ static void describeBoard(const UByteArray & firmware, const UINT32 offset, Item
 
 static void addDate(ItemInfo & info, const UINT32 date)
 {
-    const UINT16 year = (UINT16)(date >> 16);
-    const UINT8 month = (UINT8)(date >> 8);
-    const UINT8 day = (UINT8)date;
-    const UINT16 firstYear = 0x2000;
-    const UINT16 lastYear = 0x2099;
-    if (isBcdDate(day, month, year, firstYear, lastYear))
-        info.text("Signature date", usprintf("%04X-%02X-%02X", year, month, day));
-    else
+    const UString text = bcdDateText(date);
+    if (text.isEmpty())
         info.hex("Signature date", date, 8);
+    else
+        info.text("Signature date", text);
 }
 
 // Reads the places of a list that the signature leaves out. Returns false if one isn't in the signed part

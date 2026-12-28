@@ -66,8 +66,8 @@ static void addBuildTime(const AMI_FIRMWARE_ID_TIME & time, ItemInfo & info)
     if (time.Month < 1 || time.Month > lastMonth || time.Day < 1 || time.Day > lastDay)
         return;
     info.text("Build time",
-              usprintf("%02u.%02u.%04u %02u:%02u:%02u", time.Day, time.Month, time.Year, time.Hour, time.Minute,
-                       time.Second));
+              dateText(time.Year, time.Month, time.Day)
+                  + usprintf(" %02u:%02u:%02u", time.Hour, time.Minute, time.Second));
 }
 
 // Reads the part at the offset, and moves the offset behind it

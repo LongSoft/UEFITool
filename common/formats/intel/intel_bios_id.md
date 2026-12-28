@@ -25,7 +25,7 @@ Board: BOARDID1
 OEM: R00
 Version: 4043
 Build: A07
-Build time: 02.12.2021 05:41
+Build time: 2021-12-02 05:41
 ```
 
 ## Layout

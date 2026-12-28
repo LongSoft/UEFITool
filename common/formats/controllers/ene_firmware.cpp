@@ -28,7 +28,7 @@
 #include "controller_firmware.h"
 
 // An empty text if it isn't a date
-static UString dateText(const UINT8 date[4])
+static UString eneDateText(const UINT8 date[4])
 {
     const bool isDate = date[0] == ENE_DATE_CENTURY
         && isBcd(date[1], 0, BCD_LAST_BYTE)
@@ -36,7 +36,7 @@ static UString dateText(const UINT8 date[4])
         && isBcd(date[3], 1, BCD_LAST_DAY);
     if (!isDate)
         return UString();
-    return usprintf("%02X.%02X.%02X%02X", date[3], date[2], date[0], date[1]);
+    return bcdDateText((UINT16)(date[0] << 8 | date[1]), date[2], date[3]);
 }
 
 static bool hasNoFamily(const ENE_HEADER & header)
@@ -68,7 +68,7 @@ UINT32 eneFirmwareSize(RawAreaSearch & search, const UINT32 offset)
     if (!reader.read((UINT64)offset + ENE_HEADER_OFFSET, header)
         || !reader.read(offset, haru)
         || !isBcd(header.Version, 0x00, BCD_LAST_BYTE)
-        || dateText(header.Date).isEmpty())
+        || eneDateText(header.Date).isEmpty())
         return 0;
     UINT32 size = 0;
     if (haru.Code[0] == ENE_FIRMWARE_JUMP)
@@ -93,7 +93,7 @@ USTATUS parseEneFirmware(ParserContext & context, const UByteArray & data, const
     if (isHaru(haru)) {
         item.text = UString(ENE_HARU_NAME);
         item.info.text("Firmware name", item.text);
-        const UString date = dateText(haru.Date);
+        const UString date = eneDateText(haru.Date);
         if (!date.isEmpty())
             item.info.text("Firmware date", date);
     }
@@ -102,7 +102,7 @@ USTATUS parseEneFirmware(ParserContext & context, const UByteArray & data, const
         item.info.text("Chip family", item.text);
     }
     item.info.text("Boot code version", usprintf("%02X", header.Version));
-    item.info.text("Boot code date", dateText(header.Date));
+    item.info.text("Boot code date", eneDateText(header.Date));
 
     const bool isSigned = data.size() == ENE_FIRMWARE_SIZE_LARGE
         && !isBlankData(data.mid(MSI_ENE_SIGNATURE_OFFSET, MSI_ENE_SIGNATURE_SIZE));

@@ -50,6 +50,15 @@ bool isBcd(const UINT8 value, const UINT8 first, const UINT8 last);
 bool isBcdDate(const UINT8 day, const UINT8 month, const UINT16 year, const UINT16 firstYear,
                const UINT16 lastYear);
 
+// A date as text with the year first, 2026-12-31, from plain numbers and from decimal digits. Two digits of a year
+// in decimal digits are one of this century with BCD_CENTURY
+#define BCD_CENTURY 0x2000
+UString dateText(const UINT32 year, const UINT8 month, const UINT8 day);
+UString bcdDateText(const UINT16 year, const UINT8 month, const UINT8 day);
+
+// The same for a date in one number, 20261231h. The text is empty if that is no date of this century
+UString bcdDateText(const UINT32 date);
+
 // An EFI_TIME as text, in the ISO 8601 form
 UString efiTimeToUString(const EFI_TIME & time);
 

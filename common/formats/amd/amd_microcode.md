@@ -19,7 +19,7 @@ keeps them in PSP directories.
 ## Example
 
 ```
-Date: 09.12.2014
+Date: 2014-12-09
 CPU signature: 00005020h
 Revision: 05000119h
 Tag: $UCODEVS

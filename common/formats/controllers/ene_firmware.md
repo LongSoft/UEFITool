@@ -26,7 +26,7 @@ Its info:
 ```
 Chip family: 954x
 Boot code version: 09
-Boot code date: 06.07.2020
+Boot code date: 2020-07-06
 Signature: valid
 ```
 

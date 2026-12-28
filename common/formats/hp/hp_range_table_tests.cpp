@@ -278,7 +278,7 @@ TEST_CASE("HP's signed range table is an item, and its signatures are checked ov
         const std::string info = str(model.info(item));
         if (cases[i].table) {
             CHECK(model.text(item) == UString("S95 01.25.00"));
-            CHECK(info.find("Version: 2\nPlatform: S95\nBIOS version: 01.25.00\nDate: 12.10.2026\n")
+            CHECK(info.find("Version: 2\nPlatform: S95\nBIOS version: 01.25.00\nDate: 2026-10-12\n")
                   != std::string::npos);
         }
         const std::string others = "Signature covers: address FFFF4000h, size 800h\n"

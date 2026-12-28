@@ -252,6 +252,9 @@ TEST_CASE("An ACM in a raw area is an item, whether or not a FIT lists it")
         CAPTURE(i);
         std::string acm = acmV3(moduleDwords, 4 * moduleDwords);
         put(acm, 2, cases[i].moduleSubtype, 2);
+        put(acm, offsetof(INTEL_ACM_HEADER, DateYear), 0x2021, 2);
+        put(acm, offsetof(INTEL_ACM_HEADER, DateMonth), 0x04, 1);
+        put(acm, offsetof(INTEL_ACM_HEADER, DateDay), 0x27, 1);
         const UByteArray image = componentImage(acm);
         TreeModel model;
         FfsParser parser(&model);
@@ -264,6 +267,7 @@ TEST_CASE("An ACM in a raw area is an item, whether or not a FIT lists it")
         CHECK(model.headerSize(item) == 4 * ACM_V3_HEADER_DWORDS);
         CHECK(model.fullSize(item) == acm.size());
         CHECK(str(model.info(item)).find("\nHeader version: 00030000h\n") != std::string::npos);
+        CHECK(str(model.info(item)).find("\nDate: 2021-04-27\n") != std::string::npos);
         // Keys, signatures and lists are for the Security tab, which tells only of a module the FIT lists
         CHECK(str(model.info(item)).find("public key") == std::string::npos);
         CHECK(parser.getSecurityInfo().isEmpty());

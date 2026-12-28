@@ -97,7 +97,7 @@ static std::string infoOf(const std::string & data)
 
 static const std::string COMMON_INFO = "BIOS tag: BOARD012\nGUID: 22222222-2222-2222-2222-222222222222"
                                        "\nCore version: 05.14\nProject version: 103.07";
-static const std::string TIME_INFO = "\nBuild time: 18.05.2016 21:09:46";
+static const std::string TIME_INFO = "\nBuild time: 2016-05-18 21:09:46";
 
 TEST_CASE("A firmware ID shows the versions, the build time and the IDs of the ACPI tables")
 {

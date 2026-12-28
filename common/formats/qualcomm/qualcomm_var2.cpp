@@ -191,8 +191,8 @@ static UString timeText(const VAR2_TIME & time)
     const bool isHour = time.Hour < HOURS && time.Minute < MINUTES && time.Second < SECONDS;
     if (time.Reserved != 0 || !isYear || !isDay || !isHour)
         return UString("no valid date");
-    return usprintf("%04u-%02u-%02uT%02u:%02u:%02u", (UINT32)time.Year, time.Month, time.Day, time.Hour,
-                    time.Minute, time.Second);
+    return dateText(time.Year, time.Month, time.Day)
+        + usprintf("T%02u:%02u:%02u", time.Hour, time.Minute, time.Second);
 }
 
 struct Var2Group {

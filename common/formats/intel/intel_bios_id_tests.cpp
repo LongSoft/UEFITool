@@ -68,13 +68,13 @@ TEST_CASE("A BIOS ID shows the board, the version and the build time in it")
     const std::string intel = biosId("$IBIOSI$", "BOARDID1.R00.4043.A07.2112020541");
     CHECK(infoOf(intel)
           == "BIOS ID: BOARDID1.R00.4043.A07.2112020541\nBoard: BOARDID1\nOEM: R00"
-             "\nVersion: 4043\nBuild: A07\nBuild time: 02.12.2021 05:41");
+             "\nVersion: 4043\nBuild: A07\nBuild time: 2021-12-02 05:41");
     // Short names of boards have spaces in front of them or dots behind them
     CHECK(infoOf(biosId("$IBIOSI$", "    BD52.88Z.0088.B05.0904162231"))
           == "BIOS ID: BD52.88Z.0088.B05.0904162231\nBoard: BD52\nOEM: 88Z"
-             "\nVersion: 0088\nBuild: B05\nBuild time: 16.04.2009 22:31");
+             "\nVersion: 0088\nBuild: B05\nBuild time: 2009-04-16 22:31");
     const std::string dellFields = "\nBoard: BOARDID-NB\nOEM: 000\nVersion: 0001\nBuild: P01"
-                                   "\nBuild time: 31.03.2026 10:05";
+                                   "\nBuild time: 2026-03-31 10:05";
     const std::string dellText = "BOARDID-NB.....1.000.0001.P01.2603311005";
     CHECK(infoOf(biosId("DELLBIO$", dellText)) == "BIOS ID: " + dellText + dellFields);
     CHECK(infoOf(biosId("DELLBIOS", dellText)) == "BIOS ID: " + dellText + dellFields);
@@ -126,7 +126,7 @@ TEST_CASE("A build time of a BIOS ID that is no date is left out")
         CHECK(info.find("\nBuild: A07") != std::string::npos);
         CHECK(info.find("Build time") == std::string::npos);
     }
-    CHECK(infoOf(biosId("$IBIOSI$", prefix + "0001312359")).find("\nBuild time: 31.01.2000 23:59")
+    CHECK(infoOf(biosId("$IBIOSI$", prefix + "0001312359")).find("\nBuild time: 2000-01-31 23:59")
           != std::string::npos);
 }
 

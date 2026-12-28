@@ -239,7 +239,7 @@ TEST_CASE("The signatures behind HP's flash hash table are an item and are verif
     CHECK(str(itemTypeToUString(Types::HpHashTableSignature)) == "HP flash hash table signature");
     CHECK(model.headerSize(item) == sizeof(HP_HASH_TABLE_SIGNATURE_HEADER));
     CHECK(model.fullSize(item) == behind.size());
-    CHECK(signatureInfo(model).find("Platform: M71\nBIOS version: 01.09.02\nDate: 21.08.2026\n"
+    CHECK(signatureInfo(model).find("Platform: M71\nBIOS version: 01.09.02\nDate: 2026-08-21\n"
                                     "Revision: 0123456789abcdef0123456789abcdef01234567\n"
                                     "Variable store: address FF990000h, size 3E000h\n"
                                     "FTW store: address FF9CE000h, size 2000h\n"

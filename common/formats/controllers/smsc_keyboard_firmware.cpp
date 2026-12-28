@@ -124,7 +124,7 @@ static void describeHpBuild(const UByteArray & firmware, ControllerFirmwareInfo 
     item.text = printableText(firmware, start + projectOffset, (UINT32)line.size() - projectOffset);
     if (!item.text.isEmpty())
         item.info.text("Project", item.text);
-    item.info.text("Build date", UString((day + "." + month + ".20" + year).c_str()));
+    item.info.text("Build date", UString(("20" + year + "-" + month + "-" + day).c_str()));
 }
 
 USTATUS parseSmscKeyboardFirmware(ParserContext & context, const UByteArray & data, const UINT32 localOffset,

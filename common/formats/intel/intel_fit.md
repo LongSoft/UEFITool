@@ -67,7 +67,7 @@ Checksum: 00h, not used
 Component size: 4C00h (19456)
 CPU signature: 000306C3h
 Revision: 00000010h
-Date: 20.06.2013
+Date: 2013-06-20
 ```
 
 ## Layout

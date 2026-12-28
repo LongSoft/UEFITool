@@ -66,8 +66,8 @@ TEST_CASE("HP's flash log is one item that lists the updates it tells the end of
     } cases[] = {
         { header + records, header.size() + records.size(),
           "Version: 1\nRoom for the log: F00h (3840)\nRecords: 10\nUpdates: 3\n"
-          "Update: 07.12.2024 13:03:15, 08A3D.BIN, F.18 -> F.22\n"
-          "Update: invalid date, 08924F06 -> 08924F30\nUpdate: 31.01.2025 00:00:59\n" },
+          "Update: 2024-12-07 13:03:15, 08A3D.BIN, F.18 -> F.22\n"
+          "Update: invalid date, 08924F06 -> 08924F30\nUpdate: 2025-01-31 00:00:59\n" },
         { header + cut, header.size() + records.size() - 12, "Records: 9\nUpdates: 2\n" },
         { header + hpFlashLogRecord(0x1011), header.size() + 5, "Records: 1\nUpdates: 0\n" },
         { header, 0, "" },

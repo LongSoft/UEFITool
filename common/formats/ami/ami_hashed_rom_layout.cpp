@@ -101,8 +101,8 @@ USTATUS parseAmiHashedRomLayout(ParserContext & context, const UModelIndex & ind
     ItemInfo info;
     info.number("Version", header.Version);
     info.text("Build time",
-              usprintf("%04u-%02u-%02u %02u:%02u:%02u", (UINT32)header.Year, header.Month, header.Day, header.Hour,
-                       header.Minute, header.Second));
+              dateText(header.Year, header.Month, header.Day)
+                  + usprintf(" %02u:%02u:%02u", header.Hour, header.Minute, header.Second));
     info.number("Entry count", header.EntryCount);
     info.text("Hash algorithm", hashTypeToUString(layout.algorithm));
     const UINT32 offset = model->headerSize(index);

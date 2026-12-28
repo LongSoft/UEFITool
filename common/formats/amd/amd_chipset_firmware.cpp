@@ -161,7 +161,7 @@ USTATUS parseAmdPromontoryFirmware(ParserContext & context, const UByteArray & d
         && isBcd(header.Date[1], 0x01, BCD_LAST_MONTH)
         && isBcd(header.Date[2], 0x01, BCD_LAST_DAY);
     if (isDate)
-        item.info.text("Date", usprintf("%02X.%02X.20%02X", header.Date[2], header.Date[1], header.Date[0]));
+        item.info.text("Date", bcdDateText(BCD_CENTURY | header.Date[0], header.Date[1], header.Date[2]));
     UINT32 codeSize = AMD_PROMONTORY_CODE_SIZE;
     if (header.Size == AMD_PROMONTORY_SIZE2)
         codeSize = AMD_PROMONTORY_CODE_SIZE2;

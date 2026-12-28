@@ -29,7 +29,7 @@ Intel microcode    Intel microcode
 Its info:
 
 ```
-Date: 15.06.2020
+Date: 2020-06-15
 CPU signature: 000906A3h
 Revision: 0000042Ah
 Minimal update revision: 00000000h

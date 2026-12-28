@@ -250,8 +250,8 @@ static void addPcrValues(ParserContext & context, const FasrManifest & manifest,
 static UString buildTimeText(const FasrManifest & manifest)
 {
     const EFI_TIME time = manifest.header.BuildTime;
-    return usprintf("%04u-%02u-%02u %02u:%02u:%02u", time.Year, time.Month, time.Day, time.Hour, time.Minute,
-                    time.Second);
+    return dateText(time.Year, time.Month, time.Day)
+        + usprintf(" %02u:%02u:%02u", time.Hour, time.Minute, time.Second);
 }
 
 static UString manifestText(ParserContext & context, const FasrManifest & manifest,
