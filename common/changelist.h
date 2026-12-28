@@ -74,7 +74,7 @@ struct ChangeList {
     UINT64 imageSize; // Of the same image
     std::vector<ChangeLine> lines;
     bool isUtef;       // Or a text otherwise
-    UINT32 streamSize; // Of the list as UTEF in bytes, or 0 if it has no end
+    UINT32 streamSize; // Of the list as UTEF in bytes, or 0 if it has no start or no end
     UINT32 startCount; // How many streams begin in its file
 
     ChangeList() : imageLine(0), hasImageSize(false), imageSize(0), isUtef(false), streamSize(0), startCount(0) { }

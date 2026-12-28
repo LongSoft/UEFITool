@@ -475,7 +475,8 @@ void ChangesReader::read(const std::string & text)
         addProblem(number, "The list has no end, so a part of it can be missing");
         return;
     }
-    list.streamSize = (UINT32)start;
+    if (list.startCount > 0)
+        list.streamSize = (UINT32)start;
     readBehindEnd(text, start);
 }
 

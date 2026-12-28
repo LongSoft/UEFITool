@@ -280,6 +280,18 @@ TEST_CASE("what stands behind a whole list is a note, and the list is known by i
     CHECK(ReadList(startLine).list.streamSize == 0);
 }
 
+TEST_CASE("lines that no start begins are no stream, so they have no size as one")
+{
+    const std::string whole = std::string(startLine) + endLine;
+    for (const std::string & text : { std::string(endLine), endLine + whole, "{}\n" + whole, "{\n" + whole }) {
+        CAPTURE(text);
+        const ReadList read(text);
+        CHECK(read.list.isUtef);
+        CHECK_FALSE(read.problems.empty());
+        CHECK(read.list.streamSize == 0);
+    }
+}
+
 TEST_CASE("an item can be named by a place that is in the image")
 {
     const struct {
