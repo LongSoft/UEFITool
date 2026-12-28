@@ -373,12 +373,14 @@ class BruteForceBackends(unittest.TestCase):
         self.assertTrue(harness.counts_failures('modeltest-qt'))
 
     def test_check_passes_the_option_to_snapshots_py(self):
-        commands = []
+        commands, folders = [], [tempfile.mkdtemp(), tempfile.mkdtemp()]
+        for folder in folders:
+            self.addCleanup(shutil.rmtree, folder)
         real_run = harness.run
         harness.run = lambda cmd, **kw: commands.append(cmd) or argparse.Namespace(stdout='', stderr='')
         try:
-            harness.check_one('crafted', 'bruteforce-nonqt', tempfile.mkdtemp(), 1)
-            harness.check_one('crafted', 'nonqt', tempfile.mkdtemp(), 1)
+            harness.check_one('crafted', 'bruteforce-nonqt', folders[0], 1)
+            harness.check_one('crafted', 'nonqt', folders[1], 1)
         finally:
             harness.run = real_run
         self.assertIn('--tool-arg=--brute-force', commands[0])
@@ -521,11 +523,13 @@ class ModelTestWithSnapshot(unittest.TestCase):
                 '''))
         os.chmod(self.tool, 0o755)
 
-    def snapshots(self, command):
+        self.addCleanup(shutil.rmtree, self.root)
+
+    def snapshots(self, command, *more):
         return harness.run([sys.executable, '-I', harness.SNAPSHOTS_PY, command, '--tool', self.tool,
                             '--corpus', self.corpus, '--backend', 'qt', '--work', os.path.join(self.root, 'w'),
                             '--modeltest-work', os.path.join(self.root, 'm'),
-                            '--buildlog-work', os.path.join(self.root, 'b')])
+                            '--buildlog-work', os.path.join(self.root, 'b')] + list(more))
 
     def status(self, wdir):
         with open(os.path.join(self.root, wdir, 'results.json')) as f:
@@ -546,6 +550,33 @@ class ModelTestWithSnapshot(unittest.TestCase):
         self.assertEqual(r.returncode, 1)
         self.assertEqual([self.status(d) for d in 'wmb'], [['same'], ['changed'], ['same']])
         self.assertIn('modeltest-qt check: 1 images', r.stdout)
+
+    def list_images(self, *names):
+        with open(os.path.join(self.corpus, 'corpus.json'), 'w') as f:
+            json.dump([dict(name=n, class_='firmware') for n in names], f)
+
+    def test_an_image_of_the_list_that_the_folder_lost_fails(self):
+        self.list_images('x', 'gone')
+        for command, status in (('record', 'recorded'), ('check', 'same')):
+            r = self.snapshots(command)
+            self.assertEqual(r.returncode, 1)
+            self.assertRegex(r.stdout, r'gone +listed in corpus.json, but not in images/')
+            self.assertEqual([self.status(d) for d in 'wmb'], [['failed', status]] * 3)
+        self.assertEqual(self.snapshots('check', '--filter', 'x').returncode, 0)
+
+    def test_no_image_at_all_is_no_pass(self):
+        self.assertEqual(self.snapshots('record').returncode, 0)
+        self.list_images('x')
+        for command in ('check', 'record'):
+            for options in (('--filter', 'nothing'), ('--class', 'unknown')):
+                r = self.snapshots(command, *options)
+                self.assertEqual((r.returncode, r.stdout), (1, ''))
+                self.assertIn('no image', r.stderr)
+        self.list_images()
+        self.assertEqual(self.snapshots('check').returncode, 1)
+        os.remove(os.path.join(self.corpus, 'corpus.json'))
+        os.remove(os.path.join(self.corpus, 'images', 'x'))
+        self.assertEqual(self.snapshots('check').returncode, 1)
 
     def test_record_takes_the_snapshots_of_a_check_and_parses_only_the_other_images(self):
         with open(os.path.join(self.corpus, 'images', 'y'), 'wb') as f:
@@ -594,9 +625,10 @@ class ExplainedLogs(unittest.TestCase):
                              'outcome refused build\\n') * int(args[at + 1])
                     problem = ('# shrink [0.2] file in the image\\nbuilt moved=0 linked=0 notLinked=0 grown=0 '
                                'passed=0 reordered=0 widened=0 versions=0\\n')
-                    open(args[at + 2], 'w').write(
-                        steps + (problem + 'problem [0.3] gone\\noutcome clean\\n' if name == 'wrong' else '')
-                        + 'done\\n')
+                    if name != 'full':
+                        steps += problem + ('problem [0.3] gone\\n' if name == 'wrong' else '')
+                        steps += 'outcome clean\\n'
+                    open(args[at + 2], 'w').write(steps + 'done\\n')
                 elif '--replace-log' in args:
                     sections = ['replaced', 'build', 'changed', 'effects', 'items', 'wrong tails', 'back',
                                 'parsed', 'own']
@@ -613,9 +645,11 @@ class ExplainedLogs(unittest.TestCase):
         harness.BUILDS, harness.set_images = self.saved
         shutil.rmtree(self.dir)
 
-    def run_check(self, names, command=harness.cmd_rebuild_check, every=1, keep_logs=False, sets='crafted'):
+    def run_check(self, names, command=harness.cmd_rebuild_check, every=1, keep_logs=False, sets='crafted',
+                  steps=2):
         a = argparse.Namespace(sets=sets, names=names, filter=None, only='san', jobs=2, show=5, as_built=True,
-                               work=os.path.join(self.dir, 'work'), steps=2, every=every, keep_logs=keep_logs)
+                               work=os.path.join(self.dir, 'work'), steps=steps, every=every,
+                               keep_logs=keep_logs)
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             try:
@@ -669,7 +703,18 @@ class ExplainedLogs(unittest.TestCase):
         out, _ = self.run_check([])
         self.assertEqual(out.splitlines()[-1], 'findings in 2 of 3 images')
         out, _ = self.run_check(['right'], harness.cmd_layout_check)
-        self.assertEqual(out.splitlines()[-1], 'findings in 0 of 1 images, with 2 of 24 changes in each')
+        self.assertEqual(out.splitlines()[-1], 'findings in 0 of 1 images, with 2 of 24 changes in each: '
+                                               '1 of 3 builds made')
+
+    def test_a_layout_check_without_a_build_is_no_pass(self):
+        with open(os.path.join(self.dir, 'full'), 'w') as f:
+            f.write('full')
+        with mock.patch.object(harness, 'set_images', lambda name: [os.path.join(self.dir, 'full')]):
+            for steps, tried in ((0, 0), (2, 2)):
+                out, code = self.run_check(['full'], harness.cmd_layout_check, steps=steps)
+                self.assertEqual(out.splitlines()[-1], 'findings in 0 of 1 images, with %d of 24 changes in each: '
+                                                       '0 of %d builds made' % (steps, tried))
+                self.assertIn('nothing was checked', str(code))
 
     def test_a_finding_is_told_before_the_other_images_are_done(self):
         out, _ = self.run_check([])
@@ -1598,6 +1643,24 @@ class Compare(unittest.TestCase):
         self.assertEqual(len(ran), 3)
         self.assertNotIn(shared, ran)
 
+    def test_an_old_program_without_a_result_is_an_error(self):
+        wdir = os.path.join(self.folder, 'work', 'corpus-at')
+        os.makedirs(wdir)
+        with open(os.path.join(wdir, 'results.json'), 'w') as f:
+            json.dump([dict(name='one.bin', status='changed')], f)
+        a = argparse.Namespace(source='REF', set='corpus', filter=None, names=[], jobs=2, show=5,
+                               work=os.path.join(self.folder, 'work'))
+        out = argparse.Namespace(stdout='check: 1 images in 0.1s: changed 1', stderr='')
+        with mock.patch.object(harness, 'run', lambda cmd: out):
+            self.assertIn('changed: one.bin', run_quietly(harness.cmd_snapshot_at, a))
+            with open(os.path.join(wdir, 'results.json'), 'w') as f:
+                json.dump([dict(name='one.bin', status='failed')], f)
+            with self.assertRaisesRegex(SystemExit, 'failed on: one.bin'):
+                run_quietly(harness.cmd_snapshot_at, a)
+            out.stdout, out.stderr = '', 'the tool is not there'
+            with self.assertRaisesRegex(SystemExit, 'the tool is not there'):
+                run_quietly(harness.cmd_snapshot_at, a)
+
     def test_changed_output_and_a_failing_tool_are_findings(self):
         for commands, changed in (('echo "$1"; cat "$2" | sed s/two/2/', 1), ('echo "$1"; cat "$2"; exit 3', 3)):
             out = io.StringIO()
@@ -1626,6 +1689,8 @@ class Compare(unittest.TestCase):
 
     def test_the_filter_chooses_images(self):
         self.assertIn('1 images, 0 changed', run_quietly(self.compare, 'echo "$1"; cat "$2"', 'three'))
+        with self.assertRaisesRegex(SystemExit, 'nothing was compared'):
+            run_quietly(self.compare, 'echo "$1"; cat "$2"', 'four')
 
     def test_holds_chooses_images_by_their_baselines(self):
         folder = os.path.join(self.folder, 'snapshots', 'qt')
@@ -1765,6 +1830,52 @@ class Unit(unittest.TestCase):
 
     def test_all_takes_every_build_whose_tests_say_something_of_their_own(self):
         self.assertEqual(self.unit(all=True)[2], ['plain', 'qt', 'san', 'qt5', 'lebytes', 'tsan'])
+
+
+class NothingChecked(unittest.TestCase):
+    """A check that looked at nothing is no pass"""
+    def setUp(self):
+        self.root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.root)
+        patch = mock.patch.object(harness, 'SETS', {'corpus': (self.root, ['qt'])})
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def baseline(self, name):
+        os.makedirs(os.path.join(self.root, 'snapshots', 'qt'), exist_ok=True)
+        with gzip.open(os.path.join(self.root, 'snapshots', 'qt', name + '.snap.gz'), 'wt') as f:
+            f.write('## tree\n[0] Image / UEFI | UEFI image\n')
+
+    def test_an_audit_without_baselines(self):
+        a = argparse.Namespace(sets='corpus', backends='qt', out=os.path.join(self.root, 'out'))
+        for folder in (self.root, os.path.join(self.root, 'snapshots', 'qt')):
+            os.makedirs(folder, exist_ok=True)
+            with self.assertRaisesRegex(SystemExit, 'no baselines'), contextlib.redirect_stdout(io.StringIO()):
+                harness.cmd_audit(a)
+        self.baseline('one')
+        with self.assertRaises(SystemExit) as end, contextlib.redirect_stdout(io.StringIO()) as out:
+            harness.cmd_audit(a)
+        self.assertEqual(end.exception.code, 0)
+        self.assertIn('1 snapshots', out.getvalue())
+
+    def test_a_vendor_check_without_a_module(self):
+        self.baseline('one')
+        a = argparse.Namespace(sets='corpus', names=[], filter=None, only='plain', as_built=True, jobs=1, show=5,
+                               every=1)
+        right = harness.vendorcheck.Result('one', 'ami', 'v', 'right', '')
+        results = []
+        with mock.patch.object(harness.vendorcheck, 'emulator', lambda: self.root), \
+                mock.patch.object(harness, 'require_current'), \
+                mock.patch.object(harness, 'set_images', lambda name: ['/c/one', '/c/two']), \
+                mock.patch.object(harness.vendorcheck, 'check_images', lambda jobs, processes: results), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            with self.assertRaises(SystemExit) as end:
+                harness.cmd_vendor_check(a)
+            self.assertEqual(end.exception.code, 1)
+            self.assertIn('no image has such a module', out.getvalue())
+            self.assertIn('corpus: 1 images left out, without a qt baseline', out.getvalue())
+            results.append(right)
+            harness.cmd_vendor_check(a)
 
 
 class Lint(unittest.TestCase):

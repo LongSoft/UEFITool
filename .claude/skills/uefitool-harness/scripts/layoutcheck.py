@@ -162,6 +162,11 @@ def steps_of(log):
     return steps
 
 
+def is_built(lines):
+    """Whether a build gave an image, and wasn't refused"""
+    return len(lines) > 1 and BUILT.match(lines[1]) is not None
+
+
 def is_read_as_short(lines):
     """Whether the parser gives a file that grew another size than its header, and the image isn't saved"""
     step, outcome = STEP.match(lines[0]), outcome_of(lines)
@@ -191,7 +196,7 @@ def unexplained_in(lines, damaged):
             found.append(lines[1])
         if len([line for line in lines[2:] if not line.startswith('outcome ')]) < 1:
             found.append('the build fails without a reason')
-    elif len(lines) < 2 or not BUILT.match(lines[1]):
+    elif not is_built(lines):
         found.append('no result of the build')
     rest = lines[2:] if not error else []
     copies = [COPY.match(line).group(1) for line in rest if COPY.match(line)]
@@ -203,7 +208,7 @@ def unexplained_in(lines, damaged):
             continue
         if not message or not is_expected(step, message.group(1), message.group(3), copy, damaged):
             found.append(line)
-    if len(lines) > 1 and (error or BUILT.match(lines[1])):
+    if error or is_built(lines):
         found += wrong_in_outcome(step, lines, copy)
     return ['%s: %s' % (lines[0][2:], line) for line in found]
 

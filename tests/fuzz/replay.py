@@ -32,7 +32,7 @@ def main():
     for path, why in failures:
         print('%s: %s' % (path, why))
     print('replay: %d inputs, %d failed' % (len(paths), len(failures)))
-    return 1 if failures else 0
+    return 1 if failures or not paths else 0
 
 
 if __name__ == '__main__':

@@ -802,9 +802,9 @@ def explain_one(tool, work, image, option, unexplained, noted, keep_logs):
     return found, noted(log)
 
 
-def explain_logs(a, option, unexplained, noted=lambda log: [], note='', end=''):
+def explain_logs(a, option, unexplained, noted=lambda log: [], note='', end=lambda: ''):
     """Writes a log of every image, or every few, with an option of the snapshot tool. Prints what nothing
-    explains, and how many images have lines that are worth a note. The last line ends with what the caller adds"""
+    explains, and how many images have lines that are worth a note. The last line ends with what end() gives"""
     require_current([], a.as_built, [a.only])
     tool = os.path.join(BUILDS, a.only, 'uefitool_snapshot')
     chosen = chosen_names(a.sets, a.names, a.filter)
@@ -834,8 +834,8 @@ def explain_logs(a, option, unexplained, noted=lambda log: [], note='', end=''):
         for name, lines in notes[:a.show]:
             print('  %s: %s' % (name, '; '.join(lines)))
     # Said once more at the end, as that is what is read of a long output
-    print('findings in %d of %d images' % (failed, count) + left_out_text(a, others) + end)
-    if failed:
+    print('findings in %d of %d images' % (failed, count) + left_out_text(a, others) + end())
+    if failed or not count:
         sys.exit(1)
 
 
@@ -857,8 +857,17 @@ def cmd_layout_check(a):
     """Grows, shrinks, removes and doubles files and sections of every image, each in a build of its own. The
     parser has to find everything else as it was, with its code linked for where it lies, and what has to stay in
     place"""
-    explain_logs(a, ['--layout-log', str(a.steps)], layoutcheck.unexplained, layoutcheck.not_built,
-                 'have changes that can\'t be made', ', with %d of %d changes in each' % (a.steps, LAYOUT_STEPS))
+    builds = []
+
+    def noted(log):
+        builds.extend(map(layoutcheck.is_built, layoutcheck.steps_of(log)))
+        return layoutcheck.not_built(log)
+    explain_logs(a, ['--layout-log', str(a.steps)], layoutcheck.unexplained, noted,
+                 'have changes that can\'t be made',
+                 lambda: ', with %d of %d changes in each: %d of %d builds made'
+                 % (a.steps, LAYOUT_STEPS, sum(builds), len(builds)))
+    if not any(builds):
+        sys.exit('no image was built, so nothing was checked')
 
 
 def cmd_layout_compare(a):
@@ -1072,7 +1081,10 @@ def cmd_vendor_check(a):
         images = part_of_images(a, set_name, names)
         jobs = [(builder_tools(a.only), i, os.path.join(baselines, os.path.basename(i) + '.snap.gz'))
                 for i in images]
-        results += vendorcheck.check_images([job for job in jobs if os.path.exists(job[2])], a.jobs)
+        with_baseline = [job for job in jobs if os.path.exists(job[2])]
+        if len(with_baseline) < len(jobs):
+            print('%s: %d images left out, without a qt baseline' % (set_name, len(jobs) - len(with_baseline)))
+        results += vendorcheck.check_images(with_baseline, a.jobs)
     for line in vendorcheck.summary(results):
         print(line)
     wrong = [r for r in results if r.word == 'finding']
@@ -1082,8 +1094,8 @@ def cmd_vendor_check(a):
     for vendor in empty:
         print('%s: no image came out right, so nothing was checked' % vendor)
     if not results:
-        print('no image has such a module')
-    if wrong or empty:
+        print('no image has such a module, so nothing was checked')
+    if wrong or empty or not results:
         sys.exit(1)
 
 
@@ -1149,12 +1161,16 @@ def cmd_snapshot_at(a):
                  '--corpus', SETS[a.set][0], '--backend', 'qt', '--work', wdir, '--jobs', str(a.jobs),
                  '--timeout', '600'] + (['--filter', a.filter] if a.filter else []) + a.names)
     line = [l for l in (r.stdout + r.stderr).splitlines() if 'check:' in l]
-    print('%s at %s: %s' % (a.set, a.source, line[-1].strip() if line else (r.stdout + r.stderr)[-500:]))
-    changed = work_names(wdir, ('changed',))
+    if not line:
+        sys.exit('%s at %s: no result: %s' % (a.set, a.source, (r.stdout + r.stderr)[-500:]))
+    print('%s at %s: %s' % (a.set, a.source, line[-1].strip()))
+    changed, failed = work_names(wdir, ('changed',)), work_names(wdir, ('failed',))
     for n in changed[:a.show]:
         print('      changed: ' + n)
     if changed:
         print('review with: harness.py changes ' + wdir)
+    if failed:
+        sys.exit('the tool failed on: ' + ', '.join(failed))
 
 
 def unified_diff(old, new):
@@ -1216,6 +1232,8 @@ def cmd_compare(a):
         backends = ['qt'] + (['bruteforce-nonqt'] if 'brute' in a.modes.split(',') else [])
         holding = set(baselines_holding(a.set, [os.path.basename(i) for i in images], a.holds, backends))
         images = [i for i in images if os.path.basename(i) in holding]
+    if not images:
+        sys.exit('no image of the set %s matches, so nothing was compared' % a.set)
     rules, differs = parse_rules(a.expect), False
     folders = {mode: os.path.join(a.work, '%s-compare-%s' % (a.set, mode)) for mode in a.modes.split(',')}
     with contextlib.ExitStack() as stack:
@@ -2525,7 +2543,10 @@ def set_images(set_name):
 
 def cmd_audit(a):
     dirs = [os.path.join(SETS[s][0], 'snapshots', b) for s in a.sets.split(',') for b in a.backends.split(',')]
-    hits = info_audit.audit(a.out, [d for d in dirs if os.path.isdir(d)])
+    dirs = [d for d in dirs if os.path.isdir(d)]
+    if not any(name.endswith('.snap.gz') for d in dirs for name in os.listdir(d)):
+        sys.exit('no baselines of %s in the sets %s, so nothing was audited' % (a.backends, a.sets))
+    hits = info_audit.audit(a.out, dirs)
     wrong = [(title, name, line) for title in (info_audit.LABELS, info_audit.LONG)
              for _, (name, _, line) in sorted(hits.get(title, {}).items())]
     for title, name, line in wrong:

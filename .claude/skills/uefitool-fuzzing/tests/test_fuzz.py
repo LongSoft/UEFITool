@@ -67,6 +67,15 @@ class Dictionaries(unittest.TestCase):
                 self.assertIn(size, range(1, self.LONGEST_WORD + 1), '%s: %s' % (name, line))
 
 
+class Replay(unittest.TestCase):
+    def test_a_replay_of_nothing_is_no_pass(self):
+        with tempfile.TemporaryDirectory() as folder:
+            command = [sys.executable, '-I', os.path.join(fuzz.DICTS, 'replay.py'), 'true', folder]
+            self.assertEqual(subprocess.run(command, capture_output=True).returncode, 1)
+            open(os.path.join(folder, 'input'), 'w').close()
+            self.assertEqual(subprocess.run(command, capture_output=True).returncode, 0)
+
+
 class Split(unittest.TestCase):
     def test_split_keeps_its_order(self):
         self.assertEqual(list(fuzz.parse_split('amd=5,image=2').items()), [('amd', 5), ('image', 2)])

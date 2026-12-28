@@ -49,8 +49,10 @@ def parse_args():
     return a
 
 def select_images(a):
+    """(the folder of the images, those to take, those of corpus.json that the folder lacks)"""
     images_dir = os.path.join(a.corpus, 'images')
     names = sorted(n for n in os.listdir(images_dir) if not n.startswith('.'))
+    lost = set()
     # A corpus with a manifest takes only the images it lists, so a stray file in the folder, such as a tool's
     # output written there by mistake, is named and left out instead of checked as a new image
     manifest = os.path.join(a.corpus, 'corpus.json')
@@ -59,7 +61,8 @@ def select_images(a):
         stray = [n for n in names if n not in listed]
         if stray:
             print('not in corpus.json, left out: ' + ', '.join(stray), file=sys.stderr)
-        names = [n for n in names if n in listed]
+        lost = listed - set(names)
+        names = sorted(listed)
     if a.classes:
         cls = {c['name']: c['class_'] for c in json.load(open(os.path.join(a.corpus, 'corpus.json')))}
         names = [n for n in names if cls.get(n) in a.classes]
@@ -70,7 +73,9 @@ def select_images(a):
         if missing:
             sys.exit('not in corpus: ' + ', '.join(sorted(missing)))
         names = [n for n in names if n in set(a.names)]
-    return images_dir, names
+    if not names:
+        sys.exit('no image to ' + a.command)
+    return images_dir, names, lost
 
 def run_tool(a, image, outs):
     t = time.time()
@@ -100,8 +105,11 @@ def diff_stats(diff_path):
                 minus += 1
     return f'+{plus} -{minus} lines'
 
-def process(a, images_dir, name):
+def process(a, images_dir, name, is_lost):
     """One run of the tool on an image, and a result for each of its outputs"""
+    if is_lost:
+        why = 'listed in corpus.json, but not in images/'
+        return [dict(name=name, status='failed', detail=why, seconds=0) for _ in a.outputs]
     outs = [os.path.join(work, 'new', name + '.snap') for _, _, work, _ in a.outputs]
     kept = os.path.join(a.snapshots, name + '.snap') if a.snapshots and a.command == 'record' else None
     if kept and len(outs) == 1 and os.path.exists(kept):
@@ -159,7 +167,7 @@ def report(a, results, work, label, seconds):
 
 def main():
     a = parse_args()
-    images_dir, names = select_images(a)
+    images_dir, names, lost = select_images(a)
     for _, golden_dir, work, _ in a.outputs:
         for d in (os.path.join(work, 'new'), os.path.join(work, 'diffs')):
             shutil.rmtree(d, ignore_errors=True)
@@ -169,7 +177,7 @@ def main():
 
     t0 = time.time()
     with ThreadPoolExecutor(a.jobs) as ex:
-        per_image = list(ex.map(lambda n: process(a, images_dir, n), names))
+        per_image = list(ex.map(lambda n: process(a, images_dir, n, n in lost), names))
     seconds = time.time() - t0
     ok = 'recorded' if a.command == 'record' else 'same'
     passed = True
