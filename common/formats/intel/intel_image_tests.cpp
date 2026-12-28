@@ -123,6 +123,105 @@ TEST_CASE("A descriptor with a BIOS region as long as the image is Gigabyte's on
     CHECK(messageCount(halfParser, "BIOS region is located outside of the opened image") == 1);
 }
 
+TEST_CASE("Gigabyte's BIOS region has no bytes when the ME region ends with the image, which is a warning")
+{
+    const struct {
+        UINT16 meLast;
+        const char* items;
+        const char* messages; // About the image
+    } cases[] = {
+        { 2, "Descriptor region 0h 1000h|ME region 1000h 2000h|BIOS region 3000h 1000h|", "" },
+        { 3, "Descriptor region 0h 1000h|ME region 1000h 3000h|", "IFD-010 warning\n" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::vector<std::vector<UINT16>> regions;
+        regions.push_back(region(Subtypes::MeRegion, 1, cases[i].meLast));
+        regions.push_back(region(Subtypes::BiosRegion, 0, 3));
+        TreeModel model;
+        FfsParser parser(&model);
+        const std::vector<std::string> items = imageItems(
+            intelDescriptor(regions) + std::string(0x2000, '\x5A') + ffsVolume(std::vector<std::string>(), 0x1000),
+            parser, model);
+        std::string all;
+        for (size_t k = 0; k < items.size(); k++)
+            all += items[k] + "|";
+        CHECK(all == cases[i].items);
+        CHECK(messagesAbout(parser, model.index(0, 0)) == cases[i].messages);
+    }
+}
+
+TEST_CASE("A descriptor that places no BIOS region, or a region over itself, makes no Intel image")
+{
+    // First and last 4 KB block of the regions, in an image of 4 blocks. A last block 0 is no region
+    const struct {
+        UINT16 me[2];
+        UINT16 bios[2];
+        const char* messages; // About no item
+        const char* text;
+    } cases[] = {
+        { { 1, 1 }, { 2, 3 }, "", NULL },
+        // The BIOS region of Gigabyte's descriptor starts where the ME region ends
+        { { 1, 1 }, { 0, 3 }, "", NULL },
+        { { 1, 0 }, { 0, 3 }, "IFD-006 warning\n", "Can't determine BIOS region start" },
+        { { 1, 1 }, { 2, 0 }, "IFD-007 error\n", "BIOS region not found in descriptor" },
+        { { 1, 1 }, { 3, 2 }, "IFD-007 error\n", "BIOS region not found in descriptor" },
+        { { 0, 1 }, { 2, 3 }, "IFD-008 error\n", "ME region has intersection with flash descriptor" },
+        { { 3, 3 }, { 0, 2 }, "IFD-008 error\n", "BIOS region has intersection with flash descriptor" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::vector<std::vector<UINT16>> regions;
+        regions.push_back(region(Subtypes::MeRegion, cases[i].me[0], cases[i].me[1]));
+        regions.push_back(region(Subtypes::BiosRegion, cases[i].bios[0], cases[i].bios[1]));
+        const UByteArray image = toBytes(intelDescriptor(regions)
+                                         + std::string(0x1000, '\x5A')
+                                         + ffsVolume(std::vector<std::string>(), 0x2000));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        CHECK(messagesAbout(parser, UModelIndex()) == cases[i].messages);
+        if (cases[i].text)
+            CHECK(hasMessage(parser, cases[i].text));
+        // The volume is found either way
+        const UINT8 subtype = cases[i].text ? Subtypes::UefiImage : Subtypes::IntelImage;
+        CHECK(model.subtype(model.index(0, 0)) == subtype);
+        CHECK(countItems(model, Types::Volume) == 1);
+    }
+}
+
+TEST_CASE("An ME region of one byte value only is empty, which is a warning, and isn't searched for a layout")
+{
+    const struct {
+        char fill;
+        char last;
+        const char* state; // Nothing for a region that isn't empty
+        const char* messages;
+    } cases[] = {
+        { '\xFF', '\xFF', "State: empty (FFh)", "ME-001 warning\n" },
+        { '\0', '\0', "State: empty (00h)", "ME-001 warning\n" },
+        { '\xFF', '\0', NULL, "ME-006 warning\n" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string bytes = intelImage(false);
+        bytes.replace(0x1000, 0x1000, std::string(0xFFF, cases[i].fill) + cases[i].last);
+        TreeModel model;
+        FfsParser parser(&model);
+        const std::vector<std::string> items = imageItems(bytes, parser, model);
+        REQUIRE(items.size() == 3);
+        CHECK(items[1] == "ME region 1000h 1000h");
+        const UModelIndex me = model.index(1, 0, model.index(0, 0));
+        CHECK(messagesAbout(parser, me) == cases[i].messages);
+        const std::string info = str(model.info(me));
+        if (cases[i].state)
+            CHECK(info.find(cases[i].state) != std::string::npos);
+        else
+            CHECK(info.find("State") == std::string::npos);
+    }
+}
+
 TEST_CASE("A GbE region cut short before its MAC address and version is an item all the same")
 {
     // The image ends 5 bytes into the GbE region in block 3, too few for the MAC address

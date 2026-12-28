@@ -209,17 +209,30 @@ TEST_CASE("A PE32 image with a broken PE or optional header shows what was read 
     const std::string shortOptionalHeader = pe.substr(0, optionalHeader + sizeof(EFI_IMAGE_OPTIONAL_HEADER32) - 1);
     std::string unknownLayout = pe;
     put(unknownLayout, optionalHeader + offsetof(EFI_IMAGE_OPTIONAL_HEADER32, Magic), 0x0107, 2);
+    // Each of the headers in turn is cut by a byte
+    const std::string shortDosHeader = pe.substr(0, sizeof(EFI_IMAGE_DOS_HEADER) - 1);
+    const std::string shortSignature = pe.substr(0, peSignature + sizeof(UINT32) - 1);
+    const std::string shortFileHeader = pe.substr(0, optionalHeader - 1);
     struct Case {
         std::string body;
+        UINT32 number;
         const char* message;
         const char* info;
     };
     const Case cases[] = {
-        { otherSignature, "PE32 image with invalid PE signature", "\nPE signature: 12345678h, invalid" },
-        { shortOptionalHeader, "PE32 image with invalid PE optional header",
+        { shortDosHeader, PeMessages::SmallerThanDosHeader, "Section body size is smaller than DOS header size",
+          "Type: 10h" },
+        { shortSignature, PeMessages::DosHeaderInvalid, "PE32 image with invalid DOS header",
+          "\nDOS header: invalid" },
+        { shortFileHeader, PeMessages::PeHeaderInvalid, "PE32 image with invalid PE header",
+          "\nPE header: invalid" },
+        { otherSignature, PeMessages::PeSignatureInvalid, "PE32 image with invalid PE signature",
+          "\nPE signature: 12345678h, invalid" },
+        { shortOptionalHeader, PeMessages::OptionalHeaderInvalid, "PE32 image with invalid PE optional header",
           "\nDOS signature: 5A4Dh\nPE signature: 00004550h\nMachine type: x86\nNumber of sections: 0\n"
           "Characteristics: 0102h\nPE optional header: invalid" },
-        { unknownLayout, "PE32 image with invalid optional PE header signature",
+        { unknownLayout, PeMessages::OptionalHeaderSignatureInvalid,
+          "PE32 image with invalid optional PE header signature",
           "\nCharacteristics: 0102h\nOptional header signature: 0107h, unknown" },
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
@@ -233,6 +246,8 @@ TEST_CASE("A PE32 image with a broken PE or optional header shows what was read 
         const UModelIndex section = firstItem(model, Types::Section);
         REQUIRE(section.isValid());
         CHECK(hasMessage(parser, cases[i].message));
+        CHECK(itemsWithMessage(parser, cases[i].number) == std::vector<UModelIndex>(1, section));
+        CHECK(model.body(section) == toBytes(cases[i].body));
         const std::string info = str(model.info(section));
         CHECK(info.find(cases[i].info) != std::string::npos);
         // Without a known layout of the optional header nothing of it is shown, and nothing says where the image
@@ -240,6 +255,40 @@ TEST_CASE("A PE32 image with a broken PE or optional header shows what was read 
         CHECK(info.find("Subsystem") == std::string::npos);
         CHECK(model.records(section, RecordKinds::Pe32ImageSection).empty());
         CHECK(model.records(section, RecordKinds::ImageRelocations).empty());
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
+TEST_CASE("A TE image without a whole header or with another signature is an error")
+{
+    const std::string te = teSection(0, 0x28, 0).substr(sizeof(EFI_COMMON_SECTION_HEADER));
+    std::string otherSignature = te;
+    put(otherSignature, 0, 0x5A57, 2);
+    const struct {
+        std::string body;
+        UINT32 number; // Of the message, or 0
+        const char* info;
+    } cases[] = {
+        { te.substr(0, sizeof(EFI_IMAGE_TE_HEADER) - 1), PeMessages::SmallerThanTeHeader, "Type: 12h" },
+        { te.substr(0, sizeof(EFI_IMAGE_TE_HEADER)), 0, "\nSignature: 5A56h\n" },
+        { te, 0, "\nSignature: 5A56h\n" },
+        { otherSignature, PeMessages::TeSignatureInvalid, "\nSignature: 5A57h, invalid" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const UByteArray image = toBytes(
+            ffsVolume({ ffsFile(0x41, EFI_FV_FILETYPE_PEIM, ffsSection(EFI_SECTION_TE, cases[i].body)) }, 0x1000));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        const UModelIndex section = firstItem(model, Types::Section);
+        const size_t messages = cases[i].number == 0 ? 0 : 1;
+        CHECK(itemsWithMessage(parser, cases[i].number) == std::vector<UModelIndex>(messages, section));
+        CHECK(parser.getMessages().size() == messages);
+        const std::string info = str(model.info(section));
+        CHECK(info.find(cases[i].info) != std::string::npos);
+        CHECK((info.find("Machine type: ") != std::string::npos) == (messages == 0));
+        CHECK(model.body(section) == toBytes(cases[i].body));
         CHECK(ParserInvariants(&model).verify(image).empty());
     }
 }

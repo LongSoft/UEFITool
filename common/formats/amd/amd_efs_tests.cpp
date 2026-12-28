@@ -21,6 +21,7 @@
 #include "../../../tests/unit/unit_tests.h"
 #include "../../ffsparser.h"
 #include "../../formats/amd/amd_psp_directory.h"
+#include "../../messages.h"
 #include "../../parserinvariants.h"
 #include "../../treemodel.h"
 #include "../../types.h"
@@ -136,6 +137,62 @@ TEST_CASE("A 16 MB AMD image with its only structure at 820000h is one ROM, not 
     REQUIRE(apcb.isValid());
     CHECK(model.base(apcb) == 0x100000);
     CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+TEST_CASE("A backup of the structure that ends before its first directory pointer is an error")
+{
+    // The pointer takes four bytes from 10h on. A file without room for the fields in front of it isn't a backup
+    for (UINT32 size = 0x0F; size <= 0x14; size++) {
+        CAPTURE(size);
+        std::string backup(size, '\xFF');
+        put(backup, 0, AMD_EMBEDDED_FIRMWARE_SIGNATURE, 4);
+        const UByteArray image = toBytes(amdImageWithPspFile(backup, size, AMD_EFS_BACKUP));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        const UModelIndex file = firstItem(model, Types::PspFile);
+        REQUIRE(file.isValid());
+        CHECK(model.fullSize(file) == size);
+        const bool isCut = size >= 0x10 && size < 0x14;
+        CHECK(itemsWithMessage(parser, AmdImageMessages::EmbeddedFirmwareTooSmall)
+              == std::vector<UModelIndex>((size_t)isCut, file));
+        CHECK((model.rowCount(file) == 0) == (size < 0x14));
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
+TEST_CASE("A structure whose directories lie behind the end of its bank is an error, and stays padding")
+{
+    // The structure at 30000h belongs to a ROM from 10000h on, which ends the one from 0 on. The structure at
+    // 1000h of that one names a directory at 32000h, which only an image without the second ROM has in one bank
+    const std::string directory = amdDirectory(AMD_PSP_DIRECTORY_HEADER_SIGNATURE, std::vector<std::string>());
+    for (int banks = 1; banks <= 2; banks++) {
+        CAPTURE(banks);
+        std::string bytes(0x50000, '\xFF');
+        bytes.replace(0x32000, directory.size(), directory);
+        put(bytes, 0x1000, AMD_EMBEDDED_FIRMWARE_SIGNATURE, 4);
+        put(bytes, 0x1000 + offsetof(AMD_EMBEDDED_FIRMWARE, PSP_Directory), 0xFFF80000 + 0x32000, 4);
+        if (banks == 2) {
+            put(bytes, 0x30000, AMD_EMBEDDED_FIRMWARE_SIGNATURE, 4);
+            put(bytes, 0x30000 + offsetof(AMD_EMBEDDED_FIRMWARE, PSP_Directory), 0xFFFC0000 + 0x22000, 4);
+        }
+        const UByteArray image = toBytes(bytes);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(countItems(model, Types::DirectoryTable) == 2);
+        const std::vector<UModelIndex> notParsed =
+            itemsWithMessage(parser, AmdImageMessages::EmbeddedFirmwareIncomplete);
+        REQUIRE(notParsed.size() == (size_t)(banks - 1));
+        const UModelIndex structure = model.findByBase(0x1000);
+        CHECK((model.type(structure) == Types::DirectoryTable) == (banks == 1));
+        if (banks == 2) {
+            CHECK(str(model.name(notParsed[0])) == "Bank 0");
+            CHECK(hasMessage(parser, "structure at offset 1000h was not fully parsed (bank 0)"));
+            CHECK(model.type(structure) == Types::Padding);
+        }
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
 }
 
 TEST_SUITE_END();

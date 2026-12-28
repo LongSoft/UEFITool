@@ -19,9 +19,11 @@
 #include "../../../tests/unit/image_helpers.h"
 #include "../../../tests/unit/unit_tests.h"
 #include "../../ffsparser.h"
+#include "../../parsercontext.h"
 #include "../../parserinvariants.h"
 #include "../../treemodel.h"
 #include "../../types.h"
+#include "../formats.h"
 #include "uefi_option_rom.h"
 
 namespace {
@@ -105,6 +107,69 @@ TEST_CASE("The info of an option ROM shows the code type of its image and whethe
     const UModelIndex next = model.index(index.row() + 1, 0, index.parent());
     REQUIRE(model.type(next) == Types::OptionRom);
     CHECK(str(model.info(next)).find("\nCode type: 42h\nLast image: Yes") != std::string::npos);
+}
+
+TEST_CASE("An EFI image behind another image of an option ROM needs no sum of its bytes")
+{
+    const size_t pcir = 0x40;
+    std::string first = optionRom(2);
+    first[pcir + offsetof(PCI_DATA_STRUCTURE, Indicator)] = 0;
+    putChecksum8(first, first.size() - 1);
+    std::string last = optionRom(2);
+    putChecksum8(last, last.size() - 1);
+    std::string efi(0x400, 'e');
+    efi.replace(0, 0x60, optionRom(2).substr(0, 0x60));
+    put(efi, offsetof(PCI_EFI_IMAGE_HEADER, ImageLength), 2, 2);
+    put(efi, offsetof(PCI_EFI_IMAGE_HEADER, EfiSignature), PCI_EFI_IMAGE_SIGNATURE, 4);
+    efi[pcir + offsetof(PCI_DATA_STRUCTURE, CodeType)] = PCI_CODE_TYPE_EFI;
+    std::string otherSignature = efi;
+    otherSignature[offsetof(PCI_EFI_IMAGE_HEADER, EfiSignature)] ^= 1;
+    std::string otherSize = efi;
+    otherSize[offsetof(PCI_EFI_IMAGE_HEADER, ImageLength)] ^= 1;
+    const struct {
+        const char* name;
+        std::string roms;
+        int items;
+    } cases[] = {
+        { "behind an image that isn't the last one", first + efi, 2 },
+        { "behind the last image", last + efi, 1 },
+        { "not right behind the image", first + "x" + efi, 1 },
+        { "alone", efi, 0 },
+        { "without its signature", first + otherSignature, 1 },
+        { "with another size", first + otherSize, 1 },
+        { "longer than the data", first + efi.substr(0, 0x3FF), 1 },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(cases[i].name);
+        const UByteArray image = toBytes(ffsVolume(std::vector<std::string>()) + "front" + cases[i].roms);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        CHECK(countItems(model, Types::OptionRom) == cases[i].items);
+    }
+}
+
+TEST_CASE("The bytes of an option ROM with a wrong sum aren't summed up again for another one that starts in them")
+{
+    const std::string rom = optionRom(2);
+    const UINT32 size = (UINT32)rom.size();
+    // The first header says that its ROM is as large as the right one, which starts in the middle of it
+    const UINT32 inner = size / 2;
+    const UByteArray data = toBytes(rom.substr(0, inner) + rom + rom);
+    TreeModel model;
+    ParserContext context(&model);
+    // On its own the inner one is found
+    RawAreaSearch other(context, data);
+    CHECK(optionRomSize(other, inner) == size);
+    CHECK_FALSE(other.isCovered(CoveringFormats::OptionRom, inner));
+
+    RawAreaSearch search(context, data);
+    CHECK(optionRomSize(search, 0) == 0);
+    CHECK(search.isCovered(CoveringFormats::OptionRom, size - 1));
+    CHECK_FALSE(search.isCovered(CoveringFormats::OptionRom, size));
+    CHECK(optionRomSize(search, inner) == 0);
+    CHECK(optionRomSize(search, inner + size) == size);
 }
 
 TEST_SUITE_END();

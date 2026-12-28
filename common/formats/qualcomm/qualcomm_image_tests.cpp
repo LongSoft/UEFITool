@@ -304,6 +304,32 @@ TEST_CASE("Each of several overlapping segments has a hash of its own")
     CHECK(info.find("Hash of segment 4: valid") != std::string::npos);
 }
 
+TEST_CASE("The segments of an image are hashed as long as the budget for all hashes lasts")
+{
+    TestElfFile file = elfFileWith(volumeWithFile());
+    file.add(TestSegment(QualcommSegments::Data, std::string(0x20, 'x')));
+    const std::string elf = hashedElfFile(file, uefiHashes());
+    const UINT64 needed = file.headersSize() + 0x1000 + 0x20;
+    for (UINT32 missing = 0; missing < 2; missing++) {
+        CAPTURE(missing);
+        TreeModel model;
+        ParserContext context(&model);
+        context.hashingBudget = needed - missing;
+        REQUIRE(parseQualcommImage(context, toBytes(elf), 0, UModelIndex()) == U_SUCCESS);
+        const std::vector<INTEGRITY_RECORD> records = integrityOf(
+            model, firstItem(model, Types::QualcommHashSegment), IntegrityMechanisms::QualcommSegmentHash);
+        REQUIRE(records.size() == 3);
+        CHECK(records[1].result == IntegrityResults::Valid);
+        CHECK((records[2].result == IntegrityResults::Valid) == (missing == 0));
+        CHECK((records[2].result == IntegrityResults::NotVerified) == (missing == 1));
+        const UModelIndex last = childrenOf(model, firstItem(model, Types::QualcommImage)).back();
+        const std::string line = "Hash: not verified, there is too much to hash";
+        CHECK((str(model.info(last)).find(line) != std::string::npos) == (missing == 1));
+        // What can't be hashed as a whole takes nothing
+        CHECK(context.hashingBudget == missing * 0x1F);
+    }
+}
+
 TEST_CASE("Only the first hash segment has the hashes, and another one is a segment without any")
 {
     TestElfFile file = elfFileWith(volumeWithFile());
@@ -445,6 +471,26 @@ TEST_CASE("The hashes of the root certificates are kept for the builder")
     const Parsed old(AROUND + TestSignedImage(QUALCOMM_HASH_VERSION_3).make());
     const UModelIndex oldSegment = firstItem(old.model, Types::QualcommHashSegment);
     CHECK(old.model.records(oldSegment, RecordKinds::RootCertificate).size() == 1);
+}
+
+TEST_CASE("Certificates with a key of a kind that isn't known aren't verified")
+{
+    TestSignedImage test(QUALCOMM_HASH_VERSION_8);
+    const std::string curve = bytesOfHex("2B81040022");
+    std::string & certificates = test.hashes.vendorCertificates;
+    const std::vector<Certificate> chain = readCertificates(toBytes(certificates));
+    REQUIRE(chain.size() == 3);
+    // The key of the root signs the certificate in front of it, and none is behind it
+    const size_t place = certificates.find(curve, (size_t)(chain[0].bytes.size() + chain[1].bytes.size()));
+    REQUIRE(place != std::string::npos);
+    certificates[place + curve.size() - 1] = '\x23';
+    const Parsed image(AROUND + test.make());
+    const std::string info = hashSegmentInfo(image);
+    CHECK(info.find("Vendor's signature: valid\n") != std::string::npos);
+    CHECK(info.find("Vendor's certificates: not verified\n  the kind of a key isn't known\n")
+          != std::string::npos);
+    CHECK(info.find("Qualcomm's certificates: valid\n") != std::string::npos);
+    CHECK(image.messagesWith("don't lead to its root") == 0);
 }
 
 TEST_CASE("A signer without a common name goes by its organization, and one without any name has no line")

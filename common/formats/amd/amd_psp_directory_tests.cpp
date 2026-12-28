@@ -36,6 +36,7 @@
 #include "../../formats/uefi/uefi_option_rom.h"
 #include "../../formats/uefi/uefi_vss.h"
 #include "../../databases.h"
+#include "../../messages.h"
 #include "../../parserinvariants.h"
 #include "../uefi/uefi_pe.h"
 #include "../../resolver.h"
@@ -376,6 +377,12 @@ TEST_CASE("A combo directory entry for an empty place is no error, and one for o
         CHECK(hasMessage(parser, "Failed to parse directory table pointed to by Combo directory table (entry 1)")
               == place.second);
         CHECK(hasMessage(parser, "There is no directory table at offset 23000h") == !place.second);
+        const std::vector<UModelIndex> unknown = itemsWithMessage(parser, PspMessages::CookieUnsupported);
+        REQUIRE(unknown.size() == (size_t)place.second);
+        if (place.second) {
+            CHECK(str(model.name(unknown[0])) == "1 - : unknown directory table");
+            CHECK(hasMessage(parser, "Directory table header at offset 23000h has unsupported cookie 61746164h"));
+        }
         CHECK(ParserInvariants(&model).verify(toBytes(bytes)).empty());
     }
 }
@@ -453,6 +460,140 @@ TEST_CASE("An AMD directory table with far too many entries is an error and no t
         REQUIRE(parser.parse(image) == U_SUCCESS);
         CHECK(messageCount(parser, "directory table at offset 22000h has too many entries (1025)") == i);
         CHECK((model.type(model.findByBase(0x22000)) == Types::DirectoryTable) == (i == 0));
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
+TEST_CASE("An AMD directory entry whose location is past the end of the image is an error, and names no file")
+{
+    // Both directories give their locations as flash offsets
+    const UINT32 flashOffsets = 1u << 29;
+    const UINT32 imageSize = 0x40000;
+    for (UINT32 isOutside = 0; isOutside < 2; isOutside++) {
+        for (int isBios = 0; isBios < 2; isBios++) {
+            CAPTURE(isOutside);
+            CAPTURE(isBios);
+            const UINT32 location = imageSize - 1 + isOutside;
+            std::string bytes(imageSize, '\xFF');
+            UINT32 number = PspMessages::PspFileLocationInvalid;
+            std::string entryName = "1 - AGESA bootloader stage 0";
+            if (isBios) {
+                const std::string entry = pspEntry(AMD_BIOS_APCB, 1, location) + std::string(8, '\xFF');
+                placeAmdDirectories(bytes, { entry }, flashOffsets);
+                number = PspMessages::BiosFileLocationInvalid;
+                entryName = "1 - AMD Platform Configuration Block";
+            }
+            else {
+                bytes = amdImageWithPspEntries({ pspEntry(AMD_ABL0, 1, location) }, flashOffsets);
+            }
+            const UByteArray image = toBytes(bytes);
+            TreeModel model;
+            FfsParser parser(&model);
+            REQUIRE(parser.parse(image) == U_SUCCESS);
+            const UModelIndex entry = firstItem(model, Types::DirectoryTableEntry);
+            REQUIRE(entry.isValid());
+            CHECK(str(model.name(entry)) == entryName);
+            CHECK(itemsWithMessage(parser, number) == std::vector<UModelIndex>(isOutside, entry));
+            CHECK(countItems(model, Types::PspFile) == (int)(1 - isOutside));
+            CHECK(ParserInvariants(&model).verify(image).empty());
+        }
+    }
+}
+
+TEST_CASE("AMD directories lead to each other up to a limit, and a deeper one isn't parsed")
+{
+    // Each directory is named by an entry of the one before it. They lie where one that isn't named isn't found
+    const UINT32 imageAddress = 0xFFFC0000;
+    const UINT32 firstPlace = 0x23100;
+    for (UINT32 deeper = 0; deeper < 2; deeper++) {
+        CAPTURE(deeper);
+        const UINT32 count = AMD_MAX_NESTING_LEVEL - 1 + deeper; // Behind the first directory
+        std::string bytes = amdImageWithPspEntries({ pspEntry(AMD_FW_L2_PTR, 0x20, imageAddress + firstPlace) });
+        for (UINT32 i = 0; i < count; i++) {
+            std::vector<std::string> entries;
+            if (i + 1 < count)
+                entries.push_back(pspEntry(AMD_FW_L2_PTR, 0x20, imageAddress + firstPlace + (i + 1) * 0x20));
+            const std::string directory = amdDirectory(AMD_PSPL2_DIRECTORY_HEADER_SIGNATURE, entries);
+            bytes.replace(firstPlace + i * 0x20, directory.size(), directory);
+        }
+        const UByteArray image = toBytes(bytes);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        // The structure, the first PSP directory, the BIOS directory and those behind the first one
+        CHECK(countItems(model, Types::DirectoryTable) == 3 + AMD_MAX_NESTING_LEVEL - 1);
+        const std::vector<UModelIndex> tooDeep = itemsWithMessage(parser, PspMessages::DirectoryNestedTooDeep);
+        REQUIRE(tooDeep.size() == deeper);
+        if (deeper != 0)
+            CHECK(model.type(tooDeep[0]) == Types::DirectoryTableEntry);
+        CHECK(messageCount(parser, "Directory table at offset 232E0h is nested more than 16 levels deep, skipped")
+              == deeper);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
+TEST_CASE("An AMD directory of another kind than its entry names is an error, and isn't parsed")
+{
+    const UINT32 imageAddress = 0xFFFC0000;
+    const UINT32 cookies[] = { AMD_BHDL2_HEADER_SIGNATURE, AMD_PSPL2_DIRECTORY_HEADER_SIGNATURE };
+    for (const UINT32 cookie : cookies) {
+        CAPTURE(cookie);
+        std::string bytes = amdImageWithPspEntries({ pspEntry(AMD_FW_BIOS_TABLE, 0x400, imageAddress + 0x23100) });
+        const std::string directory = amdDirectory(cookie, std::vector<std::string>());
+        bytes.replace(0x23100, directory.size(), directory);
+        const UByteArray image = toBytes(bytes);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        const bool isOther = cookie == AMD_PSPL2_DIRECTORY_HEADER_SIGNATURE;
+        const UModelIndex entry = firstItem(model, Types::DirectoryTableEntry);
+        CHECK(itemsWithMessage(parser, PspMessages::HeaderUnexpected)
+              == std::vector<UModelIndex>((size_t)isOther, entry));
+        CHECK(directoryTableAt(model, 0x23100).isValid() == !isOther);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
+TEST_CASE("An AMD directory whose header doesn't fit into the image is an error")
+{
+    // The image isn't a multiple of 10h bytes, so the cookie of its last directory can be all there is of it
+    for (UINT32 size = 0x0F; size <= 0x10; size++) {
+        CAPTURE(size);
+        std::string bytes = amdImageWithPspEntries({ pspEntry(AMD_FW_L2_PTR, 0x10, 0x40000) });
+        put(bytes, AMD_EMBEDDED_FIRMWARE_OFFSET + offsetof(AMD_EMBEDDED_FIRMWARE, PSP_Directory), 0x21000, 4);
+        put(bytes, AMD_EMBEDDED_FIRMWARE_OFFSET + offsetof(AMD_EMBEDDED_FIRMWARE, BIOS1_Entry), 0x22000, 4);
+        bytes += amdDirectory(AMD_PSPL2_DIRECTORY_HEADER_SIGNATURE, std::vector<std::string>()).substr(0, size);
+        const UByteArray image = toBytes(bytes);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        const bool isCut = size < sizeof(AMD_PSPBIOS_COMMON_HEADER);
+        const UModelIndex entry = firstItem(model, Types::DirectoryTableEntry);
+        CHECK(itemsWithMessage(parser, PspMessages::FixedHeaderOutsideImage)
+              == std::vector<UModelIndex>((size_t)isCut, entry));
+        CHECK(directoryTableAt(model, 0x40000).isValid() == !isCut);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
+TEST_CASE("An AMD directory with a wrong checksum is an error, and is shown with its files all the same")
+{
+    for (int isWrong = 0; isWrong < 2; isWrong++) {
+        CAPTURE(isWrong);
+        std::string bytes = amdImageWithPspEntries({ pspEntry(AMD_ABL0, 0x100, 0xFFFC0000 + 0x24000) });
+        bytes[0x21000 + offsetof(AMD_PSPBIOS_COMMON_HEADER, Checksum)] ^= (char)isWrong;
+        const UByteArray image = toBytes(bytes);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(itemsWithMessage(parser, PspMessages::TableChecksumInvalid)
+              == std::vector<UModelIndex>((size_t)isWrong, firstItem(model, Types::Image)));
+        CHECK(messageCount(parser, "PSP directory table at offset 21000h checksum is invalid") == (size_t)isWrong);
+        const UModelIndex table = directoryTableAt(model, 0x21000);
+        REQUIRE(table.isValid());
+        CHECK((str(model.info(table)).find("h, invalid, should be ") != std::string::npos) == (isWrong == 1));
+        CHECK(model.rowCount(table) == 1);
+        CHECK(countItems(model, Types::PspFile) == 1);
         CHECK(ParserInvariants(&model).verify(image).empty());
     }
 }

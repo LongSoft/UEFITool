@@ -36,6 +36,7 @@
 #include "../../formats/uefi/uefi_option_rom.h"
 #include "../../formats/uefi/uefi_vss.h"
 #include "../../databases.h"
+#include "../../messages.h"
 #include "../../parserinvariants.h"
 #include "../uefi/uefi_pe.h"
 #include "../uefi/uefi_section.h"
@@ -526,6 +527,64 @@ TEST_CASE("Signed data that isn't a table of parts leaves a PSP file whole")
         CHECK(model.rowCount(item) == 0);
         CHECK(model.fullSize(item) == 0x220);
         CHECK(str(model.info(item)).find("Number of parts") == std::string::npos);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
+TEST_CASE("An entry of an AMD directory for a file of no size is a fact, and there is no item for it")
+{
+    const UINT32 imageAddress = 0xFFFC0000;
+    for (UINT32 size = 0; size < 2; size++) {
+        CAPTURE(size);
+        // The PSP directory names a place of its own, and one that it shares with the BIOS directory
+        std::string bytes = amdImageWithPspEntries({ pspEntry(AMD_ABL0, size, imageAddress + 0x24000),
+                                                     pspEntry(AMD_ABL1, size, imageAddress + 0x25000) });
+        const std::string directory = amdDirectory(
+            AMD_BIOS_HEADER_SIGNATURE,
+            { pspEntry(AMD_BIOS_APCB, size, imageAddress + 0x25000) + std::string(sizeof(UINT64), '\xFF') });
+        bytes.replace(0x22000, directory.size(), directory);
+        const UByteArray image = toBytes(bytes);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(countItems(model, Types::PspFile) == (int)size * 2);
+        const std::vector<UModelIndex> skipped = itemsWithMessage(parser, PspMessages::FileWithoutSize);
+        REQUIRE(skipped.size() == (size_t)(1 - size) * 2);
+        if (size == 0) {
+            CHECK(str(model.name(skipped[0])) == "1 - AGESA bootloader stage 0");
+            CHECK(str(model.name(skipped[1])) == "1 - AMD Platform Configuration Block");
+            CHECK(
+                hasMessage(parser, "Skipping PSP directory regular file with no size: AGESA bootloader stage 0"));
+            CHECK(hasMessage(parser, "Skipping PSP/BIOS directory regular file with no size: "));
+        }
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
+TEST_CASE("A compressed BIOS binary whose stream is broken is an error, and stays packed")
+{
+    for (int isBroken = 0; isBroken < 2; isBroken++) {
+        CAPTURE(isBroken);
+        std::string bytes = amdImageWithCompressedBios(0x9BFFFE0, false);
+        REQUIRE(!bytes.empty());
+        // The first byte of the stream names its method, which has to be Deflate
+        const size_t stream = 0x23000 + sizeof(AMD_COMPRESSED_BIOS_HEADER);
+        REQUIRE(bytes[stream] == '\x78');
+        if (isBroken)
+            bytes[stream] = '\x77';
+        const UByteArray image = toBytes(bytes);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        const UModelIndex entry = firstItem(model, Types::DirectoryTableEntry);
+        CHECK(itemsWithMessage(parser, PspMessages::FileUnpackFailed)
+              == std::vector<UModelIndex>((size_t)isBroken, entry));
+        const UModelIndex file = firstItem(model, Types::PspFile);
+        REQUIRE(file.isValid());
+        CHECK(model.base(file) == 0x23000);
+        CHECK(countItems(model, Types::Volume, file) == 1 - isBroken);
+        const std::string algorithm = isBroken ? "unknown" : "Zlib";
+        CHECK(str(model.info(file)).find("Compression algorithm: " + algorithm + "\n") != std::string::npos);
         CHECK(ParserInvariants(&model).verify(image).empty());
     }
 }

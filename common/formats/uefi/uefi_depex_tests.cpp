@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <string>
+#include <vector>
 
 #include "../../../tests/unit/image_helpers.h"
 #include "../../../tests/unit/unit_tests.h"
@@ -103,18 +104,45 @@ TEST_CASE("BEFORE and AFTER name one driver, and only END may follow")
     CHECK(messageLevel(shortParser, wrongSize) == MessageLevels::Error);
 }
 
-TEST_CASE("An opcode after END is an error, and an unknown one a warning that ends the parse")
+TEST_CASE("The shortest expressions have one value and END")
 {
+    const std::string expressions[] = { "\x06\x08", "\x09\x06\x08" };
+    for (const std::string & expression : expressions) {
+        CAPTURE(expression.size());
+        TreeModel model;
+        FfsParser parser(&model);
+        CHECK(depexInfo(expression, model, parser).find("\nTRUE\nEND") != std::string::npos);
+        CHECK(parser.getMessages().empty());
+    }
+}
+
+TEST_CASE("An opcode where it can't be is an error, and an unknown one a warning that ends the parse")
+{
+    const std::string before = std::string(1, EFI_DEP_BEFORE) + firstGuid;
     const struct {
         const char* name;
         std::string expression;
+        UINT32 number;
         const char* message;
         int level;
     } cases[] = {
-        { "after END", std::string("\x06\x08\x06", 3), "DEPEX section has opcodes after END opcode",
-          MessageLevels::Error },
-        { "unknown", std::string("\x06\x0A\x08", 3), "DEPEX section with unknown opcode 0Ah",
-          MessageLevels::Warning },
+        { "after END", std::string("\x06\x08\x06", 3), DepexMessages::OpcodesAfterEnd,
+          "DEPEX section has opcodes after END opcode", MessageLevels::Error },
+        { "unknown", std::string("\x06\x0A\x08", 3), DepexMessages::OpcodeUnknown,
+          "DEPEX section with unknown opcode 0Ah", MessageLevels::Warning },
+        { "END alone", "\x08", DepexMessages::TooShort, "DEPEX section too short", MessageLevels::Error },
+        { "SOR of nothing", "\x09\x08", DepexMessages::SorTooShort,
+          "DEPEX section too short for a section starting with SOR opcode", MessageLevels::Error },
+        { "BEFORE without END", before, DepexMessages::BeforeSizeInvalid,
+          "DEPEX section that starts with BEFORE opcode has a wrong size", MessageLevels::Error },
+        { "BEFORE and more", before + "\x06\x08", DepexMessages::BeforeSizeInvalid,
+          "DEPEX section that starts with BEFORE opcode has a wrong size", MessageLevels::Error },
+        { "BEFORE behind TRUE", "\x06" + before + "\x08", DepexMessages::BeforeMisplaced,
+          "DEPEX section with a misplaced BEFORE opcode", MessageLevels::Error },
+        { "AFTER behind TRUE", "\x06\x01" + firstGuid + "\x08", DepexMessages::AfterMisplaced,
+          "DEPEX section with a misplaced AFTER opcode", MessageLevels::Error },
+        { "SOR behind SOR", "\x09\x09\x06\x08", DepexMessages::SorMisplaced,
+          "DEPEX section with a misplaced SOR opcode", MessageLevels::Error },
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         CAPTURE(cases[i].name);
@@ -122,6 +150,9 @@ TEST_CASE("An opcode after END is an error, and an unknown one a warning that en
         FfsParser parser(&model);
         CHECK(depexInfo(cases[i].expression, model, parser).find("Parsed expression") == std::string::npos);
         CHECK(messageLevel(parser, cases[i].message) == cases[i].level);
+        CHECK(itemsWithMessage(parser, cases[i].number)
+              == std::vector<UModelIndex>(1, firstItem(model, Types::Section)));
+        CHECK(parser.getMessages().size() == 1);
     }
 }
 

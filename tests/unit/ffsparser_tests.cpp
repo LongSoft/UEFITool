@@ -37,6 +37,7 @@
 #include "../../common/formats/intel/intel_fit.h"
 #include "../../common/formats/intel/intel_fpt.h"
 #include "../../common/formats/uefi/uefi_vss.h"
+#include "../../common/messages.h"
 #include "../../common/nvramparser.h"
 #include "../../common/parserinvariants.h"
 #include "../../common/resolver.h"
@@ -1401,6 +1402,40 @@ TEST_CASE(
     CHECK(sizes[0] == 0x5000);
 }
 
+TEST_CASE("A volume that ends elsewhere than its header or its block map says has a message")
+{
+    const struct {
+        UINT32 length;
+        UINT32 blockMapLength;
+        bool checksumValid;
+        UINT32 size;   // That it is taken with
+        UINT32 number; // Of the message, or 0
+    } cases[] = {
+        { 0x3000, 0x3000, true, 0x3000, 0 },
+        { 0x3000, 0x2000, true, 0x3000, VolumeMessages::SizeDiffersFromBlockMap },
+        { 0x2000, 0x3000, true, 0x2000, VolumeMessages::SizeDiffersFromBlockMap },
+        { 0x5000, 0x2000, true, 0x2000, VolumeMessages::OverlapsNextVolume },
+        { 0x5000, 0x5000, false, 0x3000, VolumeMessages::OverlapsNextVolume },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const UByteArray image = toBytes(
+            nvramVolumeBeforeFfs(cases[i].length, cases[i].blockMapLength, 0x3000, cases[i].checksumValid));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        const UModelIndex volume = firstItem(model, Types::Volume);
+        CHECK(model.fullSize(volume) == cases[i].size);
+        const UINT32 numbers[] = { VolumeMessages::SizeDiffersFromBlockMap, VolumeMessages::OverlapsNextVolume };
+        for (const UINT32 number : numbers) {
+            CAPTURE(number);
+            const bool isExpected = number == cases[i].number;
+            CHECK(itemsWithMessage(parser, number) == std::vector<UModelIndex>((size_t)isExpected, volume));
+        }
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
 TEST_CASE("A volume keeps its length over the start of another that runs past the end of the data")
 {
     int files = 0;
@@ -2073,16 +2108,65 @@ TEST_CASE("Stopping in the brute-force phase keeps a valid tree")
     const UByteArray image = toBytes(ffsVolume(std::vector<std::string>(
         1, ffsFile(0x11, EFI_FV_FILETYPE_FREEFORM, ffsSection(0x30, std::string(16, 'j') + inner)))));
 
-    TreeModel model;
-    FfsParser parser(&model);
-    parser.setBruteForce(true);
-    ProgressLog log = { std::vector<ProgressCall>(), true };
-    parser.setProgressCallback(recordProgress, &log);
-    REQUIRE(parser.parse(image) == U_SUCCESS);
-    // The search stops at its first report, and the tree check still runs
-    CHECK(countPhase(log, FfsParser::ParsePhaseBruteForce) == 1);
-    CHECK(countPhase(log, FfsParser::ParsePhaseTreeCheck) > 0);
-    CHECK(ParserInvariants(&model).verify(image).empty());
+    for (int stops = 0; stops < 2; stops++) {
+        CAPTURE(stops);
+        TreeModel model;
+        FfsParser parser(&model);
+        parser.setBruteForce(true);
+        ProgressLog log = { std::vector<ProgressCall>(), stops != 0 };
+        parser.setProgressCallback(recordProgress, &log);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        // The search stops at its first report, and the tree check still runs
+        CHECK((countPhase(log, FfsParser::ParsePhaseBruteForce) == 1) == (stops != 0));
+        CHECK(countPhase(log, FfsParser::ParsePhaseTreeCheck) > 0);
+        CHECK((messagePosition(parser, BruteForceMessages::Stopped) >= 0) == (stops != 0));
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
+TEST_CASE("The brute-force search cuts an executable at the end of the data, or where another one starts in it")
+{
+    const std::string pe = peWithSection(std::string(0x40, 'd'));
+    const std::string te = teWithSection(std::string(0x40, 'd'));
+    const std::string front(16, 'j');
+    const std::string cutPe = pe.substr(0, pe.size() - 0x10);
+    const std::string cutTe = te.substr(0, te.size() - 1);
+    const char* const atOther = "where an image or file that runs past it starts";
+    const struct {
+        std::string data;
+        std::vector<size_t> sizes; // Of the executables found
+        UINT32 cutSize;            // Of the first one
+        const char* where;
+    } cases[] = {
+        { front + pe + te, { pe.size(), te.size() }, 0, "" },
+        { front + cutPe, { cutPe.size() }, 0x10, "at the end of the data searched" },
+        { front + cutTe, { cutTe.size() }, 1, "at the end of the data searched" },
+        { front + cutPe + te, { cutPe.size(), te.size() }, 0x10, atOther },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const std::string file = ffsFile(0x11, EFI_FV_FILETYPE_FREEFORM, ffsSection(0x30, cases[i].data));
+        const UByteArray image = toBytes(ffsVolume({ file }));
+        TreeModel model;
+        FfsParser parser(&model);
+        parser.setBruteForce(true);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        const std::vector<UModelIndex> found = parser.getBruteForceFinds();
+        REQUIRE(found.size() == cases[i].sizes.size());
+        for (size_t f = 0; f < found.size(); f++) {
+            CHECK(model.type(found[f]) == Types::ExecutableImage);
+            CHECK(model.fullSize(found[f]) == cases[i].sizes[f]);
+        }
+        const bool isCut = cases[i].cutSize != 0;
+        CHECK(itemsWithMessage(parser, BruteForceMessages::ExecutableCutShort)
+              == std::vector<UModelIndex>((size_t)isCut, found[0]));
+        const UINT32 wholeSize = (UINT32)cases[i].sizes[0] + cases[i].cutSize;
+        const std::string message =
+            str(usprintf("Image size %Xh is cut short by %Xh bytes ", wholeSize, cases[i].cutSize))
+            + cases[i].where;
+        CHECK(hasMessage(parser, message.c_str()) == isCut);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
 }
 
 TEST_CASE("Stopping in the middle of a leaf keeps the finds before it and a valid tree")
@@ -2484,4 +2568,25 @@ TEST_CASE("The ROM information of Apple firmware is shown unless there is only a
     }
 }
 
+TEST_CASE("What breaks the contract of the tree is reported as a bug, at most 16 times and with the number of all")
+{
+    // The items of another image are in the tree already. Each of them has other bytes than this image
+    for (int others = 1; others <= 17; others += 16) {
+        CAPTURE(others);
+        TreeModel model;
+        for (int i = 0; i < others; i++) {
+            (void)model.addItem(0, Types::Image, 0, UString("other"), UString(), UString(), UByteArray(),
+                                UByteArray(0x20, 'o'), UByteArray(), UModelIndex());
+        }
+        const UByteArray image = toBytes(ffsVolume(std::vector<std::string>()));
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        const size_t found = ParserInvariants(&model).verify(image).size();
+        REQUIRE(found >= (size_t)others);
+        CHECK(messageLevel(parser, "Parser invariant violated (") == MessageLevels::Error);
+        CHECK(messageCount(parser, "Parser invariant violated (") == std::min(found, (size_t)16));
+        CHECK(messageLevel(parser, std::to_string(found) + " parser invariant violation(s) found. This is a bug")
+              == MessageLevels::Error);
+    }
+}
 }

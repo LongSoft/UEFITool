@@ -12,6 +12,7 @@
  The tests of the parser of HP's boot block backups.
  */
 
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -20,6 +21,7 @@
 #include "../amd/amd_efs.h"
 #include "../amd/amd_psp_directory.h"
 #include "../../ffsparser.h"
+#include "../../messages.h"
 #include "../../parserinvariants.h"
 #include "../../treemodel.h"
 #include "../../types.h"
@@ -195,6 +197,52 @@ TEST_CASE("The end of an AMD flash in HP's backup of the boot block shows the di
     const UModelIndex dumpFlash = firstOfSubtype(dumpModel, Types::Image, Subtypes::AmdImage, dumpFile);
     REQUIRE(dumpFlash.isValid());
     CHECK(str(dumpModel.info(dumpFlash)).find("Flash offset: FFC000h") != std::string::npos);
+}
+
+TEST_CASE("A packed backup of HP's boot block that can't be unpacked is an error, and stays packed")
+{
+    std::string changed = compressedFixedFile();
+    changed[13] = '\x5A'; // The first byte of an LZMA stream, behind its header, is always 0
+    const std::string streams[] = { compressedFixedFile(), changed };
+    for (size_t i = 0; i < 2; i++) {
+        CAPTURE(i);
+        const UByteArray image =
+            toBytes(ffsVolume(std::vector<std::string>()) + hpBootBlock("$FVBBSIG", streams[i], 0x1000));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        const UModelIndex block = firstItem(model, Types::HpBootBlock);
+        REQUIRE(block.isValid());
+        CHECK(itemsWithMessage(parser, HpMessages::BootBlockUnpackFailed) == std::vector<UModelIndex>(i, block));
+        CHECK(model.compressed(block) == (i == 0));
+        CHECK((model.rowCount(block) == 0) == (i == 1));
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
+TEST_CASE("Only so many blocks of packed data are unpacked, and one message says that there are more")
+{
+    std::string blocks;
+    for (int i = 0; i < MAX_UNPACKED_BLOCKS; i++)
+        blocks += hpBootBlock("$FVBBSIG", compressedFixedFile(), 0x1000);
+    for (size_t more = 0; more <= 2; more++) {
+        CAPTURE(more);
+        const UByteArray image = toBytes(ffsVolume(std::vector<std::string>()) + blocks);
+        blocks += hpBootBlock("$FVBBSIG", compressedFixedFile(), 0x1000);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(countItems(model, Types::HpBootBlock) == (int)(MAX_UNPACKED_BLOCKS + more));
+        std::vector<UModelIndex> packed;
+        for (const UModelIndex & item : childrenOf(model, model.index(0, 0))) {
+            if (model.type(item) == Types::HpBootBlock && !model.compressed(item))
+                packed.push_back(item);
+        }
+        CHECK(packed.size() == more);
+        packed.resize(std::min<size_t>(more, 1));
+        CHECK(itemsWithMessage(parser, RawAreaMessages::TooMuchPackedData) == packed);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
 }
 
 TEST_SUITE_END();

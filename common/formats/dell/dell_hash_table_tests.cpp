@@ -122,6 +122,15 @@ TEST_CASE("The ranges of Dell's hash table are checked against the image")
         CHECK(model.coverageResult(table) == IntegrityResults::Invalid);
         CHECK((info + "\n").find(std::string("BIOS ranges: ") + cases[i].result + "\n") != std::string::npos);
         CHECK(hasMessage(parser, "Dell hash table has an invalid hash") == cases[i].message);
+        // The hash of the first range is the wrong one in the second case, and without a place none has a record
+        const UINT8 firstResults[] = { IntegrityResults::Valid, IntegrityResults::Invalid, IntegrityResults::Valid,
+                                       0, 0 };
+        const std::vector<INTEGRITY_RECORD> ranges = integrityOf(model, table, IntegrityMechanisms::DellRanges);
+        CHECK(ranges.empty() == (firstResults[i] == 0));
+        for (size_t j = 0; j < ranges.size(); j++) {
+            const UINT8 result = j == 0 ? firstResults[i] : (UINT8)IntegrityResults::Valid;
+            CHECK(ranges[j].result == result);
+        }
 
         // An item for each record, zeros up to the data that the header leads to, and that data
         const int count = (int)(cases[i].records.size() / 0x38);

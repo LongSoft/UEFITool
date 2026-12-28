@@ -56,6 +56,176 @@ TEST_CASE("A file holding one CSE partition is an ME partition named as its CPD"
     CHECK(rootSubtype(cpdFile(2, 0x1000)) == Subtypes::UefiImage);
 }
 
+TEST_CASE("A code partition that ends before its CPD does stays without items")
+{
+    // The header is 10h bytes long in version 1 and 14h in version 2, and an entry 18h bytes
+    const struct {
+        UINT8 version;
+        UINT32 entries;
+        size_t size; // Of the partition
+        const char* messages;
+    } cases[] = {
+        { 1, 0, 0x0F, "CPD-001 error\n" }, { 1, 0, 0x10, "" },
+        { 2, 0, 0x0F, "CPD-001 error\n" }, { 2, 0, 0x10, "CPD-002 error\n" },
+        { 2, 0, 0x13, "CPD-002 error\n" }, { 2, 0, 0x14, "" },
+        { 1, 1, 0x27, "CPD-004 error\n" }, { 1, 1, 0x28, "" },
+        { 2, 1, 0x2B, "CPD-004 error\n" }, { 2, 1, 0x2C, "" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        // The entry leads to no partition
+        std::string table(0x40, '\0');
+        table.replace(0, 4, "$CPD");
+        put(table, offsetof(CPD_REV1_HEADER, NumEntries), cases[i].entries, 4);
+        put(table, offsetof(CPD_REV1_HEADER, HeaderVersion), cases[i].version, 1);
+        putCpdChecksum(table);
+        std::string file = meRegionFile(std::string(0x10, '\xFF'), 0x20);
+        put(file, 0x3C, cases[i].size, 4);
+        file.replace(0x1000, cases[i].size, table.substr(0, cases[i].size));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(toBytes(file)) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(toBytes(file)).empty());
+        const UModelIndex partition = firstItem(model, Types::FptPartition);
+        REQUIRE(partition.isValid());
+        CHECK(model.fullSize(partition) == cases[i].size);
+        CHECK(messagesAbout(parser, partition) == cases[i].messages);
+        const int tables = cases[i].messages[0] == '\0' ? 1 : 0;
+        CHECK(model.rowCount(partition) == tables);
+        CHECK(countItems(model, Types::CpdStore) == tables);
+    }
+}
+
+TEST_CASE("An entry of a CPD that leads to the table, another one or no data gives no item but a message")
+{
+    // The table ends at 44h, the first entry leads to 100h to 200h, and the partition ends at 1000h
+    const struct {
+        UINT32 offset;
+        UINT32 length;
+        const char* messages; // About the entry
+    } cases[] = {
+        { 0x43, 0x10, "CPD-007 error\n" },
+        { 0x44, 0x10, "" },
+        { 0x1000, 1, "CPD-008 error\n" },
+        { 0xFFF, 1, "" },
+        { 0x1F0, 0x10, "CPD-011 warning\n" },
+        { 0x1F0, 0x11, "CPD-012 error\n" },
+        { 0x200, 0x11, "" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string file = cpdFile(2, 2);
+        const size_t first = sizeof(CPD_REV2_HEADER);
+        const size_t second = first + sizeof(CPD_ENTRY);
+        put(file, first + offsetof(CPD_ENTRY, Offset), 0x100, 4);
+        file.replace(second, sizeof(CPD_ENTRY), std::string(sizeof(CPD_ENTRY), '\0'));
+        file.replace(second, 5, "other");
+        put(file, second + offsetof(CPD_ENTRY, Offset), cases[i].offset, 4);
+        put(file, second + offsetof(CPD_ENTRY, Length), cases[i].length, 4);
+        putCpdChecksum(file);
+        TreeModel model;
+        FfsParser parser(&model);
+        (void)parser.parse(toBytes(file));
+        CHECK(ParserInvariants(&model).verify(toBytes(file)).empty());
+        const UModelIndex table = firstItem(model, Types::CpdStore);
+        REQUIRE(model.rowCount(table) == 2);
+        CHECK(messagesAbout(parser, model.index(0, 0, table)) == "");
+        CHECK(messagesAbout(parser, model.index(1, 0, table)) == cases[i].messages);
+        const int partitions = cases[i].messages[0] == '\0' ? 2 : 1;
+        CHECK(countItems(model, Types::CpdPartition) == partitions);
+        // The other one stays as it is
+        const UModelIndex data = model.findByBase(0x100);
+        CHECK(model.type(data) == Types::CpdPartition);
+        CHECK(str(model.name(data)) == "data");
+        CHECK(model.fullSize(data) == 0x100);
+    }
+}
+
+TEST_CASE("A manifest of a CSE partition that is packed or has no header that fits isn't parsed")
+{
+    const size_t manifest = 0x40;
+    const size_t entry = sizeof(CPD_REV2_HEADER);
+    const UINT32 headerDwords = sizeof(CPD_MANIFEST_HEADER) / 4;
+    const UINT32 length = sizeof(CPD_MANIFEST_HEADER) + 0x10 + sizeof(CPD_EXT_PARTITION_INFO);
+    const struct {
+        UINT32 flags; // In the offset of the entry
+        UINT32 length;
+        UINT32 headerId;
+        UINT32 headerDwords;
+        bool isParsed;
+    } cases[] = {
+        { 0, length, ME_MANIFEST_HEADER_ID, headerDwords, true },
+        { 1U << 25, length, ME_MANIFEST_HEADER_ID, headerDwords, false },
+        { 0, length, ME_MANIFEST_HEADER_ID ^ 1, headerDwords, false },
+        { 0, length, ME_MANIFEST_HEADER_ID, length / 4, true },
+        { 0, length, ME_MANIFEST_HEADER_ID, length / 4 + 1, false },
+        { 0, sizeof(CPD_MANIFEST_HEADER), ME_MANIFEST_HEADER_ID, headerDwords, true },
+        { 0, sizeof(CPD_MANIFEST_HEADER) - 1, ME_MANIFEST_HEADER_ID, headerDwords, false },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string file = codePartition("FTPR", 2, CPD_EXT_TYPE_PARTITION_INFO, 0x1000, 0x1000);
+        put(file, entry + offsetof(CPD_ENTRY, Offset), manifest | cases[i].flags, 4);
+        put(file, entry + offsetof(CPD_ENTRY, Length), cases[i].length, 4);
+        put(file, manifest + offsetof(CPD_MANIFEST_HEADER, HeaderId), cases[i].headerId, 4);
+        put(file, manifest + offsetof(CPD_MANIFEST_HEADER, HeaderLength), cases[i].headerDwords, 4);
+        putCpdChecksum(file);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(toBytes(file)) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(toBytes(file)).empty());
+        const UModelIndex item = firstOfSubtype(model, Types::CpdPartition, Subtypes::ManifestCpdPartition);
+        REQUIRE(item.isValid());
+        CHECK(str(model.name(item)) == "FTPR.man");
+        CHECK(model.fullSize(item) == cases[i].length);
+        // One that isn't parsed is an item of nothing but a body
+        const char* messages = cases[i].isParsed ? "" : "CPD-013 error\n";
+        CHECK(messagesAbout(parser, item) == messages);
+        CHECK((model.headerSize(item) > 0) == cases[i].isParsed);
+        if (!cases[i].isParsed)
+            CHECK(model.rowCount(item) == 0);
+    }
+}
+
+TEST_CASE("The metadata of a CSE module that contradicts the table or the unpacked data is an error")
+{
+    // The size of the module in the table, and the unpacked one in the metadata, each larger than the true one
+    const struct {
+        UINT32 tableChange;
+        UINT32 unpackedChange;
+        const char* entryMessages;
+        const char* moduleMessages;
+    } cases[] = {
+        { 0, 0, "", "" },
+        { 1, 0, "CPD-005 error\n", "" },
+        { 0, 1, "", "CPD-019 error\n" },
+    };
+    const std::string packed = cseModule();
+    const std::string unpacked = unpackedCseModule();
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string file = cseModuleFile(packed, CPD_EXT_MODULE_COMPRESSION_TYPE_LZMA, 0,
+                                         reversedHash(unpacked, SHA256_HASH_SIZE));
+        const size_t entry = sizeof(CPD_REV2_HEADER) + 2 * sizeof(CPD_ENTRY);
+        put(file, entry + offsetof(CPD_ENTRY, Length), packed.size() + cases[i].tableChange, 4);
+        put(file, 0x100 + offsetof(CPD_EXT_MODULE_ATTRIBUTES, UncompressedSize),
+            unpacked.size() + cases[i].unpackedChange, 4);
+        putCpdChecksum(file);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(toBytes(file)) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(toBytes(file)).empty());
+        CHECK(messagesAbout(parser, model.index(2, 0, firstItem(model, Types::CpdStore)))
+              == cases[i].entryMessages);
+        // The metadata counts for the packed size, and the data themselves for the unpacked one
+        const UModelIndex module = firstOfSubtype(model, Types::CpdPartition, Subtypes::CodeCpdPartition);
+        REQUIRE(module.isValid());
+        CHECK(messagesAbout(parser, module) == cases[i].moduleMessages);
+        CHECK(model.fullSize(module) == packed.size());
+        CHECK((model.uncompressedData(module) == toBytes(unpacked)));
+    }
+}
+
 // A file holding one CSE partition as a CPD of version 1 with one entry, with its checksum8 over the header alone
 // or over the header and the entry
 static std::string cpdV1File(const bool headerOnly)

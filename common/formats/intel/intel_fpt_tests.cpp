@@ -196,6 +196,94 @@ TEST_CASE(
     }
 }
 
+TEST_CASE("An ME partition table of too many entries, or that its region has no room for, gives no partitions")
+{
+    // The table ends at 2010h with FFh entries, and at 50h with one
+    const struct {
+        UINT32 entries;
+        size_t size; // Of the region
+        const char* messages;
+        int tables;
+    } cases[] = {
+        { 0x100, 0x2031, "FPT-002 error\n", 0 }, { 0xFF, 0x2031, "", 1 }, { 0xFF, 0x200F, "FPT-003 error\n", 0 },
+        { 0xFF, 0x2010, "FPT-004 error\n", 1 },  { 0xFF, 0x2011, "", 1 }, { 1, 0x4F, "FPT-003 error\n", 0 },
+        { 1, 0x50, "FPT-004 error\n", 1 },       { 1, 0x51, "", 1 },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string file = meRegionFile(std::string(0x10, '\xFF'), 0x20);
+        put(file, 0x10 + offsetof(FPT_HEADER, NumEntries), cases[i].entries, 4);
+        // The entry leads to no partition, as all the others of FFh bytes do
+        put(file, 0x30 + offsetof(FPT_HEADER_ENTRY, Offset), FPT_ENTRY_OFFSET_ERASED, 4);
+        file.resize(cases[i].size, '\xFF');
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(toBytes(file)) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(toBytes(file)).empty());
+        const UModelIndex root = model.index(0, 0);
+        REQUIRE(model.subtype(root) == Subtypes::MeRegion);
+        CHECK(messagesAbout(parser, root) == cases[i].messages);
+        CHECK(countItems(model, Types::FptStore) == cases[i].tables);
+        const bool isWhole = cases[i].messages[0] == '\0';
+        const int entries = isWhole ? (int)cases[i].entries : 0;
+        CHECK(countItems(model, Types::FptEntry) == entries);
+        CHECK(countItems(model, Types::Padding) == (int)isWhole);
+    }
+}
+
+// An ME region file of 3000h bytes with a table of two partitions: FTPR at 1000h, and NFTP as given
+static std::string fileOfTwoPartitions(const UINT32 ftprSize, const UINT32 nftpOffset, const UINT32 nftpSize)
+{
+    std::string file = meRegionFile(std::string(0x10, '\xFF'), 0x20) + std::string(0x1000, 'n');
+    const size_t table = ME_ROM_BYPASS_VECTOR_SIZE;
+    const size_t ftpr = table + sizeof(FPT_HEADER);
+    const size_t nftp = ftpr + sizeof(FPT_HEADER_ENTRY);
+    put(file, table + offsetof(FPT_HEADER, NumEntries), 2, 4);
+    file.replace(nftp, sizeof(FPT_HEADER_ENTRY), file.substr(ftpr, sizeof(FPT_HEADER_ENTRY)));
+    file.replace(nftp, 4, "NFTP");
+    put(file, ftpr + offsetof(FPT_HEADER_ENTRY, Size), ftprSize, 4);
+    put(file, nftp + offsetof(FPT_HEADER_ENTRY, Offset), nftpOffset, 4);
+    put(file, nftp + offsetof(FPT_HEADER_ENTRY, Size), nftpSize, 4);
+    return file;
+}
+
+TEST_CASE("A partition where the ME partition table, another one or no data is, is left out with a message")
+{
+    // The table ends at 70h, FTPR is at 1000h to 2000h, and the region ends at 3000h
+    const struct {
+        UINT32 offset;
+        UINT32 size;
+        const char* messages; // About the entry
+    } cases[] = {
+        { 0x6F, 0x100, "FPT-005 error\n" },
+        { 0x70, 0x100, "" },
+        { 0x3000, 1, "FPT-006 error\n" },
+        { 0x2FFF, 1, "" },
+        { 0x1800, 0x800, "FPT-009 info\n" },
+        { 0x1800, 0x801, "FPT-010 error\n" },
+        { 0x2000, 0x801, "" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const UByteArray file = toBytes(fileOfTwoPartitions(0x1000, cases[i].offset, cases[i].size));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(file) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(file).empty());
+        const UModelIndex table = firstItem(model, Types::FptStore);
+        REQUIRE(model.rowCount(table) == 2);
+        CHECK(messagesAbout(parser, model.index(0, 0, table)) == "");
+        CHECK(messagesAbout(parser, model.index(1, 0, table)) == cases[i].messages);
+        const int partitions = cases[i].messages[0] == '\0' ? 2 : 1;
+        CHECK(countItems(model, Types::FptPartition) == partitions);
+        // The other partition stays as it is
+        const UModelIndex ftpr = model.findByBase(0x1000);
+        CHECK(model.type(ftpr) == Types::FptPartition);
+        CHECK(str(model.name(ftpr)) == "FTPR");
+        CHECK(model.fullSize(ftpr) == 0x1000);
+    }
+}
+
 TEST_CASE("The last partition of an ME partition table takes the rest of the region when its size isn't set")
 {
     // FTPR at 1000h, and NFTP behind it or in front of it
@@ -214,16 +302,7 @@ TEST_CASE("The last partition of an ME partition table takes the rest of the reg
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         CAPTURE(i);
-        std::string file = meRegionFile(std::string(0x10, '\xFF'), 0x20) + std::string(0x1000, 'n');
-        const size_t table = ME_ROM_BYPASS_VECTOR_SIZE;
-        const size_t ftpr = table + sizeof(FPT_HEADER);
-        const size_t nftp = ftpr + sizeof(FPT_HEADER_ENTRY);
-        put(file, table + offsetof(FPT_HEADER, NumEntries), 2, 4);
-        file.replace(nftp, sizeof(FPT_HEADER_ENTRY), file.substr(ftpr, sizeof(FPT_HEADER_ENTRY)));
-        file.replace(nftp, 4, "NFTP");
-        put(file, ftpr + offsetof(FPT_HEADER_ENTRY, Size), cases[i].ftprSize, 4);
-        put(file, nftp + offsetof(FPT_HEADER_ENTRY, Offset), cases[i].nftpOffset, 4);
-        put(file, nftp + offsetof(FPT_HEADER_ENTRY, Size), cases[i].nftpSize, 4);
+        const std::string file = fileOfTwoPartitions(cases[i].ftprSize, cases[i].nftpOffset, cases[i].nftpSize);
         TreeModel model;
         FfsParser parser(&model);
         REQUIRE(parser.parse(toBytes(file)) == U_SUCCESS);

@@ -20,6 +20,7 @@
 #include "../../crypto/sha2.h"
 #include "../../crypto/sm3.h"
 #include "../../ffsparser.h"
+#include "../../messages.h"
 #include "../../parserinvariants.h"
 #include "../../treemodel.h"
 #include "../../types.h"
@@ -299,6 +300,32 @@ TEST_CASE("The Security tab shows the ranges of the platform manufacturer")
         CHECK(security.find(expected) != std::string::npos);
         CHECK(security.find("Intel Boot Guard Boot Policy Manifest found at base ") != std::string::npos);
         CHECK_FALSE(hasMessage(parser, "Unable to parse Boot Policy"));
+    }
+}
+
+TEST_CASE("The hash of a range of the platform manufacturer is checked, and a wrong one is an error")
+{
+    // What the image has at the range
+    const UByteArray range(0x10, 'x');
+    for (int isWrong = 0; isWrong < 2; isWrong++) {
+        CAPTURE(isWrong);
+        std::string hash = byteString(hashOf(TCG_HASH_ALGORITHM_ID_SHA256, range));
+        hash[0] ^= (char)isWrong;
+        const EntryList entries(1, pmdaEntryV1(hash));
+        const UByteArray image = policyImage(withElementV1(pmdaElementV1(INTEL_BOOT_POLICY_PMDA_V1, entries)));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(itemsWithMessage(parser, ProtectedRangeMessages::MicrosoftHashInvalid)
+              == std::vector<UModelIndex>((size_t)isWrong, model.findByBase(0x60)));
+        CHECK(hasMessage(parser, "Microsoft PMDA protected range [60h:70h] hash mismatch") == (isWrong != 0));
+        const std::vector<INTEGRITY_RECORD> records =
+            integrityOf(model, firstItem(model, Types::BootGuardBootPolicy), IntegrityMechanisms::MicrosoftPmda);
+        REQUIRE(records.size() == 1);
+        CHECK(records[0].offset == 0x60);
+        CHECK(records[0].size == 0x10);
+        CHECK(records[0].result == integrityResultOf(!isWrong));
+        CHECK(ParserInvariants(&model).verify(image).empty());
     }
 }
 
@@ -661,6 +688,40 @@ TEST_CASE("The post-IBB hash covers the outermost volume with the DXE core, what
         CHECK(records[0].offset == 0);
         CHECK(records[0].size == 0x1000);
         CHECK(records[0].result == integrityResultOf(!isChanged));
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
+TEST_CASE("A post-IBB hash that is wrong or has no volume with the DXE core is told")
+{
+    const std::string core = ffsFile(0x11, EFI_FV_FILETYPE_DXE_CORE, ffsSection(EFI_SECTION_RAW, "core"));
+    const std::string hash(SHA256_HASH_SIZE, 'Z');
+    const std::string policies = byteString(manifestImage(
+        std::vector<std::string>(1, bootPolicyV2(TCG_HASH_ALGORITHM_ID_SHA256, hash)), std::vector<size_t>(1, 0)));
+    const struct {
+        std::string front;
+        UINT32 number;
+        bool isAboutImage; // Or about the volume
+    } cases[] = {
+        { ffsVolume({ core }, 0x1000), ProtectedRangeMessages::PostIbbHashInvalid, false },
+        { hpBootBlock("$FVBBSIG", core, 0x1000), ProtectedRangeMessages::PostIbbWithoutDxeVolume, true },
+        { ffsVolume({ ffsFile(0x11, EFI_FV_FILETYPE_FREEFORM, "") }, 0x1000),
+          ProtectedRangeMessages::PostIbbWithoutDxeCore, true },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const UByteArray image = toBytes(cases[i].front + policies);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        const UModelIndex root = model.index(0, 0);
+        for (size_t other = 0; other < sizeof(cases) / sizeof(cases[0]); other++) {
+            const UModelIndex item = cases[i].isAboutImage ? root : model.index(0, 0, root);
+            CHECK(itemsWithMessage(parser, cases[other].number)
+                  == std::vector<UModelIndex>((size_t)(other == i), item));
+        }
+        const UModelIndex policy = firstItem(model, Types::BootGuardBootPolicy);
+        CHECK(hasUnplacedHash(model, policy, IntegrityMechanisms::BootGuardPostIbb) == cases[i].isAboutImage);
         CHECK(ParserInvariants(&model).verify(image).empty());
     }
 }

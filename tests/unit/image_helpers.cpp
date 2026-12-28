@@ -16,14 +16,17 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdio>
 #include <cstdlib>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "../../common/bytereader.h"
 #include "../../common/crypto/modular.h"
 #include "../../common/crypto/sha2.h"
+#include "../../common/databases.h"
 #include "../../common/der.h"
 #include "../../common/ffsparser.h"
 #include "../../common/formats/amd/amd_efs.h"
@@ -759,6 +762,15 @@ void placeAmdDirectories(std::string & image, const std::vector<std::string> & b
     put(image, efs, AMD_EMBEDDED_FIRMWARE_SIGNATURE, 4);
     put(image, efs + offsetof(AMD_EMBEDDED_FIRMWARE, PSP_Directory), imageAddress + PSP_DIRECTORY_OFFSET, 4);
     put(image, efs + offsetof(AMD_EMBEDDED_FIRMWARE, BIOS1_Entry), imageAddress + BIOS_DIRECTORY_OFFSET, 4);
+}
+
+std::string amdImageWithPspEntries(const std::vector<std::string> & entries, const UINT32 pspDirectoryInfo)
+{
+    std::string image(0x40000, '\xFF');
+    placeAmdDirectories(image, std::vector<std::string>());
+    const std::string directory = amdDirectory(AMD_PSP_DIRECTORY_HEADER_SIGNATURE, entries, pspDirectoryInfo);
+    image.replace(PSP_DIRECTORY_OFFSET, directory.size(), directory);
+    return image;
 }
 
 std::string bootPartition(const std::vector<std::string> & names)
@@ -1824,6 +1836,20 @@ static const char* const SIGNATURE_WITHOUT_ATTRIBUTES =
     "2DE9383BAC11D3CD04AF7D96121586BDBF3250C8E9FFAE3269E9D05418D75B286B9A6470A1C7958423034984E314F7AB8D15F4AAE8"
     "2CF46CCC68515D80176ACBC3CAC9D8D6239BCCAFB7DBE27AE34331A1C569E812A8B56330594A7D79260A42C4FC70C36481";
 
+LeakedTestKey::LeakedTestKey(const char* const fileName, const UByteArray & pem) : path(fileName)
+{
+    const std::vector<std::pair<UString, UByteArray>> leaked(1,
+                                                             std::make_pair(UString("Test key, not secret"), pem));
+    REQUIRE(keyDatabaseExportToFile(path.c_str(), leaked) == U_SUCCESS);
+    initKeyDatabase(path.c_str());
+    std::remove(path.c_str());
+}
+
+LeakedTestKey::~LeakedTestKey()
+{
+    initKeyDatabase(path.c_str()); // Which is gone, so that the other tests have no leaked keys
+}
+
 std::string pkcs7SignedData()
 {
     return std::string("Payload of an update image signed for a test") + std::string("\x01\0\0\0\0\0\0\0", 8);
@@ -1869,9 +1895,9 @@ static std::vector<std::string> derChildren(const std::string & element)
     return children;
 }
 
-std::string pkcs7SignatureHolding(const std::string & data)
+std::string pkcs7SignatureHolding(const std::string & data, const std::string & signature)
 {
-    const std::vector<std::string> info = derChildren(pkcs7TestSignature(true));
+    const std::vector<std::string> info = derChildren(signature);
     std::vector<std::string> parts = derChildren(derChildren(info[1])[0]);
     parts[2] = derElement(DER_TAG_SEQUENCE,
                           derElement(DER_TAG_OID, bytesOfHex("2A864886F70D010701"))

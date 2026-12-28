@@ -457,6 +457,11 @@ TEST_CASE("An Aptio capsule's signatures are verified, in the capsule and in the
         const UINT8 result = cases[i].result;
         CHECK(countIntegrity(model, Types::Capsule, IntegrityMechanisms::AptioSignature, result) == 4);
         CHECK(countIntegrity(model, Types::AptioCapsuleHeader, IntegrityMechanisms::AptioSignature, result) == 4);
+        const std::string info = cases[i].capsule;
+        const bool isRootValid = info.find("Root signature: valid") != std::string::npos;
+        CHECK(countIntegrity(model, Types::Capsule, IntegrityMechanisms::AptioRootSignature,
+                             integrityResultOf(isRootValid))
+              != 0);
     }
 }
 
@@ -557,6 +562,11 @@ TEST_CASE(
         CHECK(messageLevel(parser, "Aptio capsule signature isn't verified, the image it signs isn't certain")
               == cases[i].level);
         CHECK(messageLevel(parser, "Aptio capsule signature is invalid") == -1);
+        const std::vector<INTEGRITY_RECORD> records =
+            integrityOf(model, firstItem(model, Types::Capsule), IntegrityMechanisms::AptioSignature);
+        REQUIRE_FALSE(records.empty());
+        const UINT8 result = cases[i].changed != 0 ? IntegrityResults::NotVerified : IntegrityResults::Valid;
+        CHECK(records[0].result == result);
     }
 }
 

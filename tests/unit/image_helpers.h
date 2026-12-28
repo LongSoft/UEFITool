@@ -186,6 +186,9 @@ size_t pinCount(const TreeModel & model, const UModelIndex & index, const UINT8 
 void placeAmdDirectories(std::string & image, const std::vector<std::string> & biosEntries,
                          const UINT32 biosDirectoryInfo = 0);
 
+// The same image with these entries in its PSP directory, and an empty BIOS directory
+std::string amdImageWithPspEntries(const std::vector<std::string> & entries, const UINT32 pspDirectoryInfo = 0);
+
 // A boot partition of the named 4000h-byte code partitions from 1000h on, each a volume ending in a volume top
 // file, as a version 2 CPD
 std::string bootPartition(const std::vector<std::string> & names);
@@ -386,14 +389,25 @@ std::vector<INTEGRITY_RECORD> ibbRecords(const TreeModel & model, const int entr
 // that doesn't match it
 std::string pmdaElement(const std::string & tag, const UINT32 address, const UINT32 size);
 
+// Makes a key the only leaked one that the parser knows, by a file of this name, for as long as this object lives
+class LeakedTestKey {
+public:
+    LeakedTestKey(const char* const fileName, const UByteArray & pem);
+    ~LeakedTestKey();
+
+private:
+    const std::string path;
+};
+
 // The data the PKCS#7 test signatures sign
 std::string pkcs7SignedData();
 // A signature of pkcs7SignedData() with the test certificate of EDK2 (TestCert, issued by TestSub, serial number
 // 1003h): with attributes and SHA-256 in a ContentInfo, or without them and with SHA-384 as a bare SignedData
 std::string pkcs7TestSignature(const bool withAttributes);
-// The test signature with attributes, with the data given inside it. The attributes it signs hold the hash of
-// the data it signed, so it stays valid for that data only
-std::string pkcs7SignatureHolding(const std::string & data);
+// The test signature with attributes, or another one in a ContentInfo, with the data given inside it. It stays
+// valid for the data it signed only
+std::string pkcs7SignatureHolding(const std::string & data,
+                                  const std::string & signature = pkcs7TestSignature(true));
 
 std::vector<ADDRESS_MAPPING_RECORD> mappingsOf(const TreeModel & model, const UModelIndex & index);
 

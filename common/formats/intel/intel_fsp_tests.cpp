@@ -224,6 +224,9 @@ TEST_CASE("Intel's FSP boot manifest is an item with its signature and the hash 
         CHECK(model.records(index, RecordKinds::SignatureBlock).size() == 1);
         CHECK(model.coverage(index) == ItemCoverage::Full);
         CHECK(model.coverageResult(index) == integrity[0].result);
+        CHECK(commonResult(model, IntegrityMechanisms::FspManifestSignature)
+              == integrityResultOf(!cases[i].signatureMessage));
+        CHECK(commonResult(model, IntegrityMechanisms::FspHash) == integrityResultOf(!cases[i].hashMessage));
         const std::string results =
             std::string("Signature: ") + cases[i].signatureCheck + "\nFSP-T hash: " + cases[i].hashCheck + "\n";
         CHECK((str(model.info(index)) + "\n").find("Version: 10h\nFSP version: 02.11.0026.1431\n" + results)
@@ -353,6 +356,8 @@ TEST_CASE("The hashes of FSP-M and FSP-S are checked over the unpacked component
                 continue;
             const UINT32 start = records == 0 ? 0 : (UINT32)LEFT_OUT_END;
             CHECK(integrity[k].offset == COMPONENT_SIZE + start);
+            const bool isValid = std::string(cases[i].results).find("FSP-M hash: valid") == 0;
+            CHECK(integrity[k].result == integrityResultOf(isValid));
             records++;
         }
         CHECK(records == cases[i].records);

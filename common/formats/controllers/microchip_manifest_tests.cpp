@@ -209,6 +209,8 @@ TEST_CASE("The signature of a controller's flash ranges is invalid or tells why 
         REQUIRE(list.isValid());
         CHECK(str(model.info(list)).find(cases[i].result) != std::string::npos);
         CHECK(hasMessage(parser, "The signature of the flash ranges in the OPFN manifest is invalid") == (i < 2));
+        const UINT8 result = commonResult(model, IntegrityMechanisms::ControllerRanges);
+        CHECK((result == IntegrityResults::Invalid) == (i < 2));
     }
 }
 

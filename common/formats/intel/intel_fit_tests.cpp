@@ -664,6 +664,42 @@ TEST_CASE("Of two different Boot Policies the FIT lists, none is checked")
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
+TEST_CASE("A FIT listing more than one Key Manifest is wrong, whether they are the same or not")
+{
+    const std::string manifest = keyManifestV2();
+    std::string other = manifest;
+    other[0x24] ^= 1; // The hash in it
+    const std::string several = "The FIT lists 2 Key Manifests where one is allowed";
+    const struct {
+        std::string second;
+        std::vector<size_t> listed;
+        const char* messages; // About the FIT, the first one says where it is
+        std::string text;
+    } cases[] = {
+        { manifest, { 0 }, "FIT-014 info\n", "" },
+        { manifest, { 0, 0 }, "FIT-014 info\nFIT-007 error\n", several },
+        { manifest, { 0, 1 }, "FIT-014 info\nFIT-007 error\n", several },
+        { other, { 0, 1 }, "FIT-014 info\nFIT-007 error\n", several + ", and they differ, so none is checked" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::vector<std::string> manifests(1, manifest);
+        manifests.push_back(cases[i].second);
+        const UByteArray image = manifestImage(manifests, cases[i].listed, INTEL_FIT_TYPE_BOOT_GUARD_KEY_MANIFEST);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        CHECK(messagesAbout(parser, firstItem(model, Types::IntelFit)) == cases[i].messages);
+        CHECK(hasMessage(parser, "they differ") == (i == 3));
+        if (!cases[i].text.empty())
+            CHECK(hasMessage(parser, cases[i].text));
+        // Every entry leads to its manifest all the same
+        for (size_t k = 0; k < cases[i].listed.size(); k++)
+            CHECK(model.type(fitTarget(model, (int)k + 1)) == Types::BootGuardKeyManifest);
+    }
+}
+
 // A volume ending at 4 GB: a data file with the body given at 60h, a Boot Guard v2 policy file whose PMDA lists
 // that body under the tag given, and a FIT listing the policy, an OEM entry of type 4Eh at the body and of its
 // size, and one of type 4Fh at the policy
@@ -696,6 +732,7 @@ TEST_CASE("An OEM FIT entry is named after the PMDA region at its address and si
     FfsParser parser(&model);
     REQUIRE(parser.parse(image) == U_SUCCESS);
     CHECK(model.name(fitEntry(model, 2)) == UString("PMDA region _DXE"));
+    CHECK(commonResult(model, IntegrityMechanisms::MicrosoftPmda) == IntegrityResults::Invalid);
     CHECK(fitEntryInfo(model, 2).find("\nType: 4Eh\n") != std::string::npos);
     CHECK(fitEntryInfo(model, 2).find("\nLocal offset: 00000018h\n") != std::string::npos);
     CHECK(model.name(fitEntry(model, 3)) == UString("Platform Manufacturer 4Fh"));

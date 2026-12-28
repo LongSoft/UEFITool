@@ -693,6 +693,7 @@ TEST_CASE("A version 4.0 ACM header holds an XMSS public key and signature")
     // The XMSS signature is verified only when the RSA signature is, which this key of filler bytes can't be
     CHECK(info.find("ACM RSA signature: not verified, it isn't supported\n") != std::string::npos);
     CHECK(info.find("ACM XMSS signature: not verified, it isn't supported\n") != std::string::npos);
+    CHECK(commonResult(model, IntegrityMechanisms::AcmXmss) == IntegrityResults::NotVerified);
     CHECK_FALSE(hasMessage(parser, "unknown header version"));
 }
 

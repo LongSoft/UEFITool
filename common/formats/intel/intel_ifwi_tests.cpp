@@ -45,6 +45,114 @@ TEST_CASE("An ME region of no known layout is reported as one, though its IFWI o
     CHECK_FALSE(hasMessage(parser, "too small to fit IFWI"));
 }
 
+TEST_CASE("An ME region that ends before the header of a layout does is too small for it")
+{
+    // The end of the image cuts the ME region short, which is behind the BIOS region in block 1. The signature of
+    // a partition table can stand behind 10h bytes, and the IFWI headers are 48h and 50h bytes long
+    const struct {
+        size_t size;
+        const char* messages;
+    } cases[] = {
+        { 3, "ME-003 error\n" },      { 0x13, "ME-003 error\n" }, { 0x14, "ME-004 error\n" },
+        { 0x47, "ME-004 error\n" },   { 0x48, "ME-005 error\n" }, { 0x4F, "ME-005 error\n" },
+        { 0x50, "ME-006 warning\n" },
+    };
+    std::vector<std::vector<UINT16>> regions;
+    regions.push_back(region(Subtypes::BiosRegion, 1, 1));
+    regions.push_back(region(Subtypes::MeRegion, 2, 2));
+    const std::string start = intelDescriptor(regions) + ffsVolume(std::vector<std::string>(), 0x1000);
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const UByteArray image = toBytes(start + 'M' + std::string(cases[i].size - 1, '\x5A'));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        const UModelIndex me = firstOfSubtype(model, Types::Region, Subtypes::MeRegion);
+        REQUIRE(me.isValid());
+        CHECK(model.fullSize(me) == cases[i].size);
+        CHECK(model.rowCount(me) == 0);
+        CHECK(messagesAbout(parser, me) == cases[i].messages);
+    }
+}
+
+// An Intel image whose ME region, at 1000h and 6000h long, is an IFWI layout. Its data partition is at 1000h of
+// the region, its first boot partition at 3000h, both 2000h long, and its second one where it is said to be
+static std::string imageWithIfwi(const bool isIfwi17, const UINT32 bootOffset, const UINT32 bootSize)
+{
+    size_t entry = offsetof(IFWI_16_LAYOUT_HEADER, DataPartition);
+    if (isIfwi17)
+        entry = offsetof(IFWI_17_LAYOUT_HEADER, DataPartition);
+    std::string me(0x1000, '\0');
+    const UINT32 places[][2] = { { 0x1000, 0x2000 }, { 0x3000, 0x2000 }, { bootOffset, bootSize } };
+    for (size_t i = 0; i < 3; i++) {
+        put(me, entry + i * sizeof(IFWI_HEADER_ENTRY), places[i][0], 4);
+        put(me, entry + i * sizeof(IFWI_HEADER_ENTRY) + 4, places[i][1], 4);
+    }
+    me += padTo(meRegionFile(std::string(0x10, '\xFF'), 0x20).substr(0x10), 0x2000, '\xFF');
+    me += bpdtPartition(std::string(0x1000, 'b')) + std::string(0x1000, '\0');
+    std::vector<std::vector<UINT16>> regions;
+    regions.push_back(region(Subtypes::MeRegion, 1, 6));
+    regions.push_back(region(Subtypes::BiosRegion, 7, 8));
+    return intelDescriptor(regions) + me + ffsVolume(std::vector<std::string>(), 0x2000);
+}
+
+TEST_CASE("A boot partition where the IFWI header, another one or no data is, is left out with a message")
+{
+    const struct {
+        bool isIfwi17;
+        UINT32 offset;
+        UINT32 size;
+        const char* messages; // About the header
+        UINT32 kept;          // The bytes of the partition that are an item
+    } cases[] = {
+        // The header of 48h bytes, and the one of 50h bytes
+        { false, 0x47, 0x100, "IFWI-002 error\n", 0 },
+        { false, 0x48, 0x100, "", 0x100 },
+        { true, 0x4F, 0x100, "IFWI-008 error\n", 0 },
+        { true, 0x50, 0x100, "", 0x100 },
+        // The region ends at 6000h
+        { false, 0x6000, 1, "IFWI-003 error\n", 0 },
+        { false, 0x5000, 0x1001, "IFWI-004 error\n", 0x1000 },
+        { false, 0x5000, 0x1000, "", 0x1000 },
+        { true, 0x6000, 1, "IFWI-009 error\n", 0 },
+        { true, 0x5000, 0x1001, "IFWI-010 error\n", 0x1000 },
+        { true, 0x5000, 0x1000, "", 0x1000 },
+        // The first boot partition ends at 5000h
+        { false, 0x4000, 0x1000, "IFWI-005 info\n", 0 },
+        { false, 0x4000, 0x1001, "IFWI-006 error\n", 0 },
+        { true, 0x4000, 0x1000, "IFWI-011 info\n", 0 },
+        { true, 0x4000, 0x1001, "IFWI-012 error\n", 0 },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const UByteArray image = toBytes(imageWithIfwi(cases[i].isIfwi17, cases[i].offset, cases[i].size));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        const UModelIndex header = firstItem(model, Types::IfwiHeader);
+        REQUIRE(header.isValid());
+        const char* name = cases[i].isIfwi17 ? "IFWI 1.7 header" : "IFWI 1.6 header";
+        CHECK(str(model.name(header)) == name);
+        CHECK(messagesAbout(parser, header) == cases[i].messages);
+        // The data partition and the first boot partition stay as they are
+        std::vector<UINT32> sizes;
+        const std::vector<UModelIndex> children = childrenOf(model, model.parent(header));
+        for (size_t k = 0; k < children.size(); k++) {
+            if (model.type(children[k]) != Types::IfwiPartition)
+                continue;
+            if (model.offset(children[k]) == cases[i].offset)
+                CHECK(model.fullSize(children[k]) == cases[i].kept);
+            else
+                CHECK(model.fullSize(children[k]) == 0x2000);
+            sizes.push_back(model.fullSize(children[k]));
+        }
+        const size_t partitions = cases[i].kept ? 3 : 2;
+        CHECK(sizes.size() == partitions);
+    }
+}
+
 TEST_CASE("An ME region or update file is parsed as an ME region")
 {
     // Update images keep their partition table after 16 FFh bytes or zeros, with any checksum, and region

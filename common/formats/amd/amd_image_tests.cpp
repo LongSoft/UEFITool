@@ -22,6 +22,7 @@
 #include "../../ffsparser.h"
 #include "../../formats/amd/amd_efs.h"
 #include "../../formats/amd/amd_psp_directory.h"
+#include "../../messages.h"
 #include "../../parserinvariants.h"
 #include "../../treemodel.h"
 #include "../../types.h"
@@ -286,6 +287,83 @@ TEST_CASE("The PSP reads an address from FF000000h on in the half of a 32 MB ROM
     // A ROM of 16 MB has no halves
     CHECK(amdPhysicalOffset(0xFF000000, upperHalf) == 0);
     CHECK(amdPhysicalOffset(0xFF001000, upperHalf) == 0x1000);
+}
+
+TEST_CASE("A file that two entries of an AMD directory name is one item, which lists both")
+{
+    const UINT32 imageAddress = 0xFFFC0000;
+    // The second entry names all of the file, or only its first half
+    const UINT32 sizes[] = { 0x200, 0x100 };
+    for (const UINT32 size : sizes) {
+        CAPTURE(size);
+        std::string bytes = amdImageWithPspEntries({ pspEntry(AMD_ABL0, 0x200, imageAddress + 0x24000),
+                                                     pspEntry(AMD_ABL1, size, imageAddress + 0x24000) });
+        bytes.replace(0x24000, 0x200, std::string(0x200, 'f'));
+        const UByteArray image = toBytes(bytes);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        const UModelIndex file = firstItem(model, Types::PspFile);
+        REQUIRE(file.isValid());
+        const std::string info = str(model.info(file));
+        CHECK(info.find("Parent: PSP directory table (entry 1), base: 21000h") != std::string::npos);
+        const bool isSame = size == 0x200;
+        CHECK((info.find("Parent: PSP directory table (entry 2), base: 21000h") != std::string::npos) == isSame);
+        CHECK(itemsWithMessage(parser, PspMessages::ItemAlreadyAdded)
+              == std::vector<UModelIndex>((size_t)isSame, file));
+        CHECK(countItems(model, Types::PspFile, file) + isSame == 2);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
+TEST_CASE("The files of an AMD image lie in each other up to a limit, and a deeper one is left out")
+{
+    const UINT32 imageAddress = 0xFFFC0000;
+    for (UINT32 deeper = 0; deeper < 2; deeper++) {
+        CAPTURE(deeper);
+        // Each file begins and ends inside of the one before it. The image is the first level
+        std::vector<std::string> entries;
+        for (UINT32 i = 0; i < AMD_MAX_NESTING_LEVEL + deeper; i++)
+            entries.push_back(pspEntry(AMD_ABL0, 0xF0 - 8 * i, imageAddress + 0x24000 + 4 * i));
+        const UByteArray image = toBytes(amdImageWithPspEntries(entries));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(countItems(model, Types::PspFile) == AMD_MAX_NESTING_LEVEL);
+        const std::vector<UModelIndex> tooDeep = itemsWithMessage(parser, PspMessages::ItemNestedTooDeep);
+        REQUIRE(tooDeep.size() == deeper);
+        if (deeper != 0)
+            CHECK(str(model.name(tooDeep[0])) == "17 - AGESA bootloader stage 0");
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
+TEST_CASE("A file that an AMD directory places in the parsed contents of a BIOS binary is left out")
+{
+    const UINT32 imageAddress = 0xFFFC0000;
+    // Inside of the microcode in the binary, and right behind the binary
+    const UINT32 places[] = { 0x24200, 0x24800 };
+    for (const UINT32 place : places) {
+        CAPTURE(place);
+        std::string bytes = amdImageWithPspEntries({ pspEntry(AMD_ABL0, 0x100, imageAddress + place) });
+        const std::string directory = amdDirectory(
+            AMD_BIOS_HEADER_SIGNATURE,
+            { pspEntry(AMD_BIOS_BIN, 0x800, imageAddress + 0x24000) + std::string(sizeof(UINT64), '\xFF') });
+        bytes.replace(0x22000, directory.size(), directory);
+        bytes.replace(0x24000, 0x400, microcodeUpdate(0x3D0, 0x400));
+        const UByteArray image = toBytes(bytes);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(countItems(model, Types::IntelMicrocode) == 1);
+        const UModelIndex entry = itemNamed(model, UString("1 - AGESA bootloader stage 0"));
+        REQUIRE(entry.isValid());
+        const bool isInside = place == 0x24200;
+        CHECK(itemNamed(model, UString("AGESA bootloader stage 0")).isValid() == !isInside);
+        CHECK(itemsWithMessage(parser, PspMessages::ItemInsideAnother)
+              == std::vector<UModelIndex>((size_t)isInside, entry));
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
 }
 
 TEST_SUITE_END();

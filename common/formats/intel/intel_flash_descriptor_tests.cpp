@@ -66,6 +66,81 @@ TEST_CASE("A small file is only told to be too small for a descriptor when it ha
     }
 }
 
+TEST_CASE("A descriptor whose map can't be right makes no Intel image, and the message is about no item")
+{
+    // The highest base there can be is E0h, and no two sections are at the same place
+    const struct {
+        UINT8 component;
+        UINT8 region;
+        UINT8 master;
+        const char* messages;
+    } cases[] = {
+        { 0x03, 0x04, 0x08, "" },
+        { 0x03, 0x04, 0xE0, "" },
+        { 0x03, 0x04, 0xE1, "IFD-002 error\n" },
+        { 0x03, 0x04, 0x04, "IFD-002 error\n" },
+        { 0x03, 0x04, 0x03, "IFD-002 error\n" },
+        { 0x03, 0xE0, 0x08, "" },
+        { 0x03, 0xE1, 0x08, "IFD-003 error\n" },
+        { 0x03, 0x03, 0x08, "IFD-003 error\n" },
+        { 0xE0, 0x04, 0x08, "" },
+        { 0xE1, 0x04, 0x08, "IFD-004 error\n" },
+    };
+    const size_t map = sizeof(FLASH_DESCRIPTOR_HEADER);
+    const size_t sectionSize = 0x40;
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string bytes = intelImage(false);
+        // The section that goes to the highest base is there too
+        const UINT8 bases[] = { cases[i].component, cases[i].region, cases[i].master };
+        const size_t sections[] = { 0x30, 0x40, 0x80 };
+        for (size_t k = 0; k < 3; k++) {
+            if (bases[k] == 0xE0)
+                bytes.replace(0xE00, sectionSize, bytes.substr(sections[k], sectionSize));
+        }
+        bytes[map] = (char)cases[i].component;
+        bytes[map + 2] = (char)cases[i].region;
+        bytes[map + offsetof(FLASH_DESCRIPTOR_MAP, MasterBase)] = (char)cases[i].master;
+        const UByteArray image = toBytes(bytes);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        CHECK(messagesAbout(parser, UModelIndex()) == cases[i].messages);
+        // Without its regions, the image is searched for volumes like any other
+        const bool isIntelImage = cases[i].messages[0] == '\0';
+        CHECK((model.subtype(model.index(0, 0)) == Subtypes::IntelImage) == isIntelImage);
+        CHECK(countItems(model, Types::Volume) == 1);
+    }
+}
+
+TEST_CASE("The version of a descriptor is a warning when it isn't the known one, and none is no version")
+{
+    const struct {
+        UINT32 version;
+        const char* info;
+        const char* messages; // About the image
+    } cases[] = {
+        { 1U << 21, "\nFlash descriptor version: 1.0\n", "" },
+        { 1U << 21 | 1U << 14, "\nFlash descriptor version: 1.1, unknown\n", "IFD-014 warning\n" },
+        { 2U << 21, "\nFlash descriptor version: 2.0, unknown\n", "IFD-014 warning\n" },
+        { 0, NULL, "" },
+        { FLASH_DESCRIPTOR_VERSION_INVALID, NULL, "" },
+    };
+    const size_t place = sizeof(FLASH_DESCRIPTOR_HEADER) + offsetof(FLASH_DESCRIPTOR_MAP, DescriptorVersion);
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        TreeModel model;
+        FfsParser parser(&model);
+        const std::string info = descriptorInfo(place, cases[i].version, parser, model);
+        if (cases[i].info)
+            CHECK(info.find(cases[i].info) != std::string::npos);
+        else
+            CHECK(info.find("Flash descriptor version") == std::string::npos);
+        CHECK(messagesAbout(parser, model.index(0, 0)) == cases[i].messages);
+    }
+}
+
 TEST_CASE("A flash chip that isn't in the table is named by its vendor, when the first byte of its ID tells it")
 {
     CHECK(str(jedecIdToUString(0xEF, 0x70, 0x19)) == "Winbond W25Q256JV-M");
@@ -354,6 +429,11 @@ TEST_CASE("The hash of a descriptor in the 16 KB layout covers the descriptor, a
         CHECK(model.coverage(model.index(1, 0, index)) == ofDescriptor);
         CHECK(model.coverage(model.index(2, 0, index)) == ItemCoverage::None);
         CHECK(ParserInvariants(&model).verify(toBytes(image)).empty());
+        const bool isWrong = std::string(cases[i].recorded).find("invalid") != std::string::npos;
+        const std::string text = "Descriptor hash at 320h doesn't match the descriptor";
+        CHECK(countMessages(parser, text, model.index(0, 0)) == (size_t)isWrong);
+        if (isWrong)
+            CHECK(messageLevel(parser, text) == MessageLevels::Error);
     }
 }
 
@@ -397,6 +477,8 @@ TEST_CASE("Each backup copy of a descriptor is verified by the hash that it stor
             CHECK(ownProtections(model, model.index(slot, 0, index)) == cases[i].recorded);
             CHECK(model.coverage(model.index(slot, 0, index)) == ofCopy);
         }
+        // What is wrong with a copy has no message, as the platform doesn't use it
+        CHECK_FALSE(hasMessage(parser, "doesn't match the descriptor"));
         CHECK(model.coverage(model.index(3, 0, index)) == ItemCoverage::None);
         CHECK(ParserInvariants(&model).verify(toBytes(image)).empty());
     }

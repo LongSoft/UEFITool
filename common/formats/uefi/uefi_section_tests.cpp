@@ -23,6 +23,7 @@
 #include "../../compression/tiano.h"
 #include "../../ffsparser.h"
 #include "../../databases.h"
+#include "../../messages.h"
 #include "../../parserinvariants.h"
 #include "../../treemodel.h"
 #include "../../types.h"
@@ -379,6 +380,229 @@ TEST_CASE("An AMI key file that holds a leaked key, or the hash of its modulus, 
               == cases[i].leaked);
     }
     initKeyDatabase(path); // Which is gone, so that the other tests have no leaked keys
+}
+
+TEST_CASE("The leaked key that a GUIDed section is signed with is reported")
+{
+    const std::string signature = bytesOfHex(rawSectionSignature);
+    const std::string modulus = bytesOfHex(manifestKeyModulus);
+    const std::string message = "\nmessage: GUIDed section is signed with a leaked key (Test key, not secret), "
+                                "anyone can sign a modified one\n";
+    for (int isLeaked = 0; isLeaked < 2; isLeaked++) {
+        CAPTURE(isLeaked);
+        std::string leaked = modulus;
+        leaked[0x80] ^= (char)(1 - isLeaked);
+        const LeakedTestKey key("uefi_section_tests.pem",
+                                rsa2048PublicKeyPem(reinterpret_cast<const UINT8*>(leaked.data())));
+        for (int hasWinCertificate = 0; hasWinCertificate < 2; hasWinCertificate++) {
+            CAPTURE(hasWinCertificate);
+            const std::string info =
+                rsa2048SectionInfo(EFI_HASH_ALGORITHM_SHA256_GUID, 'r', signature, hasWinCertificate != 0);
+            CHECK((info.find(message) != std::string::npos) == (isLeaked != 0));
+            CHECK((info.find("\nSigning key is leaked: Test key, not secret") != std::string::npos)
+                  == (isLeaked != 0));
+        }
+    }
+}
+
+// A GUIDed section whose data offset and attributes are followed by these bytes. The offset counts from there
+static std::string guidedSection(const UByteArray & guid, const UINT16 attributes, const std::string & bytes,
+                                 const size_t dataOffset = 0)
+{
+    std::string header(sizeof(EFI_GUID_DEFINED_SECTION), '\0');
+    header.replace(0, sizeof(EFI_GUID), std::string(guid.constData(), sizeof(EFI_GUID)));
+    put(header, offsetof(EFI_GUID_DEFINED_SECTION, DataOffset),
+        sizeof(EFI_COMMON_SECTION_HEADER) + header.size() + dataOffset, 2);
+    put(header, offsetof(EFI_GUID_DEFINED_SECTION, Attributes), attributes, 2);
+    return ffsSection(EFI_SECTION_GUID_DEFINED, header + bytes);
+}
+
+static std::string winCertificate(const UINT16 type, const UByteArray & subtype)
+{
+    std::string certificate(sizeof(WIN_CERTIFICATE), '\0');
+    put(certificate, offsetof(WIN_CERTIFICATE, Length), sizeof(WIN_CERTIFICATE_UEFI_GUID), 4);
+    put(certificate, offsetof(WIN_CERTIFICATE, CertificateType), type, 2);
+    return certificate + std::string(subtype.constData(), sizeof(EFI_GUID));
+}
+
+static std::string withByteAt(std::string bytes, const size_t offset, const char value)
+{
+    bytes[offset] = value;
+    return bytes;
+}
+
+TEST_CASE("What is wrong with a packed or signed section is told, and what can't be unpacked is left as it is")
+{
+    typedef std::vector<UINT32> Numbers;
+    const UINT16 processing = EFI_GUIDED_SECTION_PROCESSING_REQUIRED;
+    const std::string raw = ffsSection(EFI_SECTION_RAW, "data");
+    const std::string lzma =
+        lzmaSectionOf(raw).substr(sizeof(EFI_COMMON_SECTION_HEADER) + sizeof(EFI_GUID_DEFINED_SECTION));
+    const UByteArray tiano = tianoCompress(toBytes(raw), COMPRESSION_ALGORITHM_TIANO);
+    const std::string zlib = zlibSection(raw);
+    const std::string brotli = brotliSection(brotliStream(raw, 9), raw.size(), 0);
+    const std::string broken(0x20, 'x');
+    const UByteArray & rsa2048 = EFI_CERT_TYPE_RSA2048_SHA256_GUID;
+    const UByteArray & withCertificate = EFI_FIRMWARE_CONTENTS_SIGNED_GUID;
+    // Without a signature nothing says that it is wrong
+    const std::string emptyBlock(sizeof(EFI_CERT_BLOCK_RSA2048_SHA256), '\0');
+    const std::string certificate = winCertificate(WIN_CERT_TYPE_EFI_GUID, rsa2048);
+    const UByteArray unknownGuid(sizeof(EFI_GUID), '\x5A');
+    const struct {
+        std::string name;
+        std::string section;
+        Numbers numbers;
+        int items; // In the section
+    } cases[] = {
+        { "CRC32", crc32Section(raw), { }, 1 },
+        { "CRC32 without its attribute",
+          withByteAt(crc32Section(raw), 0x16, 0),
+          { SectionMessages::Crc32WithoutAuthStatus },
+          1 },
+        { "wrong CRC32",
+          withByteAt(crc32Section(raw), crc32Section(raw).size() - 1, 'b'),
+          { SectionMessages::Crc32Invalid },
+          1 },
+        { "LZMA", guidedSection(EFI_GUIDED_SECTION_LZMA, processing, lzma), { }, 1 },
+        { "LZMA that needs no processing",
+          guidedSection(EFI_GUIDED_SECTION_LZMA, 0, lzma),
+          { SectionMessages::CompressedWithoutProcessing },
+          1 },
+        { "LZMA behind a copy of the header of its first section",
+          guidedSection(EFI_GUIDED_SECTION_LZMA, processing, std::string(4, '\xFF') + lzma),
+          { SectionMessages::GuidedNotProcessed },
+          0 },
+        { "broken LZMA",
+          guidedSection(EFI_GUIDED_SECTION_LZMA, processing, broken),
+          { SectionMessages::LzmaUnpackFailed },
+          0 },
+        { "broken LZMA with a filter",
+          guidedSection(EFI_GUIDED_SECTION_LZMAF86, processing, broken),
+          { SectionMessages::Lzmaf86UnpackFailed },
+          0 },
+        { "Tiano",
+          guidedSection(EFI_GUIDED_SECTION_TIANO, processing,
+                        std::string(tiano.constData(), (size_t)tiano.size())),
+          { },
+          1 },
+        { "broken Tiano",
+          guidedSection(EFI_GUIDED_SECTION_TIANO, processing, broken),
+          { SectionMessages::TianoUnpackFailed },
+          0 },
+        { "broken gzip",
+          guidedSection(EFI_GUIDED_SECTION_GZIP, processing, broken),
+          { SectionMessages::GzipUnpackFailed },
+          0 },
+        { "zlib", zlib, { }, 1 },
+        { "zlib in a longer section",
+          ffsSection(EFI_SECTION_GUID_DEFINED, zlib.substr(4) + "x"),
+          { SectionMessages::AmdZlibSizeInvalid },
+          1 },
+        { "broken zlib",
+          withByteAt(zlib, 0x18 + EFI_AMD_ZLIB_HEADER_SIZE, '\0'),
+          { SectionMessages::ZlibUnpackFailed },
+          0 },
+        { "Brotli", brotli, { }, 1 },
+        { "broken Brotli", brotliSection(broken, raw.size(), 0), { SectionMessages::BrotliUnpackFailed }, 0 },
+        { "compressed", compressedSection(tiano, (UINT32)raw.size()), { }, 1 },
+        { "broken compressed",
+          compressedSection(toBytes(broken), (UINT32)raw.size()),
+          { SectionMessages::CompressedUnpackFailed },
+          0 },
+        { "signed", guidedSection(rsa2048, processing, emptyBlock + raw), { SectionMessages::GuidedSigned }, 1 },
+        { "signed, with its data behind the certificate",
+          guidedSection(rsa2048, processing, emptyBlock + raw, emptyBlock.size()),
+          { SectionMessages::GuidedSigned },
+          1 },
+        { "signed, with its data in the certificate",
+          guidedSection(rsa2048, processing, emptyBlock + raw, 1),
+          { SectionMessages::GuidedSigned, SectionMessages::SignedDataOffsetInvalid },
+          1 },
+        { "signed, and needs no processing",
+          guidedSection(rsa2048, 0, emptyBlock + raw),
+          { SectionMessages::GuidedSigned, SectionMessages::SignedWithoutProcessing },
+          1 },
+        { "certificate",
+          guidedSection(withCertificate, processing, certificate + raw),
+          { SectionMessages::GuidedSigned },
+          1 },
+        { "certificate of another type",
+          guidedSection(withCertificate, processing, winCertificate(WIN_CERT_TYPE_EFI_GUID + 1, rsa2048) + raw),
+          { SectionMessages::GuidedSigned, SectionMessages::CertificateTypeUnknown },
+          1 },
+        { "certificate of another subtype",
+          guidedSection(withCertificate, processing,
+                        winCertificate(WIN_CERT_TYPE_EFI_GUID, EFI_CERT_TYPE_PKCS7_GUID) + raw),
+          { SectionMessages::GuidedSigned, SectionMessages::CertificateSubtypeUnknown },
+          1 },
+        { "unknown GUID", guidedSection(unknownGuid, 0, raw), { }, 1 },
+        { "unknown GUID that needs processing",
+          guidedSection(unknownGuid, processing, raw),
+          { SectionMessages::UnknownGuidNeedsProcessing },
+          1 },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(cases[i].name);
+        const std::string file = ffsFile(0x41, EFI_FV_FILETYPE_FREEFORM, cases[i].section);
+        const UByteArray image = toBytes(ffsVolume({ file }, 0x1000));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        const UModelIndex section = firstItem(model, Types::Section);
+        Numbers numbers;
+        const std::vector<Message> messages = parser.getMessages();
+        for (size_t m = 0; m < messages.size(); m++) {
+            CHECK(messages[m].index == section);
+            numbers.push_back(messages[m].number);
+        }
+        CHECK(numbers == cases[i].numbers);
+        CHECK(model.rowCount(section) == cases[i].items);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
+TEST_CASE("The info of a section with a CRC32 tells whether it is right")
+{
+    const std::string section = crc32Section(ffsSection(EFI_SECTION_RAW, "data"));
+    for (int isWrong = 0; isWrong < 2; isWrong++) {
+        CAPTURE(isWrong);
+        std::string changed = section;
+        changed[section.size() - 1] ^= (char)isWrong;
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(toBytes(ffsVolume({ ffsFile(0x41, EFI_FV_FILETYPE_FREEFORM, changed) }, 0x1000)))
+                == U_SUCCESS);
+        const std::string info = str(model.info(firstItem(model, Types::Section)));
+        const std::string start = "Checksum type: CRC32\nChecksum: " + str(usprintf("%02X", (UINT8)section[0x1B]));
+        const size_t place = info.find(start);
+        REQUIRE(place != std::string::npos);
+        const char* const results[] = { "h, valid", "h, invalid, should be " };
+        CHECK(info.find(results[isWrong], place) == place + start.size() + 6);
+    }
+}
+
+TEST_CASE("An apriori file whose size isn't a multiple of a GUID's is an error, and lists the whole GUIDs")
+{
+    for (size_t more = 0; more < 2; more++) {
+        CAPTURE(more);
+        const std::string list = std::string(sizeof(EFI_GUID), '\x11') + std::string(more, '\x22');
+        const UByteArray guids[] = { EFI_PEI_APRIORI_FILE_GUID, EFI_DXE_APRIORI_FILE_GUID };
+        for (const UByteArray & guid : guids) {
+            const std::string file = ffsFileWithGuid(std::string(guid.constData(), sizeof(EFI_GUID)),
+                                                     EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, list));
+            const UByteArray image = toBytes(ffsVolume({ file }, 0x1000));
+            TreeModel model;
+            FfsParser parser(&model);
+            REQUIRE(parser.parse(image) == U_SUCCESS);
+            const UModelIndex section = firstItem(model, Types::Section);
+            CHECK(itemsWithMessage(parser, SectionMessages::AprioriSizeInvalid)
+                  == std::vector<UModelIndex>(more, section));
+            CHECK(str(model.info(section)).find("\nFile list:\n11111111-1111-1111-1111-111111111111")
+                  != std::string::npos);
+            CHECK(str(model.info(section)).find("22222222") == std::string::npos);
+            CHECK(ParserInvariants(&model).verify(image).empty());
+        }
+    }
 }
 
 TEST_SUITE_END();

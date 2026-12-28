@@ -56,19 +56,23 @@ static std::vector<std::string> amiV2HashedFiles(const bool compressed)
     return files;
 }
 
-// A volume holding a DXE core at offset 0, with its files ending at 400h, then a volume ending at 4 GB with
-// an AMI v1 hash file of a wrong hash over the given size
+// These data at offset 0, then a volume ending at 4 GB with an AMI v1 hash file, whose hash over the given size is
+// wrong
+static UByteArray amiV1ImageWith(const std::string & front, const UINT32 hashedSize)
+{
+    std::string hashFile = std::string(SHA256_HASH_SIZE, '\x5A') + std::string(4, '\0');
+    put(hashFile, SHA256_HASH_SIZE, hashedSize, 4);
+    return toBytes(front + topVolume({ amiHashFile(hashFile, false) }));
+}
+
+// The same behind a volume holding a DXE core, with its files ending at 400h
 static UByteArray amiV1Image(const UINT32 hashedSize, const UByteArray & coreGuid = EFI_DXE_CORE_GUID,
                              const UINT8 coreType = EFI_FV_FILETYPE_DXE_CORE)
 {
     const std::string dxeCore =
         ffsFileWithGuid(std::string(coreGuid.constData(), 16), coreType,
                         ffsSection(EFI_SECTION_RAW, std::string(0x400 - 0x48 - 0x18 - 4, 'd')));
-    std::string hashFile = std::string(SHA256_HASH_SIZE, '\x5A') + std::string(4, '\0');
-    put(hashFile, SHA256_HASH_SIZE, hashedSize, 4);
-    std::vector<std::string> files;
-    files.push_back(amiHashFile(hashFile, false));
-    return toBytes(ffsVolume(std::vector<std::string>(1, dxeCore), 0x1000) + topVolume(files));
+    return amiV1ImageWith(ffsVolume({ dxeCore }, 0x1000), hashedSize);
 }
 
 TEST_CASE("An AMI v2 hash file records the bytes each of its hashes covers")
@@ -183,6 +187,7 @@ TEST_CASE("An AMI v1 mismatch says when the volume's files end elsewhere than th
     CHECK(hasMessage(parser,
                      "AMI v1 protected range [0h:800h] hash mismatch, opened image may refuse to boot, "
                      "the files of the volume end at 400h"));
+    CHECK(commonResult(model, IntegrityMechanisms::AmiV1) == IntegrityResults::Invalid);
 
     TreeModel sameModel;
     FfsParser sameParser(&sameModel);
@@ -209,6 +214,38 @@ TEST_CASE("The DXE core that tells where AMI's hashed volume lies has any GUID")
     const UModelIndex hashFile = otherModel.index(0, 0, otherModel.index(otherModel.rowCount(root) - 1, 0, root));
     CHECK(hasUnplacedHash(otherModel, otherModel.index(0, 0, hashFile), IntegrityMechanisms::AmiV1));
     CHECK(ParserInvariants(&otherModel).verify(image).empty());
+}
+
+TEST_CASE("The hash of an AMI v1 hash file has no place without a DXE core, or without a volume around it")
+{
+    const std::string core = ffsFile(0x11, EFI_FV_FILETYPE_DXE_CORE, "");
+    const struct {
+        std::string front;
+        UINT32 number;
+        bool isAboutImage; // Or about the volume
+    } cases[] = {
+        { ffsVolume({ core }, 0x1000), ProtectedRangeMessages::AmiV1HashInvalid, false },
+        { hpBootBlock("$FVBBSIG", core, 0x1000), ProtectedRangeMessages::AmiV1WithoutDxeVolume, true },
+        { ffsVolume({ ffsFile(0x11, EFI_FV_FILETYPE_FREEFORM, "") }, 0x1000),
+          ProtectedRangeMessages::AmiV1WithoutDxeCore, true },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const UByteArray image = amiV1ImageWith(cases[i].front, 0x400);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        const UModelIndex root = model.index(0, 0);
+        for (size_t other = 0; other < sizeof(cases) / sizeof(cases[0]); other++) {
+            const UModelIndex item = cases[i].isAboutImage ? root : model.index(0, 0, root);
+            CHECK(itemsWithMessage(parser, cases[other].number)
+                  == std::vector<UModelIndex>((size_t)(other == i), item));
+        }
+        const UModelIndex hashFile = model.index(0, 0, childrenOf(model, root).back());
+        CHECK(hasUnplacedHash(model, model.index(0, 0, hashFile), IntegrityMechanisms::AmiV1)
+              == cases[i].isAboutImage);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
 }
 
 TEST_CASE("An AMI hash file of FFh only is not filled in")

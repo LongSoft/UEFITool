@@ -19,6 +19,7 @@
 #include "../../../tests/unit/image_helpers.h"
 #include "../../../tests/unit/unit_tests.h"
 #include "../../ffsparser.h"
+#include "../../messages.h"
 #include "../../parserinvariants.h"
 #include "../../treemodel.h"
 #include "../../types.h"
@@ -47,6 +48,12 @@ static std::string volumeWithAlignedFile(const bool alignedInVolume, const UINT8
     volume[offsetof(EFI_FIRMWARE_VOLUME_HEADER, Attributes) + 2] = (char)volumeAlignment;
     sumVolumeHeader(volume);
     return volume;
+}
+
+static std::string withWrongHeaderChecksum(std::string file)
+{
+    file[offsetof(EFI_FFS_FILE_HEADER, IntegrityCheck.Checksum.Header)] ^= 1;
+    return file;
 }
 
 // The image in a UEFI capsule, whose header takes 8 bytes more than a multiple of 16
@@ -716,6 +723,93 @@ TEST_CASE("The state of a file outside of a volume is read by its own erase pola
         const UModelIndex index = firstItem(model, Types::File);
         REQUIRE(index.isValid());
         CHECK(str(model.info(index)).find(cases[i].line) != std::string::npos);
+    }
+}
+
+TEST_CASE("The tail of a file in a volume of revision 1 has to be the inverse of what its header says")
+{
+    const struct {
+        std::string name;
+        std::string data;
+        UINT16 change; // Of the right tail
+        size_t tailSize;
+        UINT32 number; // Of the message, or 0
+    } cases[] = {
+        { "right", "data", 0, 2, 0 },
+        { "wrong", "data", 1, 2, FileMessages::TailInvalid },
+        { "nothing in front of it", "", 0, 2, 0 },
+        { "cut", "", 0, 1, FileMessages::TooSmallForTail },
+        { "none", "", 0, 0, FileMessages::TooSmallForTail },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(cases[i].name);
+        const std::string body = cases[i].data + std::string(cases[i].tailSize, '\0');
+        std::string bytes = ffsFile(0x51, EFI_FV_FILETYPE_RAW, body, FFS_ATTRIB_TAIL_PRESENT);
+        const size_t check = offsetof(EFI_FFS_FILE_HEADER, IntegrityCheck);
+        bytes[check + 1] = (char)FFS_FIXED_CHECKSUM;
+        const UINT16 reference = (UINT16)((UINT8)bytes[check] | (UINT8)bytes[check + 1] << 8);
+        const bool isTail = cases[i].tailSize == 2;
+        if (isTail)
+            put(bytes, bytes.size() - 2, (UINT16)(~reference ^ cases[i].change), 2);
+        std::string volume = ffsVolume({ bytes }, 0x1000);
+        volume[offsetof(EFI_FIRMWARE_VOLUME_HEADER, Revision)] = 1;
+        sumVolumeHeader(volume);
+        const UByteArray image = toBytes(volume);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        const UModelIndex file = firstItem(model, Types::File);
+        const UINT32 tailSize = isTail ? 2 : 0;
+        CHECK(model.tailSize(file) == tailSize);
+        CHECK(model.bodySize(file) == body.size() - tailSize);
+        const size_t messages = cases[i].number == 0 ? 0 : 1;
+        CHECK(parser.getMessages().size() == messages);
+        CHECK(itemsWithMessage(parser, cases[i].number) == std::vector<UModelIndex>(messages, file));
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
+TEST_CASE("The type of a file, its checksums and its attributes are checked")
+{
+    const char* const right = "h, valid\n";
+    const std::string section = ffsSection(EFI_SECTION_RAW, "data");
+    const struct {
+        std::string name;
+        std::string file;
+        const char* headerChecksum;
+        UINT32 number; // Of the message, or 0
+    } cases[] = {
+        { "last known type", ffsFile(0x51, EFI_FV_FILETYPE_MM_CORE_STANDALONE, section), right, 0 },
+        { "type behind it", ffsFile(0x51, EFI_FV_FILETYPE_MM_CORE_STANDALONE + 1, section), right,
+          FileMessages::TypeUnknown },
+        { "type in front of the one of pad files", ffsFile(0x51, EFI_FV_FILETYPE_PAD - 1, section), right,
+          FileMessages::TypeUnknown },
+        { "pad file", ffsFile(0x51, EFI_FV_FILETYPE_PAD, "\xFF\xFF"), right, 0 },
+        { "empty", ffsFile(0x51, EFI_FV_FILETYPE_RAW, ""), right, 0 },
+        { "empty with a checksum of its data", ffsFile(0x51, EFI_FV_FILETYPE_RAW, "", FFS_ATTRIB_CHECKSUM), right,
+          FileMessages::EmptyWithDataChecksum },
+        { "data without the right checksum", ffsFile(0x51, EFI_FV_FILETYPE_RAW, "x", FFS_ATTRIB_CHECKSUM), right,
+          FileMessages::DataChecksumInvalid },
+        { "wrong checksum of the header", withWrongHeaderChecksum(ffsFile(0x51, EFI_FV_FILETYPE_RAW, "data")),
+          "h, invalid, should be ", FileMessages::HeaderChecksumInvalid },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(cases[i].name);
+        const UByteArray image = toBytes(ffsVolume({ cases[i].file }, 0x1000));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        const UModelIndex file = firstItem(model, Types::File);
+        const size_t messages = cases[i].number == 0 ? 0 : 1;
+        CHECK(parser.getMessages().size() == messages);
+        CHECK(itemsWithMessage(parser, cases[i].number) == std::vector<UModelIndex>(messages, file));
+        CHECK(model.fullSize(file) == cases[i].file.size());
+        const std::string line = "Header checksum: ";
+        const std::string info = str(model.info(file));
+        const size_t place = info.find(line);
+        REQUIRE(place != std::string::npos);
+        CHECK(info.find(cases[i].headerChecksum, place) == place + line.size() + 2);
+        CHECK(ParserInvariants(&model).verify(image).empty());
     }
 }
 

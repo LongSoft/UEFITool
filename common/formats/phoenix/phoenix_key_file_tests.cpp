@@ -12,13 +12,16 @@
  */
 
 #include <string>
+#include <vector>
 
 #include "../../../tests/unit/image_helpers.h"
 #include "../../../tests/unit/unit_tests.h"
 #include "../../ffsparser.h"
+#include "../../messages.h"
 #include "../../parserinvariants.h"
 #include "../../treemodel.h"
 #include "../../types.h"
+#include "../../utility.h"
 #include "../uefi/uefi_file.h"
 #include "phoenix_key_file.h"
 
@@ -91,6 +94,27 @@ TEST_CASE("Phoenix's key file isn't read when its sizes don't fit, or when it ho
         FfsParser parser(&model);
         REQUIRE(parser.parse(image) == U_SUCCESS);
         CHECK(countItems(model, Types::PublicKey) == 0);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
+TEST_CASE("A leaked key in Phoenix's key file is reported")
+{
+    for (int isLeaked = 0; isLeaked < 2; isLeaked++) {
+        CAPTURE(isLeaked);
+        std::string modulus = keyFile().substr(sizeof(PHOENIX_KEY_HEADER));
+        modulus[1] ^= (char)(1 - isLeaked);
+        const LeakedTestKey leaked("phoenix_key_file_tests.pem", rsaPublicKeyPem(modulus, 0x10001));
+        const UByteArray image = keyFileImage(keyFile());
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        const UModelIndex key = firstItem(model, Types::PublicKey);
+        REQUIRE(key.isValid());
+        CHECK(itemsWithMessage(parser, PhoenixMessages::UpdateKeyLeaked)
+              == std::vector<UModelIndex>((size_t)isLeaked, key));
+        CHECK((str(model.info(key)).find("Key is leaked: Test key, not secret") != std::string::npos)
+              == (isLeaked != 0));
         CHECK(ParserInvariants(&model).verify(image).empty());
     }
 }

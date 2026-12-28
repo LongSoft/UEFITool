@@ -20,6 +20,7 @@
 #include "../../../tests/unit/unit_tests.h"
 #include "../../bytereader.h"
 #include "../../ffsparser.h"
+#include "../../messages.h"
 #include "../../parserinvariants.h"
 #include "../../treemodel.h"
 #include "../../types.h"
@@ -635,6 +636,37 @@ TEST_CASE("A block map ends at a run without blocks or length, or with the heade
     }
     runs.push_back(std::make_pair(1, 0x800));
     CHECK(infoOfBlockMap(runs, cutAfter).find("Block map size: 1000h, valid") != std::string::npos);
+}
+
+TEST_CASE("A volume of revision 1 with an alignment needs the attribute that says it has one")
+{
+    const UINT32 others = 0xFEFF & ~EFI_FVB_ALIGNMENT_CAP;
+    const struct {
+        UINT8 revision;
+        UINT32 attributes;
+        bool isReported;
+    } cases[] = {
+        { 1, others | EFI_FVB_ALIGNMENT_2, true },
+        { 1, others | EFI_FVB_ALIGNMENT_64K, true },
+        { 1, others | EFI_FVB_ALIGNMENT_2 | EFI_FVB_ALIGNMENT_CAP, false },
+        { 1, others, false },
+        { 2, others | EFI_FVB_ALIGNMENT_2, false }, // Bit 15 isn't defined there
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string volume = ffsVolume({ ffsFile(0x51, EFI_FV_FILETYPE_FREEFORM, "") }, 0x1000);
+        volume[offsetof(EFI_FIRMWARE_VOLUME_HEADER, Revision)] = (char)cases[i].revision;
+        put(volume, offsetof(EFI_FIRMWARE_VOLUME_HEADER, Attributes), cases[i].attributes, 4);
+        sumVolumeHeader(volume);
+        const UByteArray image = toBytes(volume);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(itemsWithMessage(parser, VolumeMessages::AlignmentWithoutCapability)
+              == std::vector<UModelIndex>((size_t)cases[i].isReported, firstItem(model, Types::Volume)));
+        CHECK(countItems(model, Types::File) == 1);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
 }
 
 TEST_SUITE_END();

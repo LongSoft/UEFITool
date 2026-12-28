@@ -223,6 +223,92 @@ TEST_CASE("A secondary BPDT is parsed as what its signature says")
     }
 }
 
+TEST_CASE("A partition with a BPDT of too many entries, or that ends in the table, has no items")
+{
+    // The table ends at C18h with 100h entries, and at 24h with one
+    const struct {
+        UINT32 entries;
+        size_t size; // Of the partition
+        const char* messages;
+    } cases[] = {
+        { BPDT_MAX_ENTRIES, 0xC18, "" },
+        { BPDT_MAX_ENTRIES, 0xC17, "BPDT-004 error\n" },
+        { 1, 0x24, "" },
+        { 1, 0x23, "BPDT-004 error\n" },
+        { 0, 0x24, "" },
+        { BPDT_MAX_ENTRIES + 1, 0xC24, "BPDT-003 error\n" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        // No entry leads to a partition
+        std::string table(cases[i].size, '\0');
+        put(table, offsetof(BPDT_HEADER, Signature), BPDT_GREEN_SIGNATURE, 4);
+        put(table, offsetof(BPDT_HEADER, NumEntries), cases[i].entries, 2);
+        put(table, offsetof(BPDT_HEADER, HeaderVersion), BPDT_HEADER_VERSION_1, 1);
+        std::string file = meRegionFile(std::string(0x10, '\xFF'), 0x20);
+        file.replace(0x30, 4, "EPP1");
+        put(file, 0x3C, table.size(), 4);
+        file.replace(0x1000, table.size(), table);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(toBytes(file)) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(toBytes(file)).empty());
+        const UModelIndex partition = firstItem(model, Types::FptPartition);
+        REQUIRE(partition.isValid());
+        CHECK(model.fullSize(partition) == table.size());
+        CHECK(messagesAbout(parser, partition) == cases[i].messages);
+        const bool isRead = cases[i].messages[0] == '\0';
+        CHECK((model.rowCount(partition) > 0) == isRead);
+        const int entries = isRead ? (int)cases[i].entries : 0;
+        CHECK(countItems(model, Types::BpdtEntry) == entries);
+    }
+}
+
+TEST_CASE("A partition where the BPDT, another one or no data is, is left out with a message")
+{
+    // The table ends at 30h, the first partition is at 1000h to 2000h, and the region ends at 3000h
+    const struct {
+        UINT32 offset;
+        UINT32 size;
+        const char* messages; // About the entry
+    } cases[] = {
+        { 0x2F, 0x100, "BPDT-005 error\n" },
+        { 0x30, 0x100, "" },
+        { 0x3000, 1, "BPDT-006 error\n" },
+        { 0x2FFF, 1, "" },
+        { 0x1800, 0x800, "BPDT-008 warning\n" },
+        { 0x1800, 0x801, "BPDT-009 error\n" },
+        { 0x2000, 0x801, "" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string file = bpdtFile(std::string(0x1000, 'a') + std::string(0x1000, 'b'), BPDT_ENTRY_TYPE_NFTP);
+        const size_t first = 0x1000 + sizeof(BPDT_HEADER);
+        const size_t second = first + sizeof(BPDT_ENTRY);
+        put(file, 0x1000 + offsetof(BPDT_HEADER, NumEntries), 2, 2);
+        put(file, first + offsetof(BPDT_ENTRY, Size), 0x1000, 4);
+        put(file, second, BPDT_ENTRY_TYPE_ISHC, 4);
+        put(file, second + offsetof(BPDT_ENTRY, Offset), cases[i].offset, 4);
+        put(file, second + offsetof(BPDT_ENTRY, Size), cases[i].size, 4);
+        putBpdtChecksum(file, 0x1000);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(toBytes(file)) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(toBytes(file)).empty());
+        const UModelIndex table = firstItem(model, Types::BpdtStore);
+        REQUIRE(model.rowCount(table) == 2);
+        CHECK(messagesAbout(parser, model.index(0, 0, table)) == "");
+        CHECK(messagesAbout(parser, model.index(1, 0, table)) == cases[i].messages);
+        const int partitions = cases[i].messages[0] == '\0' ? 2 : 1;
+        CHECK(countItems(model, Types::BpdtPartition) == partitions);
+        // The other partition stays as it is
+        const UModelIndex main = model.findByBase(0x2000);
+        CHECK(model.type(main) == Types::BpdtPartition);
+        CHECK(str(model.name(main)) == "Main");
+        CHECK(model.fullSize(main) == 0x1000);
+    }
+}
+
 TEST_CASE("A BPDT has 100h entries at most, wherever it is")
 {
     for (UINT32 count = BPDT_MAX_ENTRIES; count <= BPDT_MAX_ENTRIES + 1; count++) {

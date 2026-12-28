@@ -53,6 +53,23 @@ static const char* const DBX_SIGNATURE =
     "90F39DCEA1E0EBFFD18EC755112D0B5D60EA8981B1ED06BA6BD1D247D23E7EADAD0C4902A7B863A55D9CF607DA885DC807D7"
     "8084BEF30A5B94441B2F7259C3BC195EFF3BE5A29CBC2582F90A97E1E9DB90002929";
 
+// Another one, over the same variable with the attributes 67h of a value that is appended to it
+static const char* const DBX_APPEND_SIGNATURE =
+    "308202A806092A864886F70D010702A082029930820295020101310D300B0609608648016503040201300B06092A864886F7"
+    "0D010701A08201AA308201A63082010FA003020102020101300D06092A864886F70D01010B05003019311730150603550403"
+    "0C0E4578616D706C65205369676E6572301E170D3230303130323033303430355A170D3430303130323033303430355A3019"
+    "3117301506035504030C0E4578616D706C65205369676E657230819F300D06092A864886F70D010101050003818D00308189"
+    "02818100B6C65F1D2B08E4376FBAF4115FADFC5B95FF0BC5963D280CEAEB883504C7BBAEE432AF415D6FD4E1E6FEDAFE283F"
+    "09BD742CEE5319E55E9F7115C95EAA27E9D3F28396A123D9653EBB695276E421983B084C6C69CCF762D7B87A3CF3C6A822E2"
+    "4B041B32B8622E0D360F804D2E3C6FAB85C6119850B56F4B16059CDFAA7F4F130203010001300D06092A864886F70D01010B"
+    "05000381810067F3C93805C49A70D309A1442BFA348727A2DE2D6914736A81DE9431BBCA3004D06F058A651354C610EA63A7"
+    "E3237AF591FC14360A11FBBBC88B0A04FB715596A5596B4C0465BA2F387CBF725E1FBACE21A13D57AEA0373CE106FE904B7D"
+    "FD7F30477799F8DD6E525786AAFE436D5FE47725E90C8A36585A0D0DDCBAA2A4A88E3181C53081C2020101301E3019311730"
+    "1506035504030C0E4578616D706C65205369676E6572020101300B0609608648016503040201300D06092A864886F70D0101"
+    "0105000481809901E75CFB3C4594A004127CCCF2F48228333F8EB6AF472B0983517CC75028BB47ED0AEE13D02B4B583E9B85"
+    "C9AFB828D13F57EA72B655A2B84F1D3D57140030D5A53F6F69C75E39243494E647BBB2B752E10145600C12C6C9EFEF5517F5"
+    "02DE01E8656431E647F044CB71FB6C183A103124B44E8B57C02A4411E0D142B14B16";
+
 // The certificate of the signer, which the signature holds from this offset on
 static const size_t CERTIFICATE_OFFSET = 0x3A;
 
@@ -299,6 +316,45 @@ TEST_CASE("A raw section that a certificate fills shows it, and one with more be
         CHECK(str(model.name(index)) == "X.509 certificate");
         CHECK(str(model.text(index)) == "Example Signer");
         CHECK(holds(model, index, "Valid until: 2040-01-02\n"));
+    }
+}
+
+// What the signatures of dbx cover
+static std::string signedDbx(const UINT8 attributes)
+{
+    const std::string guid = bytesOfHex("CBB219D73A3D9645A3BCDAD00E67656F");
+    return std::string("d\0b\0x\0", 6) + guid + (char)attributes + std::string(3, '\0') + time() + hashList();
+}
+
+TEST_CASE("The signature of a file with keys is for a value that is written or appended, and can hold it")
+{
+    const UINT8 written = 0x27;
+    const UINT8 appended = 0x67;
+    const std::string signature = bytesOfHex(DBX_SIGNATURE);
+    const std::string appendSignature = bytesOfHex(DBX_APPEND_SIGNATURE);
+    const struct {
+        std::string signature;
+        bool isValid;
+    } cases[] = {
+        { appendSignature, true },
+        { pkcs7SignatureHolding(signedDbx(written), signature), true },
+        { pkcs7SignatureHolding(signedDbx(appended), appendSignature), true },
+        // The signature is of other data than it holds
+        { pkcs7SignatureHolding(signedDbx(appended), signature), false },
+        { pkcs7SignatureHolding(signedDbx(written), appendSignature), false },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const UByteArray image = imageWith(bytesOfHex(DBX_FILE_GUID), keyFile(cases[i].signature, hashList()));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        const UModelIndex keys = firstItem(model, Types::SecureBootKeys);
+        REQUIRE(keys.isValid());
+        CHECK(holds(model, keys, "Signature: valid\n") == cases[i].isValid);
+        CHECK(holds(model, keys, "Signature: invalid\n") == !cases[i].isValid);
+        CHECK(holds(model, keys, "Signer: Example Signer\n"));
+        CHECK(ParserInvariants(&model).verify(image).empty());
     }
 }
 

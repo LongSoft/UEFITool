@@ -126,6 +126,7 @@ TEST_CASE("The payload of an FMP capsule is an item with the image below it")
                 "Hardware instance: 7h\nMonotonic count: 5\nCertificate type: PKCS#7\n"
                 "Signature: not verified, it can't be read\nFirmware version: 1234h (4660)\n"
                 "Lowest supported version: 1000h (4096)"));
+    CHECK(commonResult(model, IntegrityMechanisms::FmpSignature) == IntegrityResults::NotVerified);
 
     const UModelIndex imageItem = model.index(0, 0, payload);
     CHECK(model.type(imageItem) == Types::Image);

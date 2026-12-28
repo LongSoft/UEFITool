@@ -102,6 +102,35 @@ TEST_CASE("A port ID list has a count and as many port IDs, which are items, and
         CHECK(messages[i].number != CpdMessages::ExtensionTypeUnknown);
 }
 
+TEST_CASE("The hash of an IFWI Partition Manifest is shown up to 48 bytes, and a longer one is a warning")
+{
+    const size_t extension = 0x40 + sizeof(CPD_MANIFEST_HEADER) + 0x10;
+    const size_t hash = extension + offsetof(CPD_EXT_IFWI_PARTITION_MANIFEST, CompletePartitionHash);
+    // The hash is stored with its last byte first
+    std::string bytes;
+    for (int i = 0; i < 48; i++)
+        bytes += (char)(0xA0 + i);
+    const UByteArray shown = toBytes(std::string(bytes.rbegin(), bytes.rend())).toHex();
+    const std::string line = "\nPartition hash: " + std::string(shown.constData(), shown.size());
+    for (UINT32 size = 48; size <= 49; size++) {
+        CAPTURE(size);
+        std::string partition = codePartition("PCHC", 2, CPD_EXT_TYPE_IFWI_PARTITION_MANIFEST, 0x1000, 0x1000);
+        partition.replace(hash, bytes.size(), bytes);
+        // The size is in the upper 24 bits of the field in front of the hash
+        put(partition, hash - 4, size << 8, 4);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(toBytes(partition)) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(toBytes(partition)).empty());
+        const UModelIndex manifest = firstOfSubtype(model, Types::CpdPartition, Subtypes::ManifestCpdPartition);
+        REQUIRE(model.rowCount(manifest) == 2);
+        const UModelIndex item = model.index(1, 0, manifest);
+        const char* messages = size > 48 ? "CPD-021 warning\n" : "";
+        CHECK(messagesAbout(parser, item) == messages);
+        CHECK((str(model.info(item)) + "\n").find(line + "\n") != std::string::npos);
+    }
+}
+
 TEST_CASE("Only so many entries of an extension are items, and the rest is padding")
 {
     const size_t manifestStart = 0x40;
