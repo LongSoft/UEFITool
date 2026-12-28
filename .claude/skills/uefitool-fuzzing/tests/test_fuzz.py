@@ -341,7 +341,57 @@ class Signature(unittest.TestCase):
 
     def test_timeout_and_ok(self):
         self.assertEqual(fuzz.signature('', 60, 60), 'timeout')
-        self.assertEqual(fuzz.signature('Done 1 runs', 1, 60), 'ok')
+        self.assertEqual(fuzz.signature('Executed crash-1 in 1 ms', 1, 60), 'ok')
+
+    def test_an_input_that_was_not_run_is_not_ok(self):
+        # After an update of LLVM no fuzzer starts any more, and every finding of the campaign was "ok"
+        out = 'dyld[4711]: Library not loaded: libclang_rt\n  Reason: no such file\n'
+        self.assertEqual(fuzz.signature(out, 1, 60, 134), 'ended with 134: Reason: no such file')
+        self.assertEqual(fuzz.signature('Executed crash-1 in 1 ms\nin exit()\n', 1, 60, 1),
+                         'ended with 1: in exit()')
+        self.assertEqual(fuzz.signature('usage: treecheck IMAGE\n', 1, 60, 0),
+                         'ended with 0: usage: treecheck IMAGE')
+        self.assertEqual(fuzz.signature('', 1, 60, -6), 'ended with -6: no output')
+
+
+class Measured(unittest.TestCase):
+    """triage and verify with a program in place of the fuzzer"""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir)
+        self.finding = os.path.join(self.dir, 'crash-1')
+        open(self.finding, 'w').close()
+
+    def program(self, commands):
+        path = os.path.join(self.dir, 'program')
+        with open(path, 'w') as f:
+            f.write('#!/bin/sh\n%s\n' % commands)
+        os.chmod(path, 0o755)
+        return path
+
+    def outputs(self, commands):
+        program = self.program(commands)
+        triage = argparse.Namespace(dirs=[self.finding], images=None, fuzzer=program, build=None, timeout=60)
+        verify = argparse.Namespace(images=[self.finding], old=program, new=program)
+        return run_quietly(fuzz.cmd_triage, triage)[0], run_quietly(fuzz.cmd_verify, verify)[0]
+
+    def test_a_program_that_does_not_start_makes_no_input_ok(self):
+        for out in self.outputs('echo Library not loaded >&2; exit 134'):
+            self.assertIn('ended with 134: Library not loaded', out)
+            self.assertNotIn(' ok', out)
+
+    def test_an_input_that_ran_to_its_end_is_ok(self):
+        triage, verify = self.outputs('echo Executed crash-1 in 1 ms >&2')
+        self.assertIn('   1  ok ', triage)
+        self.assertIn('old: ok in 0.', verify)
+
+    def test_the_peak_memory_is_read_in_the_unit_of_the_system(self):
+        usage = mock.Mock(ru_maxrss=512 << 10)
+        for platform, peak in (('linux', 512), ('darwin', 0.5)):
+            with mock.patch.object(fuzz.os, 'wait4', lambda pid, options: (os.waitpid(pid, 0) + (usage,))), \
+                    mock.patch.object(fuzz.sys, 'platform', platform):
+                self.assertEqual(fuzz.run_measured([self.program('echo x')], 60)[2], peak)
 
 
 class Status(unittest.TestCase):

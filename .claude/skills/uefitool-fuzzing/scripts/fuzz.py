@@ -277,15 +277,18 @@ def cmd_wait(a):
 
 
 def run_measured(cmd, timeout, env=ENV):
-    """Runs cmd, returns (output, seconds, peak RSS in MB) of that child alone"""
+    """Runs cmd, returns (output, seconds, peak RSS in MB, exit code) of that child alone"""
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env)
     timer = threading.Timer(timeout, p.kill)
     start = time.time()
     timer.start()
     out = p.stdout.read().decode(errors='replace')
-    _, _, usage = os.wait4(p.pid, 0)
+    _, status, usage = os.wait4(p.pid, 0)
     timer.cancel()
-    return out, time.time() - start, usage.ru_maxrss / (1 << 20)  # ru_maxrss is in bytes on macOS
+    p.returncode = os.waitstatus_to_exitcode(status)
+    # ru_maxrss counts bytes on macOS and kilobytes on Linux
+    peak = usage.ru_maxrss / (1 << 20 if sys.platform == 'darwin' else 1 << 10)
+    return out, time.time() - start, peak, p.returncode
 
 
 # Stack frames that say nothing about where a crash is: the signal handler, the sanitizers, libFuzzer, the
@@ -300,9 +303,10 @@ def project_frames(out):
     return [n for n in names if not OTHER_FRAME.search(n)]
 
 
-def signature(out, seconds, timeout):
+def signature(out, seconds, timeout, code=0):
     """What groups an artifact with others of the same cause. Every trap and abort is a libFuzzer "deadly
-    signal", so that one is told apart by the first two project frames of its stack."""
+    signal", so that one is told apart by the first two project frames of its stack. Only an input that libFuzzer
+    says it executed is ok: a program that doesn't start finds nothing either"""
     for pattern in (r'PARSER INVARIANT VIOLATED: (\S+)', r'SUMMARY: AddressSanitizer: (\S+ \S+)',
                     r'runtime error: (.{0,80})', r'ERROR: libFuzzer: (\S+)'):
         m = re.search(pattern, out)
@@ -311,7 +315,12 @@ def signature(out, seconds, timeout):
             if sig.endswith('libFuzzer: deadly') and project_frames(out):
                 sig += ' in ' + ' <- '.join(project_frames(out)[:2])
             return sig[:110]
-    return 'timeout' if seconds >= timeout else 'ok'
+    if seconds >= timeout:
+        return 'timeout'
+    if code == 0 and re.search(r'Executed .* in \d+ ms', out):
+        return 'ok'
+    last = (out.strip().splitlines() or ['no output'])[-1].strip()
+    return ('ended with %d: %s' % (code, last))[:110]
 
 
 def target_of(path):
@@ -334,9 +343,10 @@ def cmd_triage(a):
         if a.images:
             prefix = '' if target == 'image' else target + '-'
             env['UEFITOOL_FUZZ_IMAGE'] = os.path.join(a.images, prefix + os.path.basename(path))
-        out, seconds, rss = run_measured([fuzzer, '-timeout=%d' % a.timeout, '-rss_limit_mb=4096', path],
-                                         a.timeout + 30, env)
-        groups.setdefault(signature(out, seconds, a.timeout), []).append((os.path.basename(path), seconds, rss))
+        out, seconds, rss, code = run_measured([fuzzer, '-timeout=%d' % a.timeout, '-rss_limit_mb=4096', path],
+                                               a.timeout + 30, env)
+        groups.setdefault(signature(out, seconds, a.timeout, code), []).append((os.path.basename(path), seconds,
+                                                                                rss))
     for sig, items in groups.items():
         slowest = max(items, key=lambda i: i[1])
         print('%4d  %-110s slowest %.1f s, peak %d MB, e.g. %s' % (len(items), sig, slowest[1],
@@ -355,11 +365,11 @@ def verify_commands(image, old=None, new=None):
 def cmd_verify(a):
     for image in a.images:
         old_cmd, new_cmd = verify_commands(image, a.old, a.new)
-        out, seconds, _ = run_measured(old_cmd, 150)
-        old_sig = signature(out, seconds, 120)
+        out, seconds, _, code = run_measured(old_cmd, 150)
+        old_sig = signature(out, seconds, 120, code)
         if old_sig == 'ok':
             old_sig = 'ok in %.1f s' % seconds
-        out, seconds, _ = run_measured(new_cmd, 150)
+        out, seconds, _, _ = run_measured(new_cmd, 150)
         status = re.search(r'parse=\d+ violations=\d+', out)
         print('%-24s old: %-60s new: %s in %.2f s' % (os.path.basename(image)[:24], old_sig,
               status.group(0) if status else 'NO RESULT', seconds))

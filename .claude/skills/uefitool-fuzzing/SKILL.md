@@ -139,6 +139,8 @@ The same targets build with AFL++, a second engine with other mutations. `fuzz.p
    becomes (`UEFITOOL_FUZZ_IMAGE`).
    - `--build ~/UEFITool-builds/fuzz` shows what still fails with your fix.
    - Leave it out to reproduce the original failure with the programs of the last campaign.
+   - `ok` is an input that ran to its end. `ended with N` is one that nobody looked at: the fuzzer didn't start,
+     such as after an update of LLVM, or stopped on its own.
    - Before `start` puts new programs there, `verify` the images: it needs the old ones (Regression images).
 2. **Look at an image:** run `~/UEFITool-builds/plain/uefitool_snapshot <image>` and
    `uefitool_treecheck <image>` on it.
