@@ -106,16 +106,18 @@ def kept_aside(repo, paths):
     changed = [p for p in paths if os.path.lexists(os.path.join(repo, p))]
     for path in changed:
         os.makedirs(os.path.dirname(os.path.join(aside, path)), exist_ok=True)
-        shutil.copyfile(os.path.join(repo, path), os.path.join(aside, path))
+        shutil.copy2(os.path.join(repo, path), os.path.join(aside, path), follow_symlinks=False)
     at_head = set(names(commits.git(repo, 'ls-tree', '-r', '-z', '--name-only', 'HEAD')))
     try:
         for path in paths:
             target = os.path.join(repo, path)
+            if os.path.islink(target):  # Or the version at HEAD would go into the file it leads to
+                os.remove(target)
             if path in at_head:
                 os.makedirs(os.path.dirname(target), exist_ok=True)
                 with open(target, 'wb') as f:
                     f.write(commits.git(repo, 'show', 'HEAD:' + path))
-            else:
+            elif os.path.lexists(target):
                 os.remove(target)
         yield
     finally:
@@ -123,7 +125,12 @@ def kept_aside(repo, paths):
             target = os.path.join(repo, path)
             if path in changed:
                 os.makedirs(os.path.dirname(target), exist_ok=True)
-                shutil.copyfile(os.path.join(aside, path), target)
+                kept = os.path.join(aside, path)
+                if os.path.islink(kept) and os.path.lexists(target):
+                    os.remove(target)
+                shutil.copy2(kept, target, follow_symlinks=False)
+                if not os.path.islink(target):
+                    os.utime(target)
             elif os.path.lexists(target):
                 os.remove(target)
     shutil.rmtree(aside)

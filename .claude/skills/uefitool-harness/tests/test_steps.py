@@ -186,6 +186,22 @@ class Commit(Repository):
         self.commit(['common/one.cpp'])
         self.assertGreater(os.stat(two).st_mtime, 1000)
 
+    def test_modes_and_links_come_back_as_they_were(self):
+        self.write('common/one.cpp', 'int one = 2;\n')
+        self.write('new.py', 'print()\n')
+        script, link, dead, two = (os.path.join(self.repo, name) for name in
+                                   ('new.py', 'link', 'dead', 'common/formats/two.cpp'))
+        os.chmod(script, 0o755)
+        os.symlink('new.py', link)
+        os.symlink('nowhere', dead)
+        # A link in place of a file of HEAD: nothing may be written through it
+        os.remove(two)
+        os.symlink('../../new.py', two)
+        self.commit(['common/one.cpp'])
+        self.assertEqual(os.stat(script).st_mode & 0o777, 0o755)
+        self.assertEqual([os.readlink(path) for path in (link, dead, two)], ['new.py', 'nowhere', '../../new.py'])
+        self.assertEqual(self.read('new.py'), 'print()\n')
+
     def test_a_file_staged_before_but_not_named_stops_the_commit(self):
         self.write('common/one.cpp', 'int one = 2;\n')
         self.write('common/formats/two.cpp', 'int two = 3;\n')
