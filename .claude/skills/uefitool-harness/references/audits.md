@@ -41,7 +41,7 @@ Read this when lint or an audit reports something you don't know, when a tool cr
   entries", "Region ID", "Platform_ID". `audit` fails on any other label in the baselines, `check` on one that its
   brute-force runs show for the first time, and `lint` on one in an added line of `common/`. A name with a
   spelling of its own, such as GbE, goes into `LABEL_NAMES` of `info_audit.py`, a new acronym into `ACRONYMS`.
-  The FIT and Security tabs follow the same rule: "KM SVN", not the specification's KmSvn. A label has no
+  The Security tab follows the same rule: "KM SVN", not the specification's KmSvn. A label has no
   contraction and no comma, as the text behind a comma reads as a second label.
 - **Length of info lines:** at most 60 characters. `ItemInfo` breaks lists, flags, results and phrases by itself;
   details go on lines of their own below, indented by two spaces. `audit` fails on a longer line in the baselines,

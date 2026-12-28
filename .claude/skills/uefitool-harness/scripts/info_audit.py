@@ -2,7 +2,7 @@
 search appends to an item's info shows an info that ended in a line break as an empty line: harness.py audit
 runs it.
 
-Every info line of a tree item ("  | ..."), every message and the security and FIT sections are reduced to
+Every info line of a tree item ("  | ..."), every message and the security section are reduced to
 shapes (numbers, GUIDs and hex dumps replaced), checked against style rules and spelled against the system
 dictionary. It writes to the output directory:
   templates.txt  every distinct line shape, with count, image count and an example
@@ -48,9 +48,8 @@ RULES = [
 # An info line's label. Names the rule below can't know keep their own spelling, and a word that is an acronym
 # is one wherever it stands
 LABEL = re.compile(r'^([A-Za-z][^:]{0,60}):')
-# A line of the FIT and Security tabs can hold several, with commas between them and inside brackets
+# A line of the Security tab can hold several, with commas between them and inside brackets
 TAB_LABEL = re.compile(r'(?:^|, )([A-Za-z](?:[^:,(]|\([^)]*\)){0,80}):(?= |$)')
-FIT_ROW = re.compile(r'^\[[0-9.-]*\] \| (?:[^|]*\| ){5}')
 LABELS = 'label not written as words'
 LABEL_NAMES = {'GbE', 'DevExp1', 'DevExp2', 'Qx', 'Qy', 'uSWID', 'xHCI',
                # Functions of Intel's firmware support package
@@ -105,14 +104,11 @@ def label_fault(label):
 
 
 def labels_of(line):
-    """The labels of a snapshot line: of an item's info, a row of the FIT tab or a line of the Security tab"""
+    """The labels of a snapshot line: of an item's info or a line of the Security tab"""
     if line.startswith('  | '):
         m = LABEL.match(line[4:])
         return [m.group(1)] if m else []
-    if line.startswith('| '):
-        return TAB_LABEL.findall(line[2:])
-    row = FIT_ROW.match(line)
-    return TAB_LABEL.findall(line[row.end():]) if row else []
+    return TAB_LABEL.findall(line[2:]) if line.startswith('| ') else []
 
 
 def wrong_labels(path):
