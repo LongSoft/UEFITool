@@ -709,3 +709,10 @@ RC_FILE = uefitool.rc
 ICON = icons/uefitool.icns
 QMAKE_BUNDLE_DATA += ICONFILE
 QMAKE_INFO_PLIST = Info.plist
+
+# The version in Info.plist, which is the one of version.h
+macx {
+ VERSION_LINE = $$cat($$PWD/../version.h, lines)
+ VERSION_LINE = $$find(VERSION_LINE, "define PROGRAM_VERSION")
+ VERSION = $$section(VERSION_LINE, "\"", 1, 1)
+}
