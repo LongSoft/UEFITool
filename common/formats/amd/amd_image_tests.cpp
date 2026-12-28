@@ -274,6 +274,20 @@ TEST_CASE("The files of an AMD image lie side by side, even if a volume spans th
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
+TEST_CASE("The PSP reads an address from FF000000h on in the half of a 32 MB ROM that holds the directory")
+{
+    const UINT32 romSize = 0x2000000;
+    const UINT32 upperHalf = 0x1000000;
+    CHECK(amdPhysicalOffset(0xFF000000, romSize, 0) == 0);
+    CHECK(amdPhysicalOffset(0xFF000000, romSize, upperHalf) == upperHalf);
+    CHECK(amdPhysicalOffset(0xFF001000, romSize, 0) == 0x1000);
+    CHECK(amdPhysicalOffset(0xFF001000, romSize, upperHalf) == upperHalf + 0x1000);
+    CHECK(amdPhysicalOffset(0xFEFFFFFF, romSize, 0) == 0xFFFFFF);
+    // A ROM of 16 MB has no halves
+    CHECK(amdPhysicalOffset(0xFF000000, upperHalf) == 0);
+    CHECK(amdPhysicalOffset(0xFF001000, upperHalf) == 0x1000);
+}
+
 TEST_SUITE_END();
 
 }

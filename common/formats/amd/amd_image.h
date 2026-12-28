@@ -67,15 +67,16 @@ inline UINT32 amdFlashSize(const UINT32 imageSize)
     return imageSize;
 }
 
-// The offset in an AMD ROM of a physical address the PSP reads it at: masked to the ROM size, or to 16 MB above
-// FF000000h in a bigger ROM, mapped in 16 MB windows. The window is the one at windowOffset. An address past 4 GB
-// that is in a bigger ROM starting at FF000000h is in its upper half, others have data above their low 32 bits
+// The offset in an AMD ROM of a physical address the PSP reads it at: masked to the ROM size, or to 16 MB from
+// FF000000h on in a bigger ROM, mapped in 16 MB windows. The window is the one at windowOffset. An address past
+// 4 GB that is in a bigger ROM starting at FF000000h is in its upper half, others have data above their low 32
+// bits
 inline UINT64 amdPhysicalOffset(const UINT64 address, const UINT32 romSize, const UINT32 windowOffset = 0)
 {
     if (address > UINT32_MAX && address < (UINT64)AMD_FLASH_MAPPING_BASE + romSize)
         return address - AMD_FLASH_MAPPING_BASE;
     const UINT32 low = (UINT32)address;
-    if (low > AMD_FLASH_MAPPING_BASE && romSize > AMD_FLASH_WINDOW_SIZE)
+    if (low >= AMD_FLASH_MAPPING_BASE && romSize > AMD_FLASH_WINDOW_SIZE)
         return (UINT64)windowOffset + (low & (AMD_FLASH_WINDOW_SIZE - 1));
     return low & (romSize - 1);
 }

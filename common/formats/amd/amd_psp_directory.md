@@ -42,7 +42,7 @@ location has its mode in bits 62-63.
 
 - The entry's own mode counts when the directory's is 2 or 3, otherwise the directory's. A flash offset of
   FF000000h or more is a physical address, as no flash is 4 GB.
-- In a 32 MB ROM, a physical address below 4 GB and above FF000000h lies in the 16 MB half that holds its
+- In a 32 MB ROM, a physical address from FF000000h up to 4 GB lies in the 16 MB half that holds its
   directory; one past 4 GB but in the flash leads to the upper half.
 - The slot base of a PSP directory is its own offset; a BIOS directory reached through PSP entry 49h uses that
   PSP directory's offset.
