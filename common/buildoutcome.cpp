@@ -352,6 +352,10 @@ std::vector<BuildRefusal> refusalsBefore(const TreeModel & model, const ItemChan
     refuseOtherUpdates(model, changes, refusals);
     refuseLastUpdates(model, changes, refusals);
     const std::vector<UModelIndex> items = changedItems(changes);
+    const bool isFlashImage = canBeFlashImage(model);
+    // A flash image can hold a capsule itself, for the next update or a recovery
+    const char* const besideCapsule =
+        isFlashImage ? "Change the flash image around the capsule" : OPEN_FLASH_IMAGE;
     for (size_t i = 0; i < items.size(); i++) {
         UModelIndex block = items[i];
         while (
@@ -364,11 +368,11 @@ std::vector<BuildRefusal> refusalsBefore(const TreeModel & model, const ItemChan
             RefusalKinds::PfrCapsule,
             lineOf(items[i], nameOf(model, items[i]) + UString(" lies in an update capsule")),
             lineOf(block, UString("The capsule is signed as a whole, and only its vendor can sign it again")),
-            UString(OPEN_FLASH_IMAGE)));
+            UString(besideCapsule)));
     }
     // Some flash images have the volume with the reset vector in a file themselves
     std::vector<UModelIndex> volumes;
-    if (!items.empty() && !canBeFlashImage(model))
+    if (!items.empty() && !isFlashImage)
         collectResetVolumes(model, model.index(0, 0), volumes);
     for (size_t i = 0; i < volumes.size(); i++) {
         const UModelIndex file = model.findParentOfType(volumes[i], Types::File);

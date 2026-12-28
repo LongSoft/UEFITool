@@ -1200,9 +1200,30 @@ TEST_CASE("Nothing in a PFR update capsule can be changed, and the rest of its i
             if (i == 0) {
                 CHECK(found[k][0].kind == RefusalKinds::PfrCapsule);
                 CHECK(found[k][0].inTheWay.index == block);
+                CHECK(holds(found[k][0].waysOut, "Open the flash image itself"));
             }
         }
     }
+}
+
+TEST_CASE("A capsule in a flash image has the image around it to change instead")
+{
+    TreeModel model;
+    const UByteArray bytes = toBytes(std::string(0x40, '.'));
+    const UString name("part");
+    const UString none;
+    const UByteArray empty;
+    const UModelIndex root =
+        model.addItem(0, Types::Image, Subtypes::UefiImage, name, none, none, empty, bytes, empty);
+    ADDRESS_MAPPING_RECORD mapping = { };
+    mapping.addressDiff = 0xFFFF0000;
+    ParserContext context(&model);
+    REQUIRE(context.addRecord(root, mapping));
+    const UModelIndex block = model.addItem(0, Types::PfrBlock, Subtypes::UpdateCapsulePfrBlock, name, none, none,
+                                            empty, bytes.left(0x20), empty, root);
+    const std::vector<BuildRefusal> found = refusalsBefore(model, removing(block));
+    REQUIRE(found.size() == 1);
+    CHECK(holds(found[0].waysOut, "Change the flash image around the capsule"));
 }
 
 TEST_CASE("An image that only holds a flash image is told by where the reset vector is")
