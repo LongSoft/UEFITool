@@ -977,7 +977,7 @@ SCENARIOS = {
         select 0.0
         do actionReplace
         file capsule.bin
-        ''', 'Reading the changed image fails with the error "Stores not found"', [
+        ''', 'Reading the changed image fails with the error "No known firmware found"', [
             "- - Way out | Take back the change that the image can't be read with", 'Changes',
             '- Replace | EfiFirmwareFileSystem2Guid with capsule.bin (0.0 at 0h)']) + refused('nested.bin', '''
         select 0.0.0.0.0

@@ -363,7 +363,7 @@ UString errorCodeToUString(USTATUS errorCode)
         case U_DEPEX_PARSE_FAILED:              return UString("Dependency expression parsing failed");
         case U_TRUNCATED_IMAGE:                 return UString("Image is truncated");
         case U_INVALID_CAPSULE:                 return UString("Invalid capsule");
-        case U_STORES_NOT_FOUND:                return UString("Stores not found");
+        case U_STORES_NOT_FOUND:                return UString("No known firmware found");
         case U_INVALID_STORE:                   return UString("Invalid store");
         case U_INVALID_IMAGE:                   return UString("Invalid image");
         case U_INVALID_RAW_AREA:                return UString("Invalid raw area");
