@@ -1,0 +1,4 @@
+{"kind":"start","format":"utef","version":1,"content":"run","program":"UEFIEmulate","program_version":"1.0"}
+{"kind":"module","id":1,"role":"main"}
+{"kind":"handler","module":1,"how":"guid","guid":"000000A6-1111-4111-8111-0000000000A6","function":"0x4000f00","number":1}
+{"kind":"end","exit":"done","exit_code":0}

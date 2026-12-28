@@ -1,0 +1,5 @@
+{"kind":"start","format":"utef","version":1,"content":"outcome","program":"UEFIBuild","program_version":"0.42.0","image":{"sha256":"5489182cdf7d3d1cdaf5ee0745daa6b05f15c4c657b2a244b99a13d0cb708421","size":4096},"list":{"form":"utef","sha256":"bf323dc32406a6b9c240a53b78396e9f25646de67d0bb781f339fd954eb884ac"}}
+{"kind":"resolved","line":2,"items":[{"place":[{"at":120,"size":421},{"at":812,"size":36}],"type":"section","path":"0.0.0.0.0.0.1.0"}]}
+{"kind":"remark","level":"warning","text":"Line 2 was skipped"}
+{"kind":"refusal","reason":"build","error":"no-room","missing":240,"tried":{"item":{"place":[{"at":0,"size":4096}],"type":"volume","guid":"000000A4-1111-4111-8111-0000000000A4","path":"0.0"},"text":"000000A4-1111-4111-8111-0000000000A4 lacks F0h bytes, also with its files in another order"},"in_the_way":{"item":{"place":[{"at":0,"size":4096}],"type":"volume","guid":"000000A4-1111-4111-8111-0000000000A4","path":"0.0"},"text":"It can't grow, as the image keeps its size"},"ways_out":"Remove a file from it, or use a smaller one"}
+{"kind":"end","exit":"refused","exit_code":3}

@@ -1,0 +1,6 @@
+{"kind":"start","format":"utef","version":1,"content":"tree","program":"UEFIExtract","program_version":"0.42.0","image":{"sha256":"5489182cdf7d3d1cdaf5ee0745daa6b05f15c4c657b2a244b99a13d0cb708421","size":4096}}
+{"kind":"item","path":"0","type":"image","subtype":"uefi","name":"UEFI image","at":0,"header":0,"body":4096,"place":[{"at":0,"size":4096}]}
+{"kind":"item","path":"0.0","type":"section","at":0,"header":0,"body":16,"place":[{"at":0,"size":16}],"subtype":"compressed","number":1,"packing":"lzma","inner":{"at":4096,"size":64}}
+{"kind":"item","path":"0.0.0","type":"section","at":4096,"header":0,"body":24,"place":[{"at":0,"size":16},{"at":0,"size":24}],"subtype":"raw","number":25,"continues":{"place":[{"at":16,"size":16}],"type":"section"}}
+{"kind":"item","path":"0.1","type":"section","at":16,"header":0,"body":16,"place":[{"at":16,"size":16}],"subtype":"raw","number":25,"inner":{"at":4160,"size":40}}
+{"kind":"end","exit":"done","exit_code":0}

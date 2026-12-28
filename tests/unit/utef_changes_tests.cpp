@@ -12,6 +12,7 @@
  Tests of lists of changes in UTEF.
  */
 
+#include <algorithm>
 #include <fstream>
 #include <iterator>
 #include <string>
@@ -24,6 +25,8 @@
 #include "../../common/listresolver.h"
 #include "../../common/types.h"
 #include "../../common/utef/changes.h"
+#include "../../common/utef/json.h"
+#include "../../common/utef/places.h"
 #include "../../common/utility.h"
 #include "image_helpers.h"
 #include "parsed_image.h"
@@ -140,11 +143,12 @@ TEST_CASE("each wrong list of the examples is refused for its own reason")
         { "patch_of_a_file", "2 Only the bytes of a section can be patched" },
         { "patch_of_a_volume", "2 Only the bytes of a section can be patched" },
         { "patch_of_no_section", "2 000000A7-1111-4111-8111-0000000000A7 10 isn't in the image" },
-        { "not_finished", "3 The program that wrote the list didn't finish it, and ended with \"wrong-file\"" },
+        { "exit_without_code", "2 The field \"exit\" has a wrong value" },
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
-        CAPTURE(cases[i].name);
-        const ReadList read(contentOf(std::string("refused/changes_") + cases[i].name + ".utef"));
+        const std::string name = std::string("refused/changes_") + cases[i].name + ".utef";
+        CAPTURE(name);
+        const ReadList read(contentOf(name));
         std::vector<ListRemark> problems = read.problems;
         if (read.isRight) {
             const std::vector<UByteArray> files(read.list.lines.size());
@@ -152,9 +156,94 @@ TEST_CASE("each wrong list of the examples is refused for its own reason")
             CHECK(resolved.changes.empty());
             problems = resolved.problems;
         }
-        CHECK(textsOf(problems).find(cases[i].reason) == 0);
+        const std::string texts = textsOf(problems);
+        CAPTURE(texts);
+        CHECK(texts.find(cases[i].reason) == 0);
         CHECK(problems.size() == 1);
     }
+}
+
+// Whether vectors.json says about a file that it is one list and no more, which every reader takes
+static bool isOneList(const JsonValue & says)
+{
+    size_t count = 0;
+    for (const JsonValue & answer : says.items) {
+        const JsonValue* const accepted = answer.field("accepted"); // Not there for what stands behind the streams
+        const JsonValue* const content = answer.field("content");
+        if (accepted && (!content || content->text != "changes"))
+            return false;
+        count += accepted != NULL;
+    }
+    return count == 1;
+}
+
+// The paths of the items that each line means, as vectors.json has them
+static std::string foundIn(const JsonValue & answer)
+{
+    std::string text;
+    for (const JsonValue & line : answer.field("found")->items) {
+        text += std::to_string(line.field("line")->number) + ":";
+        for (const JsonValue & path : line.field("items")->items)
+            text += " " + path.text;
+        text += "\n";
+    }
+    return text;
+}
+
+static std::string foundIn(const TreeModel & model, const ChangeList & list)
+{
+    std::string text;
+    for (const ChangeLine & line : list.lines) {
+        text += std::to_string(line.line) + ":";
+        for (const UModelIndex & index : matchesOf(model, line.item))
+            text += " " + rowsTo(model, index);
+        text += "\n";
+    }
+    return text;
+}
+
+static bool canBeApplied(const Parsed & parsed, const ChangeList & list)
+{
+    std::vector<UByteArray> files;
+    for (const ChangeLine & line : list.lines)
+        files.push_back(line.bytes);
+    return resolveChangeList(parsed.image(), list, files).problems.empty();
+}
+
+TEST_CASE("every example is taken or refused as vectors.json says")
+{
+    const Parsed parsed(contentOf("tree.utef.data").substr(0, exampleImageSize));
+    std::string text = contentOf("../vectors.json");
+    std::replace(text.begin(), text.end(), '\n', ' ');
+    JsonValue vectors;
+    std::string problem;
+    REQUIRE(readJson(text.substr(0, text.rfind('}') + 1), vectors, problem));
+    size_t taken = 0;
+    size_t applied = 0;
+    for (size_t i = 0; i < vectors.items.size(); i++) {
+        CAPTURE(vectors.names[i]);
+        const JsonValue & says = *vectors.items[i].field("says");
+        const JsonValue* const tree = vectors.items[i].field("tree");
+        const bool isOfImage = tree && tree->text == "tree.utef" && !vectors.items[i].field("no-image");
+        ChangeList list;
+        std::vector<ListRemark> problems;
+        std::vector<ListRemark> notes;
+        const bool isTaken = readUtefChanges(toBytes(contentOf(vectors.names[i])), list, problems, notes);
+        if (isOneList(says)) {
+            CHECK(textsOf(problems) == "");
+            CHECK(notes.size() == says.items.size() - 1);
+            if (isOfImage)
+                CHECK(foundIn(parsed.model, list) == foundIn(says.items[0]));
+            taken++;
+        }
+        // Some are only wrong for a certain image. Of the other trees there is none that the parser knows
+        else if (isTaken && (!tree || isOfImage)) {
+            CHECK_FALSE(canBeApplied(parsed, list));
+            applied++;
+        }
+    }
+    CHECK(taken > 10);
+    CHECK(applied > 5);
 }
 
 // The first line of a list, with one of the two fields that name its program

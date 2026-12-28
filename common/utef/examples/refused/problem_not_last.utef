@@ -1,0 +1,4 @@
+{"kind":"start","format":"utef","version":1,"content":"tree","program":"UEFIExtract","program_version":"0.42.0"}
+{"kind":"problem","text":"The image can't be read"}
+{"kind":"message","level":"info","code":"NOTE-001","text":"A note that must not follow a problem line"}
+{"kind":"end","exit":"wrong-file","exit_code":5}

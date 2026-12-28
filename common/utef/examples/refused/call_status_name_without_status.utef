@@ -1,0 +1,4 @@
+{"kind":"start","format":"utef","version":1,"content":"run","program":"UEFIEmulate","program_version":"1.0"}
+{"kind":"module","id":1,"role":"main"}
+{"kind":"call","module":1,"what":"entry","ending":"loop","reason":"endless loop","status_name":"success"}
+{"kind":"end","exit":"done","exit_code":0}

@@ -2,7 +2,8 @@
 * text=auto
 
 # The tests compare the bytes of these with what the programs write
-*.utef                 text eol=lf
+common/utef/examples/** -text -whitespace
+common/utef/vectors.json text eol=lf
 *.schema.json          text eol=lf
 common/guids.csv       text eol=lf
 

@@ -1,0 +1,3 @@
+{"kind":"start","format":"utef","version":1,"content":"outcome","program":"A","program_version":"1","image":{"sha256":"5489182cdf7d3d1cdaf5ee0745daa6b05f15c4c657b2a244b99a13d0cb708421","size":4096},"list":{"form":"utef"}}
+{"kind":"remark","level":"error","line":2,"text":"The list has no end, so a part of it can be missing"}
+{"kind":"end","exit":"wrong-list","exit_code":2}

@@ -1,0 +1,10 @@
+{"kind":"start","format":"utef","version":1,"content":"changes","program":"UEFITool","program_version":"0.42","image":{"sha256":"5489182cdf7d3d1cdaf5ee0745daa6b05f15c4c657b2a244b99a13d0cb708421","size":4096}}
+{"kind":"change","do":"replace","item":{"guid":"000000A2-1111-4111-8111-0000000000A2","number":25},"part":"body","bytes":"201f1e1d1c1b1a191817161514131211100f0e0d0c0b0a090807060504030201"}
+{"kind":"change","do":"replace","item":{"place":[{"at":120,"size":421},{"at":148,"size":612}],"type":"section","path":"0.0.0.0.0.0.0.1"},"part":"body","file":"ExampleDxe.efi"}
+{"kind":"change","do":"insert","position":"after","item":{"place":[{"at":544,"size":65}],"type":"file","guid":"000000A7-1111-4111-8111-0000000000A7","path":"0.0.1"},"bytes":"a70000001111114181110000000000a769aa0200410000f8290000195261772064617461206f6620612066696c652074686174206973206e6f74207061636b6564"}
+{"kind":"change","do":"insert","position":"into","item":{"volume":"000000A5-1111-4111-8111-0000000000A5","which":"1/1"},"file":"new files\\Another.ffs"}
+{"kind":"change","do":"remove","item":{"guid":"000000A1-1111-4111-8111-0000000000A1","number":21,"which":"all"}}
+{"kind":"change","do":"keep","item":{"guid":"000000A7-1111-4111-8111-0000000000A7"}}
+{"kind":"change","do":"patch","item":{"guid":"000000A7-1111-4111-8111-0000000000A7","number":25},"patches":[{"find":"526177","write":"726177"},{"offset":4,"write":"4."}]}
+{"kind":"change","do":"patch","item":{"guid":"000000A7-1111-4111-8111-0000000000A7","number":16},"patches":[{"find":"5589e5","write":"31c0c3"}]}
+{"kind":"end"}

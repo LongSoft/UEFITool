@@ -1,0 +1,4 @@
+{"kind":"start","format":"utef","version":1,"content":"run","program":"A","program_version":"1"}
+{"kind":"module","id":1,"role":"main"}
+{"kind":"call","module":1,"what":"entry","ending":"returned","status":"0x0","reason":"a"}
+{"kind":"end","exit":"done","exit_code":0}

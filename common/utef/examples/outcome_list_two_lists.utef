@@ -1,0 +1,3 @@
+{"kind":"start","format":"utef","version":1,"content":"outcome","program":"A","program_version":"1","image":{"sha256":"5489182cdf7d3d1cdaf5ee0745daa6b05f15c4c657b2a244b99a13d0cb708421","size":4096},"list":{"form":"text","sha256":"f3a4fa1d6933568ce8665332abb9628af05bbb886d5e6064b65fbd32aeadf6c1"}}
+{"kind":"remark","level":"error","text":"The file has several lists in it, and only one can be applied at a time"}
+{"kind":"end","exit":"wrong-list","exit_code":2}

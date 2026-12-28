@@ -1,0 +1,4 @@
+{"kind":"start","format":"utef","version":1,"content":"run","program":"UEFIEmulate","program_version":"1.0"}
+{"kind":"module","id":1,"role":"main"}
+{"kind":"call","module":1,"what":"notification","ending":"returned","status":"0x0"}
+{"kind":"end","exit":"done","exit_code":0}

@@ -1,0 +1,4 @@
+{"kind":"start","format":"utef","version":1,"content":"run","program":"UEFIEmulate","program_version":"1.0"}
+{"kind":"module","id":1,"role":"main"}
+{"kind":"hob","number":4,"bytes":"","type":4}
+{"kind":"end","exit":"done","exit_code":0}

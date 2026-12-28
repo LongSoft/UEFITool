@@ -1,0 +1,20 @@
+{"kind":"start","format":"utef","version":1,"content":"tree","program":"UEFIExtract","program_version":"0.42.0","image":{"sha256":"5489182cdf7d3d1cdaf5ee0745daa6b05f15c4c657b2a244b99a13d0cb708421","size":4096}}
+{"kind":"item","path":"0","type":"image","subtype":"uefi","name":"UEFI image","at":0,"header":0,"body":4096,"place":[{"at":0,"size":4096}]}
+{"kind":"item","path":"0.0","type":"volume","subtype":"ffs2","guid":"000000A4-1111-4111-8111-0000000000A4","at":0,"header":96,"body":4000,"place":[{"at":0,"size":4096}]}
+{"kind":"item","path":"0.0.0","type":"file","subtype":"volume-image","number":11,"guid":"000000A3-1111-4111-8111-0000000000A3","at":96,"header":24,"body":421,"alignment":3,"place":[{"at":96,"size":445}]}
+{"kind":"item","path":"0.0.0.0","type":"section","subtype":"guid-defined","number":2,"guid":"EE4E5898-3914-4259-9D6E-DC7BD79403CF","at":120,"header":24,"body":397,"packing":"lzma","inner":{"at":4096,"size":4100},"place":[{"at":120,"size":421}]}
+{"kind":"item","path":"0.0.0.0.0","type":"section","subtype":"volume-image","number":23,"name":"Volume image section","at":4096,"header":4,"body":4096,"place":[{"at":120,"size":421},{"at":0,"size":4100}]}
+{"kind":"item","path":"0.0.0.0.0.0","type":"volume","subtype":"ffs2","guid":"000000A5-1111-4111-8111-0000000000A5","at":4100,"header":96,"body":4000,"place":[{"at":120,"size":421},{"at":4,"size":4096}]}
+{"kind":"item","path":"0.0.0.0.0.0.0","type":"file","subtype":"dxe-driver","number":7,"guid":"000000A1-1111-4111-8111-0000000000A1","text":"ExampleDxe","at":4196,"header":24,"body":662,"alignment":2,"place":[{"at":120,"size":421},{"at":100,"size":686}]}
+{"kind":"item","path":"0.0.0.0.0.0.0.0","type":"section","subtype":"dxe-depex","number":19,"name":"DXE dependency section","at":4220,"header":4,"body":18,"alignment":2,"place":[{"at":120,"size":421},{"at":124,"size":22}]}
+{"kind":"item","path":"0.0.0.0.0.0.0.1","type":"section","subtype":"pe32","number":16,"name":"PE32 image section","at":4244,"header":4,"body":608,"place":[{"at":120,"size":421},{"at":148,"size":612}]}
+{"kind":"item","path":"0.0.0.0.0.0.0.2","type":"section","subtype":"ui","number":21,"name":"UI section","at":4856,"header":4,"body":22,"place":[{"at":120,"size":421},{"at":760,"size":26}]}
+{"kind":"item","path":"0.0.0.0.0.0.1","type":"file","subtype":"freeform","number":2,"guid":"000000A2-1111-4111-8111-0000000000A2","text":"ExampleSettings","at":4884,"header":24,"body":72,"place":[{"at":120,"size":421},{"at":788,"size":96}]}
+{"kind":"item","path":"0.0.0.0.0.0.1.0","type":"section","subtype":"raw","number":25,"name":"Raw section","at":4908,"header":4,"body":32,"place":[{"at":120,"size":421},{"at":812,"size":36}]}
+{"kind":"item","path":"0.0.0.0.0.0.1.1","type":"section","subtype":"ui","number":21,"name":"UI section","at":4944,"header":4,"body":32,"place":[{"at":120,"size":421},{"at":848,"size":36}]}
+{"kind":"item","path":"0.0.0.0.0.0.2","type":"free-space","name":"Volume free space","at":4980,"header":0,"body":3216,"place":[{"at":120,"size":421},{"at":884,"size":3216}]}
+{"kind":"item","path":"0.0.1","type":"file","subtype":"freeform","number":2,"guid":"000000A7-1111-4111-8111-0000000000A7","at":544,"header":24,"body":41,"alignment":7,"place":[{"at":544,"size":65}]}
+{"kind":"item","path":"0.0.1.0","type":"section","subtype":"raw","number":25,"name":"Raw section","at":568,"header":4,"body":37,"place":[{"at":568,"size":41}]}
+{"kind":"item","path":"0.0.2","type":"free-space","name":"Volume free space","at":616,"header":0,"body":3480,"place":[{"at":616,"size":3480}],"packing":"lzma","inner":{"at":8197,"size":100}}
+{"kind":"message","level":"info","code":"VOL-999","text":"A message of the example, about its inner volume","item":{"place":[{"at":120,"size":421},{"at":4,"size":4096}],"type":"volume","guid":"000000A5-1111-4111-8111-0000000000A5","path":"0.0.0.0.0.0"}}
+{"kind":"end","exit":"done","exit_code":0}

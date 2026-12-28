@@ -1,0 +1,3 @@
+{"kind":"start","format":"utef","version":1,"content":"outcome","program":"UEFIBuild","program_version":"0.42.0","image":{"sha256":"5489182cdf7d3d1cdaf5ee0745daa6b05f15c4c657b2a244b99a13d0cb708421","size":4096},"list":{"form":"utef","sha256":"d203c4ee0fb7bd229be443ca303c399031391c867a2f0a6701fac36d219bdc43"}}
+{"kind":"refusal","reason":"build","error":"overlapping"}
+{"kind":"end","exit":"refused","exit_code":3}

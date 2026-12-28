@@ -1,4 +1,5 @@
 """Tests of buildertool.py. Run: harness.py selftest"""
+import json
 import os
 import sys
 import tempfile
@@ -85,11 +86,11 @@ class Examples(unittest.TestCase):
         self.assertEqual(buildertool.outcome_faults(self.start % b'1' + end, other), ['line 2 is another one'])
 
     def test_each_outcome_has_its_list(self):
-        folder = os.path.join(buildertool.REPO, 'common', 'utef', 'examples')
-        outcomes = {name for name in os.listdir(folder) if name.startswith('outcome')}
-        self.assertEqual(outcomes, {outcome for _, outcome, _ in buildertool.EXAMPLES})
-        for changes, _, _ in buildertool.EXAMPLES:
-            self.assertTrue(os.path.exists(os.path.join(folder, changes)), changes)
+        with open(os.path.join(buildertool.REPO, 'common', 'utef', 'vectors.json'), encoding='utf-8') as f:
+            vectors = json.load(f)
+        for changes, outcome, _ in buildertool.EXAMPLES:
+            self.assertEqual(vectors[outcome].get('list'), changes)
+            self.assertIn(changes, vectors)
 
 
 class Cases(unittest.TestCase):

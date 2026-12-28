@@ -17,11 +17,17 @@ class Lines(unittest.TestCase):
         return utefschema.faults(line, SCHEMA, SCHEMA)
 
     def test_all_examples_of_the_format_fit(self):
-        names = [name for name in sorted(os.listdir(EXAMPLES)) if name.endswith('.utef') and name != 'newer.utef']
-        self.assertGreater(len(names), 5)
+        """Those with one stream that a reader takes. Two of them have fields that a reader skips"""
+        with open(os.path.join(EXAMPLES, '..', 'vectors.json'), encoding='utf-8') as f:
+            names = [name for name, vector in json.load(f).items()
+                     if [answer.get('accepted') for answer in vector['says']] == [True]]
+        self.assertGreater(len(names), 40)
+        odd = []
         for name in names:
             with open(os.path.join(EXAMPLES, name), encoding='utf-8') as f:
-                self.assertEqual(utefschema.stream_faults(f.read(), SCHEMA), [], name)
+                if utefschema.stream_faults(f.read(), SCHEMA):
+                    odd.append(name)
+        self.assertEqual(sorted(odd), ['newer.utef', 'which_in_findings.utef'])
 
     def test_numbers_of_lines_need_the_list_they_count_in(self):
         start = {'kind': 'start', 'format': 'utef', 'version': 1, 'content': 'outcome', 'program': 'A',

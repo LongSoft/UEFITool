@@ -1,0 +1,19 @@
+{"kind":"start","format":"utef","version":1,"content":"run","program":"UEFIEmulate","program_version":"1.0","image":{"sha256":"5489182cdf7d3d1cdaf5ee0745daa6b05f15c4c657b2a244b99a13d0cb708421","size":4096}}
+{"kind":"module","id":1,"role":"main","item":{"place":[{"at":120,"size":421},{"at":100,"size":686}],"type":"file","guid":"000000A1-1111-4111-8111-0000000000A1","path":"0.0.0.0.0.0.0"},"text":"ExampleDxe"}
+{"kind":"interface","change":"unmet","guid":"000000A6-1111-4111-8111-0000000000A6","module":1}
+{"kind":"module","id":2,"role":"needed","item":{"place":[{"at":120,"size":421},{"at":100,"size":686}],"type":"file","guid":"000000A1-1111-4111-8111-0000000000A1","path":"0.0.0.0.0.0.0"},"text":"ExampleDxe","wanted_for":"000000A6-1111-4111-8111-0000000000A6"}
+{"kind":"call","module":2,"what":"entry","ending":"loop","address":"0x4001020","reason":"endless loop"}
+{"kind":"call","module":1,"what":"entry","ending":"returned","status":"0x800000000000000e","status_name":"not-found"}
+{"kind":"interface","change":"called","guid":"000000A6-1111-4111-8111-0000000000A6","module":1,"provider":2,"function":3,"times":12}
+{"kind":"variable","module":1,"guid":"000000A6-1111-4111-8111-0000000000A6","name":"Setup","change":"read","bytes":"0001ff"}
+{"kind":"handler","module":1,"how":"guid","function":"0x4000f00"}
+{"kind":"call","module":1,"what":"handler","number":66,"ending":"returned","status":"0x0","status_name":"success"}
+{"kind":"access","module":1,"how":"read","where":"outside","address":"0x7000000","size":4,"from":"0x4000f1c","times":1}
+{"kind":"code","port":"0x80","value":"0x42"}
+{"kind":"code","code_type":"0x2","value":"0x4711"}
+{"kind":"hob","number":4,"bytes":"0500000000000000"}
+{"kind":"service","module":1,"name":"LocateProtocol","times":3}
+{"kind":"made-up","text":"MSR 1A0h","times":2}
+{"kind":"state","boot_mode":"0x0","ignored_writes":1,"buffer":"00"}
+{"kind":"message","level":"error","code":"entry-failed","text":"The entry of the driver returned an error","item":{"place":[{"at":120,"size":421},{"at":100,"size":686}],"type":"file","guid":"000000A1-1111-4111-8111-0000000000A1","path":"0.0.0.0.0.0.0"}}
+{"kind":"end","exit":"ended-otherwise","exit_code":2}

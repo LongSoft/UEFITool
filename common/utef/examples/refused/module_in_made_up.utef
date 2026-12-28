@@ -1,0 +1,4 @@
+{"kind":"start","format":"utef","version":1,"content":"run","program":"UEFIEmulate","program_version":"1.0"}
+{"kind":"module","id":1,"role":"main"}
+{"kind":"made-up","text":"MSR 1A0h","times":1,"module":1}
+{"kind":"end","exit":"done","exit_code":0}

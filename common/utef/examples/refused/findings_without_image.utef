@@ -1,0 +1,3 @@
+{"kind":"start","format":"utef","version":1,"content":"findings","program":"ExampleCheck","program_version":"1.0"}
+{"kind":"message","level":"info","code":"finished","text":"2 drivers and files were looked at"}
+{"kind":"end","exit":"done","exit_code":0}

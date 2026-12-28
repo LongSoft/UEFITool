@@ -1,0 +1,3 @@
+{"kind":"start","format":"utef","version":1,"content":"changes","program":"A","program_version":"1"}
+{"kind":"change","do":"remove","item":{"guid":"000000A7-1111-4111-8111-0000000000A7"},"part":"body"}
+{"kind":"end"}

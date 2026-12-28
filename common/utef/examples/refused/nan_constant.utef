@@ -1,0 +1,5 @@
+{"kind":"start","format":"utef","version":1,"content":"findings","program":"ExampleCheck","program_version":"1.0","image":{"sha256":"5489182cdf7d3d1cdaf5ee0745daa6b05f15c4c657b2a244b99a13d0cb708421","size":4096}}
+{"kind":"message","level":"warning","code":"no-version","text":"The driver has no version section","item":{"place":[{"at":120,"size":421},{"at":100,"size":686}],"type":"file","guid":"000000A1-1111-4111-8111-0000000000A1","path":"0.0.0.0.0.0.0"}}
+{"kind":"message","level":"info","code":"entry-point","text":"The code begins here","item":{"place":[{"at":120,"size":421},{"at":632,"size":16}],"type":"section"}}
+{"kind":"message","level":"info","code":"finished","text":"2 drivers and files were looked at","x-nan":NaN}
+{"kind":"end","exit":"done","exit_code":0}

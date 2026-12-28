@@ -1,0 +1,2731 @@
+{
+  "changes.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": true,
+        "content": "changes",
+        "found": [
+          {
+            "line": 2,
+            "items": [
+              "0.0.0.0.0.0.1.0"
+            ]
+          },
+          {
+            "line": 3,
+            "items": [
+              "0.0.0.0.0.0.0.1"
+            ]
+          },
+          {
+            "line": 4,
+            "items": [
+              "0.0.1"
+            ]
+          },
+          {
+            "line": 5,
+            "items": [
+              "0.0.0.0.0.0"
+            ]
+          },
+          {
+            "line": 6,
+            "items": [
+              "0.0.0.0.0.0.0.2"
+            ]
+          },
+          {
+            "line": 7,
+            "items": [
+              "0.0.1"
+            ]
+          },
+          {
+            "line": 8,
+            "items": [
+              "0.0.1.0"
+            ]
+          },
+          {
+            "line": 9,
+            "items": []
+          }
+        ]
+      }
+    ]
+  },
+  "changes_done.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": true,
+        "content": "changes",
+        "found": [
+          {
+            "line": 2,
+            "items": [
+              "0.0.0.0.0.0.1.0"
+            ]
+          },
+          {
+            "line": 3,
+            "items": [
+              "0.0.1"
+            ]
+          },
+          {
+            "line": 4,
+            "items": [
+              "0.0.1.0"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "changes_no_room.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": true,
+        "content": "changes",
+        "found": [
+          {
+            "line": 2,
+            "items": [
+              "0.0.0.0.0.0.1.0"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "changes_question.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": true,
+        "content": "changes",
+        "found": [
+          {
+            "line": 2,
+            "items": [
+              "0.0.0.0.0.0.0"
+            ]
+          },
+          {
+            "line": 3,
+            "items": [
+              "0.0.1.0"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "findings.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": true,
+        "content": "findings",
+        "found": [
+          {
+            "line": 2,
+            "items": [
+              "0.0.0.0.0.0.0"
+            ]
+          },
+          {
+            "line": 3,
+            "items": [
+              "0.0.0.0.0.0.0.1"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "newer.utef": {
+    "data": "tree.utef.data",
+    "says": [
+      {
+        "accepted": true,
+        "content": "tree",
+        "items": 17
+      }
+    ]
+  },
+  "no_image.utef": {
+    "says": [
+      {
+        "accepted": true,
+        "content": "tree",
+        "items": 0
+      }
+    ]
+  },
+  "outcome.utef": {
+    "tree": "tree.utef",
+    "list": "changes_done.utef",
+    "says": [
+      {
+        "accepted": true,
+        "content": "outcome",
+        "found": [
+          {
+            "line": 2,
+            "items": [
+              "0.0.0.0.0.0.1.0"
+            ]
+          },
+          {
+            "line": 3,
+            "items": [
+              "0.0.1"
+            ]
+          },
+          {
+            "line": 4,
+            "items": [
+              "0.0.1.0"
+            ]
+          },
+          {
+            "line": 5,
+            "items": [
+              "0.0.0.0"
+            ]
+          },
+          {
+            "line": 6,
+            "items": [
+              "0.0.0.0.0.0.1.0"
+            ]
+          },
+          {
+            "line": 7,
+            "items": [
+              "0.0.0.0.0.0.1.0"
+            ]
+          },
+          {
+            "line": 8,
+            "items": [
+              "0.0.0.0.0.0.1"
+            ]
+          },
+          {
+            "line": 9,
+            "items": [
+              "0.0.0.0.0.0.1"
+            ]
+          },
+          {
+            "line": 10,
+            "items": [
+              "0.0.0.0.0.0.1"
+            ]
+          },
+          {
+            "line": 11,
+            "items": [
+              "0.0.0.0.0.0"
+            ]
+          },
+          {
+            "line": 12,
+            "items": [
+              "0.0.0.0.0.0"
+            ]
+          },
+          {
+            "line": 13,
+            "items": [
+              "0.0.0.0.0"
+            ]
+          },
+          {
+            "line": 14,
+            "items": [
+              "0.0.0.0"
+            ]
+          },
+          {
+            "line": 15,
+            "items": [
+              "0.0.0.0"
+            ]
+          },
+          {
+            "line": 16,
+            "items": [
+              "0.0.0.0"
+            ]
+          },
+          {
+            "line": 17,
+            "items": [
+              "0.0.0.0"
+            ]
+          },
+          {
+            "line": 18,
+            "items": [
+              "0.0.0.0"
+            ]
+          },
+          {
+            "line": 19,
+            "items": [
+              "0.0.0.0"
+            ]
+          },
+          {
+            "line": 20,
+            "items": [
+              "0.0.0"
+            ]
+          },
+          {
+            "line": 21,
+            "items": [
+              "0.0.0"
+            ]
+          },
+          {
+            "line": 22,
+            "items": [
+              "0.0.0"
+            ]
+          },
+          {
+            "line": 23,
+            "items": [
+              "0.0.1.0"
+            ]
+          },
+          {
+            "line": 24,
+            "items": [
+              "0.0.1.0"
+            ]
+          },
+          {
+            "line": 25,
+            "items": [
+              "0.0.1"
+            ]
+          },
+          {
+            "line": 26,
+            "items": [
+              "0.0.1"
+            ]
+          },
+          {
+            "line": 27,
+            "items": [
+              "0.0.1"
+            ]
+          },
+          {
+            "line": 28,
+            "items": [
+              "0.0"
+            ]
+          },
+          {
+            "line": 29,
+            "items": [
+              "0.0"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "outcome_no_room.utef": {
+    "tree": "tree.utef",
+    "list": "changes_no_room.utef",
+    "says": [
+      {
+        "accepted": true,
+        "content": "outcome",
+        "found": [
+          {
+            "line": 2,
+            "items": [
+              "0.0.0.0.0.0.1.0"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "outcome_question.utef": {
+    "tree": "tree.utef",
+    "list": "changes_question.utef",
+    "says": [
+      {
+        "accepted": true,
+        "content": "outcome",
+        "found": [
+          {
+            "line": 2,
+            "items": [
+              "0.0.0.0.0.0.0"
+            ]
+          },
+          {
+            "line": 3,
+            "items": [
+              "0.0.1.0"
+            ]
+          },
+          {
+            "line": 4,
+            "items": [
+              "0.0.0.0.0.0.0"
+            ]
+          },
+          {
+            "line": 5,
+            "items": [
+              "0.0.0.0"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "packed_parent_with_children.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": true,
+        "content": "tree",
+        "items": 4
+      }
+    ]
+  },
+  "run.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": true,
+        "content": "run",
+        "found": [
+          {
+            "line": 2,
+            "items": [
+              "0.0.0.0.0.0.0"
+            ]
+          },
+          {
+            "line": 4,
+            "items": [
+              "0.0.0.0.0.0.0"
+            ]
+          },
+          {
+            "line": 18,
+            "items": [
+              "0.0.0.0.0.0.0"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "tree.utef": {
+    "says": [
+      {
+        "accepted": true,
+        "content": "tree",
+        "items": 17
+      }
+    ]
+  },
+  "refused/changes_no_such_item.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/changes_other_count.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/changes_other_guid.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/changes_other_size.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/changes_other_type.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/changes_patch_of_a_file.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/changes_patch_of_a_volume.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/changes_patch_of_no_section.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/changes_unknown_field.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/changes_unknown_field_in_item.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/changes_unknown_field_in_start.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/changes_unknown_kind.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/changes_unknown_name.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/changes_without_image.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/cut_off_line.utef": {
+    "data": "tree.utef.data",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/field_twice.utef": {
+    "data": "tree.utef.data",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/fraction.utef": {
+    "data": "tree.utef.data",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/half_character.utef": {
+    "data": "tree.utef.data",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/inner_behind_data.utef": {
+    "data": "tree.utef.data",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/inner_in_image.utef": {
+    "data": "tree.utef.data",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/item_before_parent.utef": {
+    "data": "tree.utef.data",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/item_behind_data.utef": {
+    "data": "tree.utef.data",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/item_left_out.utef": {
+    "data": "tree.utef.data",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/item_other_place.utef": {
+    "data": "tree.utef.data",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/item_outside_parent.utef": {
+    "data": "tree.utef.data",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/item_text_for_number.utef": {
+    "data": "tree.utef.data",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/item_twice.utef": {
+    "data": "tree.utef.data",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/item_without_place.utef": {
+    "data": "tree.utef.data",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/later_version.utef": {
+    "data": "tree.utef.data",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/message_other_guid.utef": {
+    "data": "tree.utef.data",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/message_without_item.utef": {
+    "data": "tree.utef.data",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/negative_number.utef": {
+    "data": "tree.utef.data",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/no_end.utef": {
+    "data": "tree.utef.data",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/no_kind.utef": {
+    "data": "tree.utef.data",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/no_start.utef": {
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/other_format.utef": {
+    "data": "tree.utef.data",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/second_start.utef": {
+    "data": "tree.utef.data",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/too_large_number.utef": {
+    "data": "tree.utef.data",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/unknown_module.utef": {
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "changes_overlapping_matches.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": true,
+        "content": "changes",
+        "found": [
+          {
+            "line": 2,
+            "items": [
+              "0.0.0.0.0.0.1.0"
+            ]
+          },
+          {
+            "line": 3,
+            "items": [
+              "0.0.1"
+            ]
+          },
+          {
+            "line": 4,
+            "items": [
+              "0.0.1.0"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "changes_two_fit_which.utef": {
+    "tree": "two_files.utef",
+    "says": [
+      {
+        "accepted": true,
+        "content": "changes",
+        "found": [
+          {
+            "line": 2,
+            "items": [
+              "0.0.1"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "empty.utef": {
+    "says": []
+  },
+  "fallback_to_root.utef": {
+    "tree": "small_tree.utef",
+    "image": "tree.image",
+    "says": [
+      {
+        "accepted": true,
+        "content": "findings",
+        "found": [
+          {
+            "line": 2,
+            "items": [
+              "0"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "outcome_plan.utef": {
+    "tree": "tree.utef",
+    "list": "changes_done.utef",
+    "says": [
+      {
+        "accepted": true,
+        "content": "outcome",
+        "found": [
+          {
+            "line": 2,
+            "items": [
+              "0.0.0.0.0.0.1.0"
+            ]
+          },
+          {
+            "line": 3,
+            "items": [
+              "0.0.1"
+            ]
+          },
+          {
+            "line": 4,
+            "items": [
+              "0.0.1.0"
+            ]
+          },
+          {
+            "line": 5,
+            "items": [
+              "0.0.0.0"
+            ]
+          },
+          {
+            "line": 6,
+            "items": [
+              "0.0.0.0.0.0.1.0"
+            ]
+          },
+          {
+            "line": 7,
+            "items": [
+              "0.0.0.0.0.0.1.0"
+            ]
+          },
+          {
+            "line": 8,
+            "items": [
+              "0.0.0.0.0.0.1"
+            ]
+          },
+          {
+            "line": 9,
+            "items": [
+              "0.0.0.0.0.0.1"
+            ]
+          },
+          {
+            "line": 10,
+            "items": [
+              "0.0.0.0.0.0.1"
+            ]
+          },
+          {
+            "line": 11,
+            "items": [
+              "0.0.0.0.0.0"
+            ]
+          },
+          {
+            "line": 12,
+            "items": [
+              "0.0.0.0.0.0"
+            ]
+          },
+          {
+            "line": 13,
+            "items": [
+              "0.0.0.0.0"
+            ]
+          },
+          {
+            "line": 14,
+            "items": [
+              "0.0.0.0"
+            ]
+          },
+          {
+            "line": 15,
+            "items": [
+              "0.0.0.0"
+            ]
+          },
+          {
+            "line": 16,
+            "items": [
+              "0.0.0.0"
+            ]
+          },
+          {
+            "line": 17,
+            "items": [
+              "0.0.0.0"
+            ]
+          },
+          {
+            "line": 18,
+            "items": [
+              "0.0.0.0"
+            ]
+          },
+          {
+            "line": 19,
+            "items": [
+              "0.0.0.0"
+            ]
+          },
+          {
+            "line": 20,
+            "items": [
+              "0.0.0"
+            ]
+          },
+          {
+            "line": 21,
+            "items": [
+              "0.0.0"
+            ]
+          },
+          {
+            "line": 22,
+            "items": [
+              "0.0.0"
+            ]
+          },
+          {
+            "line": 23,
+            "items": [
+              "0.0.1.0"
+            ]
+          },
+          {
+            "line": 24,
+            "items": [
+              "0.0.1.0"
+            ]
+          },
+          {
+            "line": 25,
+            "items": [
+              "0.0.1"
+            ]
+          },
+          {
+            "line": 26,
+            "items": [
+              "0.0.1"
+            ]
+          },
+          {
+            "line": 27,
+            "items": [
+              "0.0.1"
+            ]
+          },
+          {
+            "line": 28,
+            "items": [
+              "0.0"
+            ]
+          },
+          {
+            "line": 29,
+            "items": [
+              "0.0"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "path_boundary.utef": {
+    "image": "tree.image",
+    "says": [
+      {
+        "accepted": true,
+        "content": "tree",
+        "items": 128
+      }
+    ]
+  },
+  "place_boundary.utef": {
+    "image": "tree.image",
+    "says": [
+      {
+        "accepted": true,
+        "content": "tree",
+        "items": 33
+      }
+    ]
+  },
+  "refused/bad_level.utef": {
+    "tree": "tree.utef",
+    "list": "changes_no_room.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/blank_line.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/bom.utef": {
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/call_status_and_reason.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/changes_exit_code_without_exit.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/changes_exit_done.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/changes_file_absolute.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/changes_file_backslash.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/changes_file_c1_control.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/changes_file_colon.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/changes_file_device.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/changes_file_device_superscript.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/changes_file_dotdot.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/changes_file_trailing_dot.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/changes_item_mixed_forms.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/changes_patch_find_and_offset.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/changes_patches_over_limit.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/changes_path_only.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/changes_payload_over_limit.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/changes_pins_with_bytes.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/changes_two_fit.utef": {
+    "tree": "two_files.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/changes_which_malformed.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/changes_which_n_gt_m.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/child_in_header.utef": {
+    "data": "tree.utef.data",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/children_out_of_order.utef": {
+    "data": "tree.utef.data",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/children_overlap.utef": {
+    "data": "tree.utef.data",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/continues_header_nonzero.utef": {
+    "image": "tree.image",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/continues_no_fit.utef": {
+    "image": "tree.image",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/continues_wrong_type.utef": {
+    "image": "tree.image",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/cr_inside_object.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/crlf.utef": {
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/data_file_missing.utef": {
+    "image": "tree.image",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/data_zero_inners_trailing.utef": {
+    "data": "tree.utef.data",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/deep_nesting.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/done_without_new_image.utef": {
+    "tree": "tree.utef",
+    "list": "changes_done.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/escape_duplicate.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/exponent_number.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/find_over_limit.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/guid_on_region.utef": {
+    "data": "tree.utef.data",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/handler_guid_without_guid.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/image_not_held.utef": {
+    "tree": "tree.utef",
+    "no-image": true,
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/image_ranges_missing.utef": {
+    "image": "tree.image",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/image_ranges_three.utef": {
+    "image": "tree.image",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/implicit_layout_too_large.utef": {
+    "image": "tree.image",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/inner_gap.utef": {
+    "image": "tree.image",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/inner_trailing_bytes.utef": {
+    "data": "refused/inner_trailing_bytes.utef.data",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/joined_nested_in_inner.utef": {
+    "image": "tree.image",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/joined_without_rest.utef": {
+    "image": "tree.image",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/kind_wrong_content.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/log_written_without_new_image.utef": {
+    "tree": "tree.utef",
+    "list": "changes_no_room.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/message_before_item.utef": {
+    "data": "tree.utef.data",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/message_in_changes.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/name_with_guid.utef": {
+    "data": "tree.utef.data",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/nan_constant.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/nan_then_valid_stream.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": false
+      },
+      {
+        "accepted": true,
+        "content": "tree",
+        "items": 0
+      }
+    ]
+  },
+  "refused/new_image_with_plan.utef": {
+    "tree": "tree.utef",
+    "list": "changes_done.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/new_image_without_done.utef": {
+    "tree": "tree.utef",
+    "list": "changes_no_room.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/no_image_data_without_image.utef": {
+    "data": "tree.utef.data",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/number_on_volume.utef": {
+    "data": "tree.utef.data",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/outcome_done_with_refusal.utef": {
+    "tree": "tree.utef",
+    "list": "changes_done.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/outcome_line_without_list.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/outcome_line_zero.utef": {
+    "tree": "tree.utef",
+    "list": "changes_no_room.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/outcome_list_mismatch.utef": {
+    "tree": "tree.utef",
+    "list": "changes_no_room.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/outcome_list_multi_stream.utef": {
+    "tree": "tree.utef",
+    "list": "multi_stream_list.bin",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/outcome_plan_false.utef": {
+    "tree": "tree.utef",
+    "list": "changes_no_room.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/padded_line_then_stream.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/path_over_limit.utef": {
+    "image": "tree.image",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/place_beyond_image.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/place_over_limit.utef": {
+    "image": "tree.image",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/problem_not_last.utef": {
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/problem_second.utef": {
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/problem_with_done.utef": {
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/report_without_exit.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/rest_second.utef": {
+    "image": "tree.image",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/rest_with_inner.utef": {
+    "image": "tree.image",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/root_missing.utef": {
+    "data": "tree.utef.data",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/root_with_alignment.utef": {
+    "data": "tree.utef.data",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/root_with_inner.utef": {
+    "data": "tree.utef.data",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/row_gap.utef": {
+    "data": "tree.utef.data",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/run_second_state.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/same_place.utef": {
+    "data": "tree.utef.data",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/second_stream_with_data.utef": {
+    "data": "tree.utef.data",
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": true,
+        "content": "tree",
+        "items": 17
+      },
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/segmentation_in_refused.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/start_mid_stream.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/subtype_on_none.utef": {
+    "data": "tree.utef.data",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/text_over_limit.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/tree_no_items.utef": {
+    "image": "tree.image",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/unknown_kind.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/wanted_for_without_needed.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/wrong_image.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "small_tree.utef": {
+    "image": "tree.image",
+    "says": [
+      {
+        "accepted": true,
+        "content": "tree",
+        "items": 2
+      }
+    ]
+  },
+  "tree_joined.utef": {
+    "image": "tree.image",
+    "says": [
+      {
+        "accepted": true,
+        "content": "tree",
+        "items": 20
+      }
+    ]
+  },
+  "two_files.utef": {
+    "data": "two_files.utef.data",
+    "says": [
+      {
+        "accepted": true,
+        "content": "tree",
+        "items": 17
+      }
+    ]
+  },
+  "two_streams.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": true,
+        "content": "findings",
+        "found": [
+          {
+            "line": 2,
+            "items": [
+              "0.0.0.0.0.0.0"
+            ]
+          },
+          {
+            "line": 3,
+            "items": [
+              "0.0.0.0.0.0.0.1"
+            ]
+          }
+        ]
+      },
+      {
+        "accepted": true,
+        "content": "changes",
+        "found": [
+          {
+            "line": 2,
+            "items": [
+              "0.0.0.0.0.0.1.0"
+            ]
+          },
+          {
+            "line": 3,
+            "items": [
+              "0.0.1"
+            ]
+          },
+          {
+            "line": 4,
+            "items": [
+              "0.0.1.0"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "refused/changes_exit_without_code.utef": {
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/changes_problem.utef": {
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "changes_empty.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": true,
+        "content": "changes",
+        "found": []
+      }
+    ]
+  },
+  "refused/report_exit_without_code.utef": {
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "findings_empty.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": true,
+        "content": "findings",
+        "found": []
+      }
+    ]
+  },
+  "outcome_empty.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": true,
+        "content": "outcome",
+        "found": []
+      }
+    ]
+  },
+  "findings_stopped.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": true,
+        "content": "findings",
+        "found": []
+      }
+    ]
+  },
+  "empty_child_in_gap.utef": {
+    "says": [
+      {
+        "accepted": true,
+        "content": "tree",
+        "items": 4
+      }
+    ]
+  },
+  "empty_child_at_end.utef": {
+    "says": [
+      {
+        "accepted": true,
+        "content": "tree",
+        "items": 5
+      }
+    ]
+  },
+  "refused/empty_child_first.utef": {
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/empty_child_between.utef": {
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "empty_inner.utef": {
+    "says": [
+      {
+        "accepted": true,
+        "content": "tree",
+        "items": 2
+      }
+    ]
+  },
+  "pointing_path_ignored.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": true,
+        "content": "findings",
+        "found": [
+          {
+            "line": 2,
+            "items": [
+              "0"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "refused/pointing_path_form.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "which_in_findings.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": true,
+        "content": "findings",
+        "found": [
+          {
+            "line": 2,
+            "items": [
+              "0"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "missing_zero.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": true,
+        "content": "outcome",
+        "found": []
+      }
+    ]
+  },
+  "refused/packed_size_zero.utef": {
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/findings_tree_without_image.utef": {
+    "tree": "tree.utef",
+    "no-image": true,
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "findings_no_item_without_image.utef": {
+    "tree": "tree.utef",
+    "no-image": true,
+    "says": [
+      {
+        "accepted": true,
+        "content": "findings"
+      }
+    ]
+  },
+  "changes_unchecked_without_image.utef": {
+    "tree": "tree.utef",
+    "no-image": true,
+    "says": [
+      {
+        "accepted": true,
+        "content": "changes"
+      }
+    ]
+  },
+  "refused/changes_no_item_fits.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "second_stream_has_the_data.utef": {
+    "data": "tree.utef.data",
+    "says": [
+      {
+        "accepted": true,
+        "content": "tree",
+        "items": 1
+      },
+      {
+        "accepted": true,
+        "content": "tree",
+        "items": 17
+      }
+    ]
+  },
+  "refused/data_in_findings_then_tree.utef": {
+    "data": "tree.utef.data",
+    "says": [
+      {
+        "accepted": false
+      },
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "outcome_list_cut_off.utef": {
+    "tree": "tree.utef",
+    "list": "outcome_list_cut_off_list.bin",
+    "says": [
+      {
+        "accepted": true,
+        "content": "outcome",
+        "found": []
+      }
+    ]
+  },
+  "outcome_list_two_lists.utef": {
+    "tree": "tree.utef",
+    "list": "outcome_list_two_lists_list.bin",
+    "says": [
+      {
+        "accepted": true,
+        "content": "outcome",
+        "found": []
+      }
+    ]
+  },
+  "trailing_garbage_then_stream.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": true,
+        "content": "changes",
+        "found": []
+      },
+      {
+        "behind": true
+      }
+    ]
+  },
+  "changes_patch_place_conversion.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": true,
+        "content": "changes",
+        "found": [
+          {
+            "line": 2,
+            "items": [
+              "0.0.0.0.0.0.1.0"
+            ]
+          },
+          {
+            "line": 3,
+            "items": [
+              "0.0.1"
+            ]
+          },
+          {
+            "line": 4,
+            "items": [
+              "0.0.1.0"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "refused/problem_tree_wrong_data.utef": {
+    "data": "tree.image",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "changes_which_all.utef": {
+    "tree": "two_files.utef",
+    "says": [
+      {
+        "accepted": true,
+        "content": "changes",
+        "found": [
+          {
+            "line": 2,
+            "items": [
+              "0.0.0",
+              "0.0.1"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "microcode.utef": {
+    "says": [
+      {
+        "accepted": true,
+        "content": "tree",
+        "items": 3
+      }
+    ]
+  },
+  "refused/microcode_missing.utef": {
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/microcode_of_a_padding.utef": {
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/number_for_an_object.utef": {
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/tree_not_finished.utef": {
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/child_before_parent.utef": {
+    "data": "tree.utef.data",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/child_of_a_rest.utef": {
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/joined_other_size.utef": {
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/image_ranges_behind_image.utef": {
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/image_ranges_other_order.utef": {
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/image_ranges_overlap.utef": {
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/rest_in_inner.utef": {
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/data_file_longer.utef": {
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/data_file_other_image.utef": {
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/data_file_other_hash.utef": {
+    "data": "microcode.utef.data",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/empty_text.utef": {
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/no_program.utef": {
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/findings_without_image.utef": {
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/image_in_message.utef": {
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/alignment_in_message.utef": {
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/continues_in_message.utef": {
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/new_image_in_findings.utef": {
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/list_in_findings.utef": {
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/plan_in_findings.utef": {
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/module_twice.utef": {
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/module_in_made_up.utef": {
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/call_without_reason.utef": {
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/call_status_name_without_status.utef": {
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/call_number_of_an_entry.utef": {
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/call_guid_of_an_entry.utef": {
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/call_notification_without_guid.utef": {
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/handler_number_with_guid.utef": {
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/code_type_and_port.utef": {
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/code_old_name.utef": {
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/hob_old_name.utef": {
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/outcome_without_image.utef": {
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/outcome_refused_without_refusal.utef": {
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/outcome_open_without_question.utef": {
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/outcome_open_with_refusal.utef": {
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/line_in_note.utef": {
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/number_for_a_boolean.utef": {
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/empty_list.utef": {
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/refusal_error_of_other_reason.utef": {
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/refusal_missing_of_other_error.utef": {
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/refusal_tried_nothing.utef": {
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/outcome_list_cut_off_with_hash.utef": {
+    "list": "list_cut_off.bin",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/outcome_list_padded.utef": {
+    "list": "list_padded.bin",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/changes_part_in_remove.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/changes_insert_without_position.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/changes_position_in_replace.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/changes_patch_without_patches.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/changes_patches_in_remove.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/changes_replace_without_data.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/changes_bytes_in_remove.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/changes_file_and_bytes.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/changes_sha256_with_bytes.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/changes_size_with_bytes.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/changes_number_for_an_item.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/changes_number_for_a_file.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/changes_program_without_version.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "changes_file_longest.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": true,
+        "content": "changes",
+        "found": [
+          {
+            "line": 2,
+            "items": [
+              "0.0.1"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "refused/changes_file_too_long.utef": {
+    "tree": "tree.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "changes_microcode_long.utef": {
+    "tree": "microcode.utef",
+    "says": [
+      {
+        "accepted": true,
+        "content": "changes",
+        "found": [
+          {
+            "line": 2,
+            "items": [
+              "0.1"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "changes_microcode_short.utef": {
+    "tree": "microcode.utef",
+    "says": [
+      {
+        "accepted": true,
+        "content": "changes",
+        "found": [
+          {
+            "line": 2,
+            "items": [
+              "0.1"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "changes_microcode_intel.utef": {
+    "tree": "microcode.utef",
+    "says": [
+      {
+        "accepted": true,
+        "content": "changes",
+        "found": [
+          {
+            "line": 2,
+            "items": [
+              "0.0"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "refused/changes_microcode_other.utef": {
+    "tree": "microcode.utef",
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/refusal_error_without_build.utef": {
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/refusal_missing_without_room.utef": {
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/changes_part_with_remove.utef": {
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/call_returned_with_reason.utef": {
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/code_old_type.utef": {
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "refused/two_inner_one_place.utef": {
+    "says": [
+      {
+        "accepted": false
+      }
+    ]
+  },
+  "outcome_list_padded_start_behind.utef": {
+    "list": "outcome_list_padded_start_behind_list.bin",
+    "says": [
+      {
+        "accepted": true,
+        "content": "outcome"
+      }
+    ]
+  }
+}

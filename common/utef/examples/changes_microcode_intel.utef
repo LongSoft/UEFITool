@@ -1,0 +1,3 @@
+{"kind":"start","format":"utef","version":1,"content":"changes","program":"UEFITool","program_version":"0.42","image":{"sha256":"5489182cdf7d3d1cdaf5ee0745daa6b05f15c4c657b2a244b99a13d0cb708421","size":4096}}
+{"kind":"change","do":"remove","item":{"microcode":"0x906ea"}}
+{"kind":"end"}
