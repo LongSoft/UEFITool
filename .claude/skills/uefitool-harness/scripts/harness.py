@@ -232,6 +232,7 @@ BUILD_OPTIONS = {
 BUILD_TYPES = {'cov': 'Debug'}
 # Image names for the console tools: spaces, letters outside of ASCII, characters that a shell or a text reads
 AWKWARD_NAMES = ("two  spaces and 'quotes'.bin", 'B\u00edos \u6f22\u5b57.bin', '100% {0} $HOME;.bin', '.hidden')
+FIRST_CRASH_CODE = 128  # Of a program that a signal ended, as a shell gives it. Python has numbers below 0
 LAYOUT_STEPS = 24  # So many different changes the snapshot tool knows for --layout-log
 # All but the programs themselves, and WebAssembly, which has a build of its own
 UNIT_BUILDS = [kind for kind in BUILD_OPTIONS if kind != 'root'] + ['wasm'] + list(bigendian.KINDS)
@@ -3125,6 +3126,15 @@ def cli_builds(chosen):
     return [name for name in names if name not in absent]
 
 
+def ended_well(code, message, succeeds):
+    """Whether a run ended as its case wants it: with 0, or refused with a reason on stderr, which can have to hold
+    a text. A signal or an exception that nobody caught is no refusal, though it prints something too"""
+    if succeeds is True:
+        return code == 0
+    why = succeeds if isinstance(succeeds, str) else ''
+    return 0 < code < FIRST_CRASH_CODE and bool(message) and why in message
+
+
 def cmd_cli(a):
     """Runs UEFIExtract of each build where it must fail, and checks that each run fails with a message on stderr,
     so an error is never only an exit code. The input is an empty volume. Then dumps by section type must succeed
@@ -3203,9 +3213,7 @@ def cmd_cli(a):
                 r = subprocess.run(cmd, cwd=work, capture_output=True, timeout=120)
                 printed, reason = (b.decode(errors='replace').replace('\r\n', '\n') for b in (r.stdout, r.stderr))
                 message = reason.strip().split('\n')[-1] if reason.strip() else ''
-                # A refusal can come with a part of the reason it has to give
-                why = succeeds if isinstance(succeeds, str) else ''
-                good = r.returncode == 0 if succeeds is True else bool(r.returncode and message and why in message)
+                good = ended_well(r.returncode, message, succeeds)
                 wrong = []
                 for path, data in sorted(files.items()):
                     found = read_bytes(path) if os.path.exists(path) else None

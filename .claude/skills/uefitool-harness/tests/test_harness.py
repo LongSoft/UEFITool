@@ -1529,6 +1529,15 @@ class Timing(unittest.TestCase):
 
 
 class Cli(unittest.TestCase):
+    def test_a_program_that_crashes_has_not_refused(self):
+        crash = 'libc++abi: terminating due to uncaught exception'
+        for code, message, succeeds, expected in (
+                (0, '', True, True), (1, 'no such file', True, False), (1, 'no such file', False, True),
+                (1, 'no such file', 'such', True), (1, 'no such file', 'other', False), (1, '', False, False),
+                (0, 'no such file', False, False), (-6, crash, False, False), (134, crash, False, False),
+                (-9, crash, 'uncaught', False), (0xC0000409, crash, False, False)):
+            self.assertEqual(harness.ended_well(code, message, succeeds), expected, (code, message, succeeds))
+
     def test_a_separator_of_lines_inside_of_a_text_splits_no_line(self):
         lines = ('{"kind":"start","format":"utef"}', '{"kind":"problem","text":"no Na\u2028med"}',
                  '{"kind":"end","exit":"refused","exit_code":2}')
