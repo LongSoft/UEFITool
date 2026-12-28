@@ -499,14 +499,12 @@ TEST_CASE("lines that go beyond the limits of the format are left out, but for t
     JsonObject longer;
     longer.form("bytes", std::string(0x100000 - 11, '0'));
     CHECK_FALSE(lines.add(longer, true));
-    CHECK(lines.countLeftOut() == 1);
     size_t count = 1;
     while (lines.add(line))
         count++;
     CHECK(count < 256);
     CHECK(count > 240);
     CHECK(lines.add(line, true));
-    CHECK(lines.countLeftOut() == 2);
     CHECK(lines.str().size() == (count + 1) * 0x100001);
 
     UtefLines small;
@@ -517,6 +515,26 @@ TEST_CASE("lines that go beyond the limits of the format are left out, but for t
     while (small.add(empty, true))
         count++;
     CHECK(count == 1000000 - 2);
+}
+
+TEST_CASE("lines that have no room are told with the one code for whatever is missing")
+{
+    UtefLines lines;
+    lines.tellLeftOut();
+    CHECK(lines.isEmpty());
+    JsonObject tooLong;
+    tooLong.form("bytes", std::string(0x100000, '0'));
+    const std::string front =
+        "{\"kind\":\"message\",\"level\":\"warning\",\"code\":\"items-left-out\",\"text\":\"";
+    CHECK_FALSE(lines.add(tooLong));
+    lines.tellLeftOut();
+    CHECK(lines.str() == front + "1 line has no room here\"}\n");
+
+    UtefLines several;
+    CHECK_FALSE(several.add(tooLong));
+    CHECK_FALSE(several.add(tooLong));
+    several.tellLeftOut();
+    CHECK(several.str() == front + "2 lines have no room here\"}\n");
 }
 
 TEST_CASE("a line has only as many items as fit into it")

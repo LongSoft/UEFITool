@@ -111,6 +111,21 @@ bool UtefLines::add(const JsonObject & line, const bool isNeeded)
     return true;
 }
 
+void UtefLines::tellLeftOut()
+{
+    if (leftOut == 0)
+        return;
+    const std::string lines = leftOut == 1 ? "1 line has" : std::to_string(leftOut) + " lines have";
+    (void)add(utefLeftOut(lines + " no room here"), true);
+}
+
+JsonObject utefLeftOut(const std::string & text)
+{
+    JsonObject line;
+    line.text("kind", "message").text("level", "warning").text("code", "items-left-out").text("text", text);
+    return line;
+}
+
 JsonObject utefStart(const std::string & content, const std::string & program, const std::string & version)
 {
     JsonObject line;

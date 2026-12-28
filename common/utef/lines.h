@@ -54,7 +54,7 @@ public:
     // Returns false for a line that has no room, and leaves it out. There is always room for a few needed ones
     bool add(const JsonObject & line, const bool isNeeded = false);
     bool isEmpty() const { return count == 0; }
-    UINT64 countLeftOut() const { return leftOut; }
+    void tellLeftOut(); // With a line about those that had no room, if there are any
     const std::string & str() const { return text; }
 
 private:
@@ -63,6 +63,10 @@ private:
     UINT64 leftOut;
 };
 JsonObject utefStart(const std::string & content, const std::string & program, const std::string & version);
+
+// Says that something isn't here. The format has one code for whatever a stream lacks, so that a program can look
+// for it
+JsonObject utefLeftOut(const std::string & text);
 
 // What kept a program from its work
 JsonObject utefProblem(const std::string & text);

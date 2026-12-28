@@ -398,12 +398,7 @@ void BuilderRun::writeOutcome(const UINT8 code)
         start.object("list", answeredList);
     if (arguments.isPlan)
         start.boolean("plan", true);
-    if (lines.countLeftOut() > 0) {
-        JsonObject note;
-        note.text("kind", "note")
-            .text("text", std::to_string(lines.countLeftOut()) + " more lines have no room here");
-        lines.add(note, true);
-    }
+    lines.tellLeftOut();
     utef << start.str() << "\n" << lines.str();
     if (!fileProblem.empty())
         utef << utefProblem(fileProblem).str() << "\n";
