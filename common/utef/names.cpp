@@ -395,6 +395,7 @@ static const SubtypeName cbfsFileNames[] = {
 static const SubtypeName cbfsPayloadSegmentNames[] = {
     { Subtypes::CodeCbfsPayloadSegment, "code" },
     { Subtypes::DataCbfsPayloadSegment, "data" },
+    { Subtypes::UnknownCbfsPayloadSegment, "unknown" },
 };
 
 static const SubtypeName var2EntryNames[] = {

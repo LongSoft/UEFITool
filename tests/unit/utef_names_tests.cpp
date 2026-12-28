@@ -147,6 +147,8 @@ TEST_CASE("names of subtypes leave out what the type says")
     CHECK(std::string(utefSubtypeName(Types::Volume, Subtypes::Ffs2Volume)) == "ffs2");
     CHECK(std::string(utefSubtypeName(Types::Region, Subtypes::PspL2DirectoryRegion)) == "psp-l2");
     CHECK(std::string(utefSubtypeName(Types::File, 0x07)) == "dxe-driver");
+    const UINT8 unknownSegment = Subtypes::UnknownCbfsPayloadSegment;
+    CHECK(std::string(utefSubtypeName(Types::CbfsPayloadSegment, unknownSegment)) == "unknown");
     CHECK(std::string(utefSubtypeName(Types::Section, 0x1A)) == "phoenix-pe32");
     CHECK(std::string(utefSubtypeName(Types::Section, 0xEE)) == "unknown");
     CHECK_FALSE(utefSubtypeName(Types::FreeSpace, 0));

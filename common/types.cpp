@@ -304,6 +304,8 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
                 return UString("Code");
             if (subtype == Subtypes::DataCbfsPayloadSegment)
                 return UString("Data");
+            if (subtype == Subtypes::UnknownCbfsPayloadSegment)
+                return UString("Unknown");
             break;
         case Types::Section: return sectionTypeToUString(subtype);
         case Types::NvarEntry:

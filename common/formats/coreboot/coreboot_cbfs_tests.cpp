@@ -714,6 +714,8 @@ TEST_CASE("The segments of a payload are items, and packed ones are unpacked")
 
     const UModelIndex dataItem = model.index(2, 0, file);
     CHECK(itemSubtypeToUString(Types::CbfsPayloadSegment, model.subtype(dataItem)) == UString("Data"));
+    const UINT8 unknown = Subtypes::UnknownCbfsPayloadSegment;
+    CHECK(itemSubtypeToUString(Types::CbfsPayloadSegment, unknown) == UString("Unknown"));
     CHECK(model.body(dataItem) == toBytes("data"));
     CHECK(model.type(model.index(3, 0, file)) == Types::Padding);
 }
