@@ -56,7 +56,8 @@ The section or file is a table when:
 - the length in the header is the size of the section's or file's data.
 
 Data whose length is repeated right after it, as in an NSDB store, is no table, because a table has its
-revision, checksum and OEM ID there.
+revision, checksum and OEM ID there. An [FSP info header](../intel/intel_fsp_info.md), which starts with `FSPH` and its
+length, is no table either.
 
 ## What is verified
 

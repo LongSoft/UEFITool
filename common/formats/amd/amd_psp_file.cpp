@@ -124,7 +124,6 @@ USTATUS decompressBios(const UByteArray & fileImage, UByteArray & decompressed)
     return zlibDecompress(fileImage.mid(sizeof(AMD_COMPRESSED_BIOS_HEADER)), decompressed);
 }
 
-// Adds the files the directories parsed so far list
 // What the entries that name one file, at one offset and of one size, disagree in
 struct FileSpecDifferences {
     bool name;
@@ -355,6 +354,7 @@ ByteRanges pspListedRanges(const UByteArray & amdImage, const std::vector<PSP_FI
     return ranges;
 }
 
+// Adds the files the directories parsed so far list
 void pspAddListedFiles(ParserContext & context, const UByteArray & amdImage, const UModelIndex & index)
 {
     // Sort files by offset, then larger size, BIOS before PSP directory, parent's base and flags. The specs

@@ -47,8 +47,6 @@ TEST_CASE("The texts in SMSC controller firmware tell its kind, chip and compile
           != std::string::npos);
 }
 
-TEST_SUITE_END();
-
 TEST_CASE("Every kind of controller has an item type of its own, and its vendor is the subtype")
 {
     const struct {
@@ -63,6 +61,7 @@ TEST_CASE("Every kind of controller has an item type of its own, and its vendor 
         { Types::UsbcControllerFirmware, "USB-C controller firmware" },
         { Types::ThunderboltFirmware, "Thunderbolt controller firmware" },
         { Types::ChipsetFirmware, "Chipset firmware" },
+        { Types::PowerUnitFirmware, "Power unit firmware" },
     };
     for (size_t i = 0; i < sizeof(kinds) / sizeof(kinds[0]); i++) {
         CAPTURE(i);
@@ -75,4 +74,5 @@ TEST_CASE("Every kind of controller has an item type of its own, and its vendor 
     CHECK(!isControllerFirmware(Types::Padding));
 }
 
+TEST_SUITE_END();
 }

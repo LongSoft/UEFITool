@@ -4,7 +4,7 @@ The public key that Phoenix's firmware verifies updates and parts of itself with
 
 - **Code:** `phoenix_key_file.h` has the GUID and the header of the file, `phoenix_key_file.cpp` the parser,
   `phoenix_key_file_tests.cpp` the tests. `common/certificates.h` adds the item of the key.
-- **Items:** one item for each key.
+- **Items:** one item, the key.
 
 | Item type | Subtype | Shown as |
 |-----------|---------|----------|
@@ -33,13 +33,14 @@ Key flags: 5h (exportable, signature)
 | 14h | | the modulus, with the lowest byte first |
 
 The exponent isn't stored, and 65537 is the only one that is used with such keys. A key is taken for one when its size is 80h,
-100h, 180h or 200h bytes, its highest bit is set and it's odd. If anything in the file is no key, the file is shown as it was.
+100h, 180h or 200h bytes, its highest bit is set and it's odd. A file with anything else than
+one header and one key is shown as it was.
 
 ## Messages
 
 | Number | When |
 |--------|------|
-| PHX-006 | a key is in `common/leakedkeys.pem`, the list of keys whose private part anyone can have |
+| PHX-006 | the key is in `common/leakedkeys.pem`, the list of keys whose private part anyone can have |
 
 ## Not known
 

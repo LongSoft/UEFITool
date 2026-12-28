@@ -18,7 +18,7 @@ to four components, each a few volumes. The info header describes a component an
 | `FspMInfoHeader` | FSP-M, sets up the memory |
 | `FspSInfoHeader` | FSP-S, sets up the rest of the silicon |
 | `FspOInfoHeader` | FSP-O, the part of the board's manufacturer |
-| `UnknownFspInfoHeader` | any other number |
+| `UnknownFspInfoHeader` | any other number, such as 4 for FSP-I, which sets up SMM from version 2.4 of the specification on |
 
 ## Where it is
 
@@ -84,4 +84,6 @@ headers belong to the item if they follow right behind and fit in the data.
 
 ## Not known
 
-What the producer's data behind the extended header means.
+- FSP-I has no subtype of its own, and its [settings](intel_fsp_settings.md) aren't found, as no image with one is
+  known.
+- What the producer's data behind the extended header means.

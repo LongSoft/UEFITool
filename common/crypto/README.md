@@ -25,7 +25,7 @@ question of its own, which the platform answers with a hash of the key in fuses 
 | `ecdsa.c`, `ecdsa.h` | ECDSA signatures on P-256 and P-384 | written for UEFITool |
 | `xmss.c`, `xmss.h` | XMSS signatures with SHA-256 | written for UEFITool |
 | `lms.c`, `lms.h` | LMS and HSS signatures with SHA-256 | written for UEFITool |
-| `modular.c`, `modular.h` | Arithmetic modulo an odd number, for the two above | written for UEFITool |
+| `modular.c`, `modular.h` | Arithmetic modulo an odd number, for RSA and ECDSA | written for UEFITool |
 
 ## Hashes
 

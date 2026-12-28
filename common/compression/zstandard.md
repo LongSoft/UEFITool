@@ -1,4 +1,4 @@
-#Zstandard
+# Zstandard
 
 A compression with about the ratio of LZMA that unpacks much faster. coreboot images can use it for any packed file.
 

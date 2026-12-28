@@ -46,8 +46,8 @@ Hash: valid
 |--------|-----------|------|
 | 0 | signature (40h bytes) | of everything behind it |
 | 40h | `DELL_HASH_TABLE_HEADER` (20h bytes) | tag, version, size, offset of the page ECC table |
-| 60h | `DELL_HASH_RECORD` (34h bytes) each | the ranges, up to a record of zeros |
-| `EccOffset` + 40h | `DELL_PAGE_ECC` each | one entry for each page of all ranges |
+| 60h | `DELL_HASH_RECORD` (38h bytes) each | the ranges, up to a record of zeros |
+| `EccOffset` + 40h | `DELL_PAGE_ECC` (34h bytes) each | one entry for each page of all ranges |
 
 - **A table without records** can be only the header, without a signature. Its size says so.
 - **The size of a range** is a number of pages. Only a range of one page can be hashed in part; `LastPage` has how much

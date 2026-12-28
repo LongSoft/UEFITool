@@ -8,6 +8,8 @@
 
  THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
  WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
+
+ The parser of AMI's tables of microcode updates.
  */
 
 #include "ami_microcode_table.h"

@@ -9,7 +9,7 @@
  THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
  WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
- The tests of the parser of Absolute's packed agent.
+ The tests of the parser of Dell's packed WLAN firmware.
  */
 
 #include <cstddef>

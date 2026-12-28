@@ -258,9 +258,6 @@ UString pspLocation(ParserContext & context, const UModelIndex & index, const UI
     return UString("invalid");
 }
 
-// A whole body, a raw file or section that brute-force mode tries as an image, starts where its ROM does, so an
-// embedded firmware structure is also taken at each offset from its start, whatever the bytes before it are, and
-// the volume around such a body is not reason to give up on the ROM
 // A ROM of an AMD image: where it starts and ends, and the embedded firmware structures in it
 struct AmdRom {
     UINT32 start;
@@ -540,6 +537,9 @@ static void parseAmdBank(ParserContext & context, const UByteArray & amdImage, c
     context.imageState.indexesAddressDiffs.push_back(p);
 }
 
+// A whole body, a raw file or section that brute-force mode tries as an image, starts where its ROM does, so an
+// embedded firmware structure is also taken at each offset from its start, whatever the bytes before it are, and
+// the volume around such a body is no reason to give up on the ROM
 USTATUS parseAMDImage(ParserContext & context, const UByteArray & amdImage, const UINT32 localOffset,
                       const UModelIndex & parent, UModelIndex & index, const bool wholeBody)
 {

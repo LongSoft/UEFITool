@@ -33,7 +33,7 @@ bytes, whatever is in them:
 
 | Areas | Taken as FFh |
 |-------|--------------|
-| variables, state and backup of the fault tolerant write, factory copy of the variable defaults, password, MSDM table, and four areas without a name | always |
+| variables, state and backup of the fault tolerant write, factory copy of the variable defaults, supervisor password of Lenovo, MSDM table, and four areas without a name | always |
 | changes to the SMBIOS tables (8964FEDC), areas 201D65E5 of 1000h bytes | in most images |
 | firmware of the embedded controller (A73EF3BF) | in some images |
 

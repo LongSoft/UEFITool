@@ -9,7 +9,7 @@
  THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
  WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
- Dell's stores of variables (DVAR).
+ The names of the variables in Dell's stores (DVAR).
  */
 
 #include "dell_dvar.h"

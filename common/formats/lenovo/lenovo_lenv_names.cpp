@@ -9,7 +9,7 @@
  THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
  WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
- The parser of Lenovo's LENV stores, called through the table of formats.
+ The names of the records in Lenovo's LENV stores.
  */
 
 #include "lenovo_lenv.h"

@@ -36,7 +36,7 @@ Project: PS8830 retimer only generic project 20211025
 |--------|------|
 | 0 | code for an 8051 |
 | `PARADE_TEXT_OFFSET` (7000h) | `PARADE_TEXTS`: a signature, the customer, the vendor, the loader and the project |
-| 7085h | more code and blank bytes, up to `PARADE_FIRMWARE_SIZE` (E000h) |
+| 7080h | more code and blank bytes, up to `PARADE_FIRMWARE_SIZE` (E000h) |
 
 ## How it is found
 

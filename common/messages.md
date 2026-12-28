@@ -187,7 +187,7 @@ The builder has no messages yet. An earlier one used the numbers 001 to 019, so 
 | RANGE-010 | error | AMI v1 protected range [...:...] hash mismatch, opened image may refuse to boot |  |
 | RANGE-011 | error | AMI v2 protected range [...:...] hash mismatch, opened image may refuse to boot | not for the backup of a valid boot block, which the info of the hash file tells about |
 | RANGE-012 | error | AMI v3 protected ranges hash mismatch, opened image may refuse to boot | leads to the hash file |
-| RANGE-013 | error | Phoenix protected range [...] hash mismatch, opened image may refuse to boot |  |
+| RANGE-013 | error | Phoenix protected range [...] hash mismatch, opened image may refuse to boot; or: isn't empty, but its hash is the one of an empty range |  |
 | RANGE-014 | warning | Microsoft PMDA protected range [...:...] uses unknown hash algorithm ... |  |
 | RANGE-015 | error | Microsoft PMDA protected range [...:...] hash mismatch, opened image may refuse to boot |  |
 | RANGE-016 | error | Insyde protected range [...:...] hash mismatch, opened image may refuse to boot |  |

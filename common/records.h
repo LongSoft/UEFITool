@@ -226,17 +226,20 @@ inline UINT8 integrityResultOf(const bool valid)
     return valid ? IntegrityResults::Valid : IntegrityResults::Invalid;
 }
 
-// How a reference field holds its target: PhysicalAddress is a 32-bit address below 4 GB, in a field of 4
-// or 8 bytes. AmdPhysicalAddress is one the PSP reads the flash at, in the AMD ROM holding the item: the BIOS
-// runs at other addresses than the flash is read at there. BiosRegionAddress counts as if the BIOS region with
-// RelativeJump is the distance of a 16-bit jump near the top of the address space, 1 or 2 bytes wide, counted from
-// the byte behind it. StartupPage is the number of a 4 KB page in the last megabyte below 4 GB
+// How a reference field holds its target
 namespace ReferenceEncodings {
 enum : UINT8 {
+    // A 32-bit address below 4 GB, in a field of 4 or 8 bytes
     PhysicalAddress = 1,
+    // One the PSP reads the flash at, in the AMD ROM holding the item: the BIOS runs at other addresses than the
+    // flash is read at there
     AmdPhysicalAddress = 2,
+    // Counts as if the BIOS region with the source in it ended at 4 GB
     BiosRegionAddress = 3,
+    // The distance of a 16-bit jump near the top of the address space, 1 or 2 bytes wide, counted from the byte
+    // behind it
     RelativeJump = 4,
+    // The number of a 4 KB page in the last megabyte below 4 GB
     StartupPage = 5,
     SwappedPhysicalAddress = 6, // For after a top swap, which exchanges the two boot blocks below 4 GB
     ListOffset = 7,             // From the start of the item around the source, which lists it

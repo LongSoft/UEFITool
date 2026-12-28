@@ -1435,7 +1435,7 @@ void UEFITool::copyMessage()
     const int row = messagesView->currentIndex().row();
     if (QListWidget* list = qobject_cast<QListWidget*>(messagesView)) // Tabs with messages
         clipboard->setText(list->item(row)->text());
-    else if (QTableWidget* table = qobject_cast<QTableWidget*>(messagesView)) // FIT and Brute-force tabs
+    else if (QTableWidget* table = qobject_cast<QTableWidget*>(messagesView)) // The other tabs
         clipboard->setText(tableRowText(table, row));
 }
 
@@ -1448,7 +1448,7 @@ void UEFITool::copyAllMessages()
         for (int i = 0; i < list->count(); i++)
             text.append(list->item(i)->text()).append("\n");
     }
-    else if (QTableWidget* table = qobject_cast<QTableWidget*>(messagesView)) { // FIT and Brute-force tabs
+    else if (QTableWidget* table = qobject_cast<QTableWidget*>(messagesView)) { // The other tabs
         for (int row = -1; row < table->rowCount(); row++)
             text.append(tableRowText(table, row)).append("\n");
     }
@@ -1604,8 +1604,7 @@ void UEFITool::showBruteForceFinds()
     if (!ffsParser || !ffsParser->getBruteForce())
         return;
 
-    // The tab is shown before the table is filled, as the FIT one is, so the last column stretches to the width
-    // of the shown table
+    // The tab is shown before the table is filled, so the last column stretches to the width of the shown table
     const std::vector<QModelIndex> finds = ffsParser->getBruteForceFinds();
     enableDock(ui->bruteForceDock, true);
     ui->bruteForceDock->setWindowTitle(tr("Brute-force (%1)").arg(finds.size()));

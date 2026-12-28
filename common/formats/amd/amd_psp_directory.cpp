@@ -1121,7 +1121,7 @@ USTATUS pspParseDirectory(ParserContext & context, const UByteArray & amdImage, 
             context.msgError(PspMessages::TableChecksumInvalid,
                              typeName + usprintf(" directory table at offset %Xh checksum is invalid", offset),
                              parent);
-        // don't fail here because somebody may want to fix the checksum
+        // The directory is shown all the same, as somebody may want to fix the checksum
     }
 
     // Validate table region size
@@ -1133,8 +1133,8 @@ USTATUS pspParseDirectory(ParserContext & context, const UByteArray & amdImage, 
                 PspMessages::RegionOutsideImage,
                 typeName + usprintf(" directory region at offset %Xh is not fully within the image", offset),
                 parent);
+        // What the image has of the region is shown, as in a dump that was cut short
         regionSize = (UINT32)amdImage.size() - offset;
-        // shall we exit with an error here?
     }
 
     // A region size from the image can cover the start of a volume after the table, the region ends there

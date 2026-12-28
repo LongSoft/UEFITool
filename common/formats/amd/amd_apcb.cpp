@@ -9,7 +9,7 @@
  THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
  WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
- The file with the keys that Insyde's firmware verifies updates with.
+ AMD's PSP customization blocks (APCB), which hold the settings of a board.
  */
 
 #include "amd_apcb.h"

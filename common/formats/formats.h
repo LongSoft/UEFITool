@@ -9,7 +9,7 @@
  THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
  WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
- The table of the formats the raw area search finds, each with the functions that size, parse and verify its data.
+ The table of the formats the raw area search finds, each with the functions that size and parse its data.
  Every format lives in the folder of its vendor here, with an .md file that describes it.
  */
 

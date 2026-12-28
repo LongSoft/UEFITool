@@ -1,4 +1,4 @@
-#LZ4
+# LZ4
 
 A fast compression without codes for single bytes, used by coreboot images for files that have to be unpacked early.
 

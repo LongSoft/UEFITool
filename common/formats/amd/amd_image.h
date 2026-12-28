@@ -15,6 +15,10 @@
 #ifndef AMD_IMAGE_H
 #define AMD_IMAGE_H
 
+#include <set>
+#include <utility>
+#include <vector>
+
 #include "../../basetypes.h"
 #include "../../treemodel.h"
 #include "../../ubytearray.h"
@@ -75,11 +79,6 @@ inline UINT64 amdPhysicalOffset(const UINT64 address, const UINT32 romSize, cons
         return (UINT64)windowOffset + (low & (AMD_FLASH_WINDOW_SIZE - 1));
     return low & (romSize - 1);
 }
-
-#include <set>
-#include <utility>
-#include <vector>
-
 
 // AMD PSP file info
 typedef struct PSP_FILE_SPEC_ {
@@ -169,8 +168,9 @@ struct AmdImageState {
 };
 
 
-USTATUS findByRange(ParserContext & context, const UINT32 offset, const UINT32 size, const UModelIndex & index,
+USTATUS findByRange(ParserContext & context, const UINT32 base, const UINT32 size, const UModelIndex & index,
                     UModelIndex & found);
+
 // An item of an AMD image to add by its range: what addItem takes but the bytes, which come from the image
 struct AmdItem {
     UINT8 type;

@@ -9,7 +9,7 @@
  THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
  WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
- The file with the keys that Insyde's firmware verifies updates with.
+ Fujitsu's map of the flash.
  */
 
 #include "fujitsu_flash_map.h"
