@@ -106,6 +106,7 @@ The table starts with a header of 18h bytes, then Ch bytes for each entry:
 | BPDT-008 | warning | BPDT partition is located inside another BPDT partition, skipped |
 | BPDT-009 | error | BPDT partition intersects with previous one, skipped |
 | BPDT-010 | warning | BPDT entry of unknown type found |
+| BPDT-011 | error | BPDT partition table checksum is invalid |
 
 BPDT-001 comes from the search in raw areas. A table found there that can't be parsed is RAW-005 in
 [messages.md](../../messages.md).

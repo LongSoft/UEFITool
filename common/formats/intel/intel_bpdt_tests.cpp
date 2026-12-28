@@ -13,6 +13,7 @@
  */
 
 #include <cstddef>
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -93,6 +94,43 @@ TEST_CASE("A partition of a BPDT ends with its contents, and the blank rest of i
         CHECK(model.subtype(padding) == Subtypes::OnePadding);
         CHECK(model.offset(padding) == 0x1800);
         CHECK(model.fullSize(padding) == 0x800);
+    }
+}
+
+TEST_CASE("A wrong checksum of a BPDT of version 2 is an error, and the one of version 1 is only shown")
+{
+    const std::string code = codePartition("NFTP", 2, CPD_EXT_TYPE_IFWI_PARTITION_MANIFEST, 0x1000, 0x1000);
+    const struct {
+        UINT8 version;
+        UINT32 change;
+        const char* info;
+        bool isError;
+    } cases[] = {
+        { BPDT_HEADER_VERSION_2, 0, "h, valid\n", false },
+        { BPDT_HEADER_VERSION_2, 1, "h, invalid, should be ", true },
+        { BPDT_HEADER_VERSION_1, 1, "h\n", false },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string table = bpdtPartition(code);
+        table[offsetof(BPDT_HEADER, HeaderVersion)] = (char)cases[i].version;
+        table[offsetof(BPDT_HEADER, Checksum)] ^= (char)cases[i].change;
+        std::string file = meRegionFile(std::string(0x10, '\xFF'), 0x20).substr(0, 0x1000) + table;
+        file.replace(0x30, 4, "EPP1");
+        put(file, 0x3C, table.size(), 4);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(toBytes(file)) == U_SUCCESS);
+        const UModelIndex index = firstItem(model, Types::BpdtStore);
+        const std::string info = str(model.info(index));
+        const size_t checksum = info.find("\nChecksum: ");
+        REQUIRE(checksum != std::string::npos);
+        // Behind the label and the 8 digits
+        CHECK(info.compare(checksum + 11 + 8, strlen(cases[i].info), cases[i].info) == 0);
+        const std::string text = "BPDT partition table checksum is invalid";
+        CHECK(countMessages(parser, text, index) == (size_t)cases[i].isError);
+        if (cases[i].isError)
+            CHECK(messageLevel(parser, text) == MessageLevels::Error);
     }
 }
 

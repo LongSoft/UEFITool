@@ -117,6 +117,7 @@ IFWI 1.7:
 | IFWI-010 | error | IFWI partition can't fit into the region, truncated | IFWI 1.7 |
 | IFWI-011 | info | IFWI partition is located inside another IFWI partition, skipped | IFWI 1.7 |
 | IFWI-012 | error | IFWI partition intersects with previous one, skipped | IFWI 1.7 |
+| IFWI-013 | error | IFWI 1.7 header checksum is invalid | IFWI 1.7 |
 
 Looking for the layout of an ME region adds ME-003 to ME-006, which are listed with the ME region in
 [messages.md](../../messages.md).

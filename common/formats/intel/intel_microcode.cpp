@@ -115,15 +115,14 @@ static bool readProcessors(const UByteArray & table, INTEL_MICROCODE_EXTENDED_HE
 }
 
 // The checksum of a processor is the one the update would have with that processor in its header, and without this
-// table. The data count the same in all of them, so they are summed up only once
-static UString processorsInfo(const IntelMicrocode & update, const UByteArray & table,
-                              const INTEL_MICROCODE_EXTENDED_HEADER & extendedHeader,
-                              const std::vector<INTEL_MICROCODE_EXTENDED_HEADER_ENTRY> & entries)
+// table. The data count the same in all of them, so they are summed up only once. Returns whether all are valid
+static bool addProcessors(const IntelMicrocode & update, const UByteArray & table,
+                          const INTEL_MICROCODE_EXTENDED_HEADER & extendedHeader,
+                          const std::vector<INTEL_MICROCODE_EXTENDED_HEADER_ENTRY> & entries, ItemInfo & info)
 {
-    ItemInfo info;
     info.number("Extended header entries", extendedHeader.EntryCount);
-    info.checksum("Extended header checksum", extendedHeader.Checksum, extendedHeader.Checksum + checksumOf(table),
-                  8);
+    bool isValid = info.checksum("Extended header checksum", extendedHeader.Checksum,
+                                 extendedHeader.Checksum + checksumOf(table), 8);
 
     const UINT32 dataChecksum = checksumOf(update.bytes.mid(sizeof(update.header), (int)update.dataSize));
     INTEL_MICROCODE_HEADER header = update.header;
@@ -135,6 +134,7 @@ static UString processorsInfo(const IntelMicrocode & update, const UByteArray & 
         header.PlatformIds = entry.PlatformIds;
         const UINT32 checksum =
             dataChecksum + checksumOf(UByteArray(reinterpret_cast<const char*>(&header), sizeof(header)));
+        isValid = isValid && entry.Checksum == checksum;
         if (i >= MAX_LISTED_PROCESSORS) {
             if (entry.Checksum != checksum)
                 invalidUnlisted++;
@@ -149,7 +149,7 @@ static UString processorsInfo(const IntelMicrocode & update, const UByteArray & 
         info.number("Entries not listed", entries.size() - MAX_LISTED_PROCESSORS);
         info.number("  Invalid checksums", invalidUnlisted);
     }
-    return info.below();
+    return isValid;
 }
 
 // The processor in the header and those in the table behind the data
@@ -182,19 +182,20 @@ USTATUS addIntelMicrocode(ParserContext & context, const UByteArray & data, cons
     INTEL_MICROCODE_EXTENDED_HEADER extendedHeader;
     std::vector<INTEL_MICROCODE_EXTENDED_HEADER_ENTRY> entries;
     const bool hasProcessors = readProcessors(table, extendedHeader, entries);
-    UString text = info.lines();
-    if (hasProcessors)
-        text += processorsInfo(update, table, extendedHeader, entries);
+    const bool areProcessorsValid = !hasProcessors || addProcessors(update, table, extendedHeader, entries, info);
 
     const UModelIndex index =
-        context.model->addItem(localOffset, Types::IntelMicrocode, 0, UString("Intel microcode"), UString(), text,
-                               UByteArray(), update.bytes, UByteArray(), parent);
+        context.model->addItem(localOffset, Types::IntelMicrocode, 0, UString("Intel microcode"), UString(),
+                               info.lines(), UByteArray(), update.bytes, UByteArray(), parent);
     if (header.Checksum != checksum)
         context.msgError(MicrocodeMessages::ChecksumInvalid,
                          usprintf("Invalid microcode checksum %08Xh, should be %08Xh", header.Checksum, checksum),
                          index);
     else
         noteIntelProcessors(context, processorsOf(header, entries), index);
+    if (!areProcessorsValid)
+        context.msgError(MicrocodeMessages::ProcessorChecksumInvalid,
+                         UString("Invalid checksum in the extended header of the microcode"), index);
     if (!table.isEmpty() && !hasProcessors)
         context.msgError(MicrocodeMessages::ExtendedHeaderUnknown,
                          usprintf("Extended header of size %Xh (%u) found, but it's damaged or has unknown format",

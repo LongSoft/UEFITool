@@ -275,6 +275,7 @@ enum IfwiMessage {
     V17PartitionTooBig = MessageFormats::Ifwi + 10,
     V17PartitionInsideAnother = MessageFormats::Ifwi + 11,
     V17PartitionsOverlap = MessageFormats::Ifwi + 12,
+    V17ChecksumInvalid = MessageFormats::Ifwi + 13,
 };
 }
 
@@ -291,6 +292,7 @@ enum BpdtMessage {
     PartitionInsideAnother = MessageFormats::Bpdt + 8,
     PartitionsOverlap = MessageFormats::Bpdt + 9,
     EntryTypeUnknown = MessageFormats::Bpdt + 10,
+    ChecksumInvalid = MessageFormats::Bpdt + 11,
 };
 }
 
@@ -324,6 +326,7 @@ enum CpdMessage {
     BootPolicyHashInvalid = MessageFormats::Cpd + 25,
     DefaultFilesHashInvalid = MessageFormats::Cpd + 26,
     VersionChecksumInvalid = MessageFormats::Cpd + 27,
+    ChecksumInvalid = MessageFormats::Cpd + 28,
 };
 }
 

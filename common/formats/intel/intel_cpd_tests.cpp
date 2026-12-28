@@ -91,6 +91,20 @@ static std::string cpdInfo(const std::string & file)
     return str(model.info(table));
 }
 
+// Whether the message on the checksum of the CPD of such a file is there, at the table
+static bool isChecksumReported(const std::string & file)
+{
+    TreeModel model;
+    FfsParser parser(&model);
+    (void)parser.parse(toBytes(file));
+    const std::string text = "CPD partition table checksum is invalid";
+    const size_t count = countMessages(parser, text, firstItem(model, Types::CpdStore));
+    CHECK(messageCount(parser, text) == count);
+    if (count != 0)
+        CHECK(messageLevel(parser, text) == MessageLevels::Error);
+    return count == 1;
+}
+
 TEST_CASE("Metadata without a module is a warning only if it describes one")
 {
     const struct {
@@ -128,20 +142,26 @@ TEST_CASE("The checksum of a CPD header is verified in either version")
 {
     // Version 2 keeps a CRC32 of the header and the entries, with the checksum zeroed
     std::string file = cpdFile(2, 1);
+    put(file, offsetof(CPD_REV2_HEADER, Checksum), 0, 4);
     const size_t tableSize = sizeof(CPD_REV2_HEADER) + sizeof(CPD_ENTRY);
     const UINT32 crc = (UINT32)crc32(0, reinterpret_cast<const UINT8*>(file.data()), (UINT32)tableSize);
     put(file, offsetof(CPD_REV2_HEADER, Checksum), crc, 4);
     CHECK(cpdInfo(file).find(str(usprintf("\nChecksum: %08Xh, valid", crc))) != std::string::npos);
+    CHECK_FALSE(isChecksumReported(file));
     put(file, offsetof(CPD_REV2_HEADER, Checksum), crc ^ 1, 4);
     CHECK(cpdInfo(file).find("\nChecksum: ") != std::string::npos);
     CHECK(cpdInfo(file).find(", invalid, should be ") != std::string::npos);
+    CHECK(isChecksumReported(file));
 
     // Version 1 keeps a checksum8 of the header and the entries, or in some directories of the header alone
     CHECK(cpdInfo(cpdV1File(false)).find(", valid") != std::string::npos);
     CHECK(cpdInfo(cpdV1File(true)).find(", valid") != std::string::npos);
+    CHECK_FALSE(isChecksumReported(cpdV1File(false)));
+    CHECK_FALSE(isChecksumReported(cpdV1File(true)));
     std::string damaged = cpdV1File(false);
     damaged[offsetof(CPD_REV1_HEADER, HeaderChecksum)] ^= 1;
     CHECK(cpdInfo(damaged).find(", invalid, should be ") != std::string::npos);
+    CHECK(isChecksumReported(damaged));
 }
 
 // The file of cpdV1File with version information between the table and the entry

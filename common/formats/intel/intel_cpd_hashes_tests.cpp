@@ -352,7 +352,9 @@ TEST_CASE("A CSE partition hash that matches no known range is not verified when
                                 TCG_HASH_ALGORITHM_ID_SHA256, IntegrityResults::NotVerified,
                                 ranges(0, MANIFEST, manifestEnd(PartitionOptions()), PARTITION_LENGTH)));
         CHECK(partition.covered(partition.module, IntegrityResults::NotVerified));
-        CHECK(partition.parser.getMessages().empty());
+        // The table has a checksum of its own
+        CHECK(partition.parser.getMessages().size() == (size_t)(i == 0));
+        CHECK((messagePosition(partition.parser, CpdMessages::ChecksumInvalid) == 0) == (i == 0));
     }
 }
 
@@ -527,6 +529,7 @@ TEST_CASE("Metadata a CSE manifest lists twice is valid when one of the hashes i
     extension.replace(listed, SHA256_HASH_SIZE, std::string(SHA256_HASH_SIZE, 'h'));
     file.replace(info, extension.size(), extension);
     put(file, sizeof(CPD_REV2_HEADER) + offsetof(CPD_ENTRY, Length), info + extension.size() - MANIFEST, 4);
+    putCpdChecksum(file);
 
     const ParsedPartition first(file);
     CHECK(first.infoHas(first.metadata, "Hash in the manifest: valid\n"));
@@ -824,6 +827,7 @@ static std::string bootPartition(const std::vector<Part> & parts)
         directory += parts[i].second;
     }
     directory.resize(0x1000, '\xFF');
+    putCpdChecksum(directory);
     return splitBootPartition(directory, 0);
 }
 

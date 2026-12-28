@@ -120,7 +120,7 @@ right: version 0100h, type 0, 2 to 256 entries, and no second header among them.
 tables have it wrong, or say that it doesn't count.
 
 The FIT that the pointer leads to is found by its address alone. If it is damaged, its messages are on the item it is
-in.
+in. A wrong checksum of another FIT is only in its info, as the processor doesn't read it.
 
 ## Several manifests of one kind
 

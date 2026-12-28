@@ -268,8 +268,10 @@ USTATUS parseBpdtRegion(ParserContext & context, const UByteArray & region, cons
     tableInfo.hex("Version", ptHeader.HeaderVersion, 2);
     tableInfo.hex("Redundancy flag", ptHeader.RedundancyFlag);
     // What version 1 headers keep in the checksum field is not known, so only its value is shown
+    bool isChecksumValid = true;
     if (ptHeader.HeaderVersion == BPDT_HEADER_VERSION_2)
-        tableInfo.checksum("Checksum", ptHeader.Checksum, bpdtChecksum(region, ptHeader, ptSize), 8);
+        isChecksumValid =
+            tableInfo.checksum("Checksum", ptHeader.Checksum, bpdtChecksum(region, ptHeader, ptSize), 8);
     else
         tableInfo.hex("Checksum", ptHeader.Checksum, 8);
     tableInfo.hex("IFWI version", ptHeader.IfwiVersion);
@@ -278,6 +280,9 @@ USTATUS parseBpdtRegion(ParserContext & context, const UByteArray & region, cons
         usprintf("%u.%u.%u.%u", ptHeader.FitcMajor, ptHeader.FitcMinor, ptHeader.FitcHotfix, ptHeader.FitcBuild));
     index = model->addItem(localOffset, Types::BpdtStore, 0, UString("BPDT partition table"), UString(),
                            tableInfo.lines(), header, body, UByteArray(), parent);
+    if (!isChecksumValid)
+        context.msgError(BpdtMessages::ChecksumInvalid, UString("BPDT partition table checksum is invalid"),
+                         index);
 
     // Adjust offset
     UINT32 offset = sizeof(BPDT_HEADER);

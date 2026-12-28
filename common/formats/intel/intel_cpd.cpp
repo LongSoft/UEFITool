@@ -404,24 +404,24 @@ static bool addVersionInformation(ParserContext & context, const UINT32 localOff
 }
 
 // Version 2 headers keep a CRC32 of the header and the entries with the checksum zeroed, version 1 headers a
-// checksum8 of the same bytes. Some version 1 directories cover the header alone, so that checksum is valid too
-static void addCpdChecksum(ItemInfo & info, const UByteArray & table, const UINT8 headerVersion)
+// checksum8 of the same bytes. Some version 1 directories cover the header alone, so that checksum is valid too.
+// Returns whether it is valid
+static bool addCpdChecksum(ItemInfo & info, const UByteArray & table, const UINT8 headerVersion)
 {
     const ByteReader reader(table);
     if (headerVersion == CPD_HEADER_VERSION_2) {
         CPD_REV2_HEADER header;
         if (!reader.read(0, header))
-            return;
+            return false;
         const UByteArray covered =
             withZeroedField(table, offsetof(CPD_REV2_HEADER, Checksum), sizeof(header.Checksum));
         const UINT8* bytes = reinterpret_cast<const UINT8*>(covered.constData());
-        info.checksum("Checksum", header.Checksum, (UINT32)crc32(0, bytes, (UINT32)covered.size()), 8);
-        return;
+        return info.checksum("Checksum", header.Checksum, (UINT32)crc32(0, bytes, (UINT32)covered.size()), 8);
     }
 
     CPD_REV1_HEADER header;
     if (!reader.read(0, header))
-        return;
+        return false;
     const UByteArray covered =
         withZeroedField(table, offsetof(CPD_REV1_HEADER, HeaderChecksum), sizeof(header.HeaderChecksum));
     const UINT8* bytes = reinterpret_cast<const UINT8*>(covered.constData());
@@ -429,7 +429,7 @@ static void addCpdChecksum(ItemInfo & info, const UByteArray & table, const UINT
     const UINT8 headerAlone = calculateChecksum8(bytes, sizeof(CPD_REV1_HEADER));
     if (header.HeaderChecksum == headerAlone)
         computed = headerAlone;
-    info.checksum("Checksum", header.HeaderChecksum, computed, 2);
+    return info.checksum("Checksum", header.HeaderChecksum, computed, 2);
 }
 
 USTATUS parseCpdRegion(ParserContext & context, const UByteArray & region, const UINT32 localOffset,
@@ -484,9 +484,11 @@ USTATUS parseCpdRegion(ParserContext & context, const UByteArray & region, const
     storeInfo.number("Number of entries", cpdHeader.NumEntries);
     storeInfo.number("Header version", cpdHeader.HeaderVersion);
     storeInfo.number("Entry version", cpdHeader.EntryVersion);
-    addCpdChecksum(storeInfo, region.left(ptSize), cpdHeader.HeaderVersion);
+    const bool isChecksumValid = addCpdChecksum(storeInfo, region.left(ptSize), cpdHeader.HeaderVersion);
     index = model->addItem(localOffset, Types::CpdStore, 0, name, UString(), storeInfo.lines(), header, body,
                            UByteArray(), parent);
+    if (!isChecksumValid)
+        context.msgError(CpdMessages::ChecksumInvalid, UString("CPD partition table checksum is invalid"), index);
 
     // Add partition table entries
     std::vector<CPD_PARTITION_INFO> partitions;

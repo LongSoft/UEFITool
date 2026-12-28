@@ -69,14 +69,18 @@ TEST_CASE("An ME region or update file is parsed as an ME region")
     CHECK(rootSubtype(meRegionFile(std::string(0x10, '\xFF'), 0x20).substr(0x10)) == Subtypes::UefiImage);
 }
 
-// The info of the IFWI 1.7 header of an image
-static std::string ifwi17HeaderInfo(const std::string & image)
+// The info of the IFWI 1.7 header of an image, which has a message when its checksum is wrong
+static std::string ifwi17HeaderInfo(const std::string & image, const bool isInvalid)
 {
     TreeModel model;
     FfsParser parser(&model);
     (void)parser.parse(toBytes(image));
     const UModelIndex header = firstItem(model, Types::IfwiHeader);
     REQUIRE(header.isValid());
+    const std::string text = "IFWI 1.7 header checksum is invalid";
+    CHECK(countMessages(parser, text, header) == (size_t)isInvalid);
+    if (isInvalid)
+        CHECK(messageLevel(parser, text) == MessageLevels::Error);
     return str(model.info(header));
 }
 
@@ -86,15 +90,17 @@ TEST_CASE("The checksum of an IFWI 1.7 header is a CRC32 of HeaderSize bytes beh
     const size_t checksum = region + offsetof(IFWI_17_LAYOUT_HEADER, Checksum);
     const size_t covered = sizeof(IFWI_17_LAYOUT_HEADER) - 0x10;
     std::string image = ifwi17Image(0, false);
+    put(image, checksum, 0, 4);
     const UINT32 crc = (UINT32)crc32(0, reinterpret_cast<const UINT8*>(image.data() + region + 0x10), covered);
     put(image, checksum, crc, 4);
-    CHECK(ifwi17HeaderInfo(image).find(str(usprintf("\nChecksum: %08Xh, valid", crc))) != std::string::npos);
+    const std::string valid = str(usprintf("\nChecksum: %08Xh, valid", crc));
+    CHECK(ifwi17HeaderInfo(image, false).find(valid) != std::string::npos);
     put(image, checksum, crc ^ 1, 4);
-    CHECK(ifwi17HeaderInfo(image).find(", invalid, should be ") != std::string::npos);
+    CHECK(ifwi17HeaderInfo(image, true).find(", invalid, should be ") != std::string::npos);
 
     // A header size that runs past the region leaves the checksum unverified
     put(image, region + offsetof(IFWI_17_LAYOUT_HEADER, HeaderSize), 0xFFFF, 2);
-    CHECK(ifwi17HeaderInfo(image).find(", not verified, header size is invalid") != std::string::npos);
+    CHECK(ifwi17HeaderInfo(image, false).find(", not verified, header size is invalid") != std::string::npos);
 }
 
 // An Intel image whose region of the number given, at 1000h, is an IFWI 1.7 layout. The data partition given is at

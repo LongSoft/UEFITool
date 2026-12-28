@@ -14,6 +14,7 @@
 
 #include "image_helpers.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdlib>
 #include <set>
@@ -2161,6 +2162,22 @@ std::string me6UpdateImageOf(const std::string & ftpr, const std::string & nftp,
     return padTo(updp, 0x1000, '\0') + ftpr + nftp + glut;
 }
 
+void putCpdChecksum(std::string & partition)
+{
+    const size_t entriesSize = (UINT8)partition[offsetof(CPD_REV1_HEADER, NumEntries)] * sizeof(CPD_ENTRY);
+    if (partition[offsetof(CPD_REV1_HEADER, HeaderVersion)] == CPD_HEADER_VERSION_2) {
+        const uInt size = (uInt)std::min(sizeof(CPD_REV2_HEADER) + entriesSize, partition.size());
+        put(partition, offsetof(CPD_REV2_HEADER, Checksum), 0, 4);
+        put(partition, offsetof(CPD_REV2_HEADER, Checksum),
+            (UINT32)crc32(0, reinterpret_cast<const UINT8*>(partition.data()), size), 4);
+        return;
+    }
+    const size_t place = offsetof(CPD_REV1_HEADER, HeaderChecksum);
+    std::string table = partition.substr(0, sizeof(CPD_REV1_HEADER) + entriesSize);
+    putChecksum8(table, place);
+    partition[place] = table[place];
+}
+
 // A file holding one CSE partition: a version 2 CPD named TEST with one entry of 100h bytes at 40h, then FFh
 std::string cpdFile(const UINT8 headerVersion, const UINT32 entries)
 {
@@ -2177,6 +2194,7 @@ std::string cpdFile(const UINT8 headerVersion, const UINT32 entries)
     put(file, entry + offsetof(CPD_ENTRY, Offset), 0x40, 4);
     put(file, entry + offsetof(CPD_ENTRY, Length), 0x100, 4);
     file.replace(0x40, 0x100, std::string(0x100, 'd'));
+    putCpdChecksum(file);
     return file;
 }
 
@@ -2214,6 +2232,7 @@ std::string codePartition(const char* name, const UINT8 headerVersion, const UIN
     put(partition, info + offsetof(CPD_EXT_PARTITION_INFO, ExtensionLength), sizeof(CPD_EXT_PARTITION_INFO), 4);
     partition.replace(info + offsetof(CPD_EXT_PARTITION_INFO, PartitionName), 4, name);
     put(partition, info + offsetof(CPD_EXT_PARTITION_INFO, PartitionLength), partitionLength, 4);
+    putCpdChecksum(partition);
     return partition;
 }
 
@@ -2244,6 +2263,17 @@ std::vector<std::string> regionItems(const std::string & file, TreeModel & model
     return items;
 }
 
+void putBpdtChecksum(std::string & data, const size_t table)
+{
+    // The checksum covers all but the signature
+    const size_t covered = offsetof(BPDT_HEADER, Signature) + 4;
+    const size_t entries = (UINT8)data[table + offsetof(BPDT_HEADER, NumEntries)];
+    const uInt size = (uInt)(sizeof(BPDT_HEADER) + entries * sizeof(BPDT_ENTRY) - covered);
+    put(data, table + offsetof(BPDT_HEADER, Checksum), 0, 4);
+    put(data, table + offsetof(BPDT_HEADER, Checksum),
+        (UINT32)crc32(0, reinterpret_cast<const UINT8*>(data.data()) + table + covered, size), 4);
+}
+
 // A BPDT with one entry, for a code partition of the size given at 1000h
 std::string bpdtPartition(const std::string & partition)
 {
@@ -2257,6 +2287,7 @@ std::string bpdtPartition(const std::string & partition)
     put(data, entry + offsetof(BPDT_ENTRY, Type), BPDT_ENTRY_TYPE_NFTP, 4);
     put(data, entry + offsetof(BPDT_ENTRY, Offset), 0x1000, 4);
     put(data, entry + offsetof(BPDT_ENTRY, Size), partition.size(), 4);
+    putBpdtChecksum(data, 0);
     return data + partition;
 }
 
@@ -2277,6 +2308,11 @@ std::string ifwi17Image(const UINT8 flags, const bool copy)
     put(region, offsetof(IFWI_17_LAYOUT_HEADER, Flags), flags, 1);
     put(region, offsetof(IFWI_17_LAYOUT_HEADER, DataPartition.Offset), 0x1000, 4);
     put(region, offsetof(IFWI_17_LAYOUT_HEADER, DataPartition.Size), 0x4000, 4);
+    // The checksum covers all behind the ROM bypass vector
+    put(region, offsetof(IFWI_17_LAYOUT_HEADER, Checksum),
+        (UINT32)crc32(0, reinterpret_cast<const UINT8*>(region.data()) + 0x10,
+                      sizeof(IFWI_17_LAYOUT_HEADER) - 0x10),
+        4);
     std::string table = meRegionFile(std::string(0x10, '\xFF'), 0x20).substr(0x10, 0x40);
     put(table, offsetof(FPT_HEADER, NumEntries), 2, 4);
     put(table, sizeof(FPT_HEADER) + offsetof(FPT_HEADER_ENTRY, Offset), 0x2000, 4);
@@ -2370,6 +2406,7 @@ std::string cseModuleFile(const std::string & module, const UINT8 compression, c
     put(file, 0x100 + offsetof(CPD_EXT_MODULE_ATTRIBUTES, CompressedSize), module.size(), 4);
     file.replace(0x100 + sizeof(CPD_EXT_MODULE_ATTRIBUTES), hash.size(), hash);
     file.replace(0x200, module.size(), module);
+    putCpdChecksum(file);
     return file;
 }
 
@@ -2661,6 +2698,7 @@ std::string cseHuffmanFile(const std::string & module, const bool me11, const UI
     put(file, entry + offsetof(CPD_ENTRY, Length), size, 4);
     if (!metadata)
         put(file, sizeof(CPD_REV2_HEADER) + sizeof(CPD_ENTRY) + offsetof(CPD_ENTRY, Offset), 0, 4);
+    putCpdChecksum(file);
     return file;
 }
 
@@ -2699,6 +2737,7 @@ std::string obbPartition()
             volumeFiles = files;
         partition += ffsVolume(volumeFiles, sizes[i]);
     }
+    putCpdChecksum(partition);
     return partition;
 }
 

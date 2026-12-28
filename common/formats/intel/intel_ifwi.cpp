@@ -323,23 +323,24 @@ static bool calculateIfwi17Checksum(const UByteArray & data, const IFWI_17_LAYOU
     return true;
 }
 
-static void addIfwi17Checksum(ItemInfo & info, const UByteArray & data, const IFWI_17_LAYOUT_HEADER & header)
+static bool addIfwi17Checksum(ItemInfo & info, const UByteArray & data, const IFWI_17_LAYOUT_HEADER & header)
 {
     UINT32 computed = 0;
     if (calculateIfwi17Checksum(data, header, computed))
-        info.checksum("Checksum", header.Checksum, computed, 8);
-    else
-        info.text("Checksum", usprintf("%08Xh, not verified, header size is invalid", header.Checksum));
+        return info.checksum("Checksum", header.Checksum, computed, 8);
+    info.text("Checksum", usprintf("%08Xh, not verified, header size is invalid", header.Checksum));
+    return true;
 }
 
-// What the fields of an IFWI 1.7 header at the start of the data say, with all its bytes behind it
-static void addIfwi17Fields(ItemInfo & info, const UByteArray & data, const IFWI_17_LAYOUT_HEADER & header,
+// What the fields of an IFWI 1.7 header at the start of the data say, with all its bytes behind it. Returns
+// whether nothing is wrong with the checksum
+static bool addIfwi17Fields(ItemInfo & info, const UByteArray & data, const IFWI_17_LAYOUT_HEADER & header,
                             const UINT32 headerSize)
 {
     info.hex("Header size", header.HeaderSize);
     info.hex("Flags", header.Flags, 2);
     info.hex("Reserved", header.Reserved, 2);
-    addIfwi17Checksum(info, data, header);
+    const bool isChecksumValid = addIfwi17Checksum(info, data, header);
     addIfwiPartitionEntries(info, header.DataPartition, header.BootPartition);
     info.hex("Temp page offset", header.TempPage.Offset);
     info.hex("Temp page size", header.TempPage.Size);
@@ -350,6 +351,7 @@ static void addIfwi17Fields(ItemInfo & info, const UByteArray & data, const IFWI
         info.hex("Error log offset", errorLog.Offset);
         info.hex("Error log size", errorLog.Size);
     }
+    return isChecksumValid;
 }
 
 // Whether the bytes are a header like the first one: the same, or one of its size with a checksum that holds
@@ -404,7 +406,7 @@ static void addIfwi17Backup(ParserContext & context, const UByteArray & region, 
         return;
     ItemInfo info;
     addComparison(info, "Primary", 0, data == region.left(place.Size));
-    addIfwi17Fields(info, data, header, place.Size);
+    (void)addIfwi17Fields(info, data, header, place.Size); // A wrong checksum is the one of the first header too
     (void)context.model->addItem(place.Offset, Types::IfwiHeader, Subtypes::BackupIfwiHeader,
                                  UString("IFWI 1.7 header"), UString(), info.lines(), UByteArray(), data,
                                  UByteArray(), parent);
@@ -444,9 +446,11 @@ static USTATUS parseIfwi17Region(ParserContext & context, const UByteArray & reg
         addComparison(info, "Backup", backupOffset, region.mid(backupOffset, headerSize) == primary);
         partitions.push_back(ifwiPartition(Types::IfwiHeader, 0, backupOffset, headerSize));
     }
-    addIfwi17Fields(info, region, header, headerSize);
+    const bool isChecksumValid = addIfwi17Fields(info, region, header, headerSize);
     index = context.model->addItem(0, Types::IfwiHeader, Subtypes::PrimaryIfwiHeader, UString("IFWI 1.7 header"),
                                    UString(), info.lines(), UByteArray(), primary, UByteArray(), parent);
+    if (!isChecksumValid)
+        context.msgError(IfwiMessages::V17ChecksumInvalid, UString("IFWI 1.7 header checksum is invalid"), index);
 
     const std::vector<IfwiPartitionInfo> map =
         ifwiPartitionMap(context, partitions, headerSize, (UINT32)region.size(), ifwi17Messages, index);

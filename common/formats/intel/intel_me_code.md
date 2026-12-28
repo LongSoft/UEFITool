@@ -155,6 +155,8 @@ all modules are mixed in the data. A chunk that comes more than once is stored o
 - The contents of a partition end behind its last module or the code that the hash in `$MCP` covers, whichever is
   further. The blank space that a partition table reserves behind them [isn't part of the
   partition](intel_fpt.md).
+- A wrong code hash gives no message when a module of the partition is wrong too: programs that clean an ME erase whole
+  modules, and then the hash says nothing new.
 - Huffman modules without a chunk table use the one of the glue partition, and their data end where the next module
   starts. Without either table they stay a padding: the table is what places their data. Their partition keeps the size
   in the partition table.

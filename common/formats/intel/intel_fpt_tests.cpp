@@ -23,6 +23,7 @@
 #include "../../ffsparser.h"
 #include "../../messages.h"
 #include "../../parserinvariants.h"
+#include "../../third-party/zlib/zlib.h"
 #include "../../treemodel.h"
 #include "../../types.h"
 #include "intel_cse_extension.h"
@@ -147,6 +148,51 @@ TEST_CASE("A partition table whose tool version was never written says so")
         else
             versionLine = "\nFITC version: 65535.0.10.1447\n";
         CHECK(info.find(versionLine) != std::string::npos);
+    }
+}
+
+TEST_CASE(
+    "The checksum of an ME partition table is verified in every version, and a wrong one is only in the info")
+{
+    // Bytes of the ROM bypass vector, the header and the entry, and a header length that leaves nothing to check
+    const struct {
+        UINT8 version;
+        UINT8 headerLength;
+        size_t changed;
+        const char* info;
+    } cases[] = {
+        { 0x20, 0x20, 0x2000, "\nChecksum: %02Xh, valid" },
+        { 0x20, 0x20, 0x10 + offsetof(FPT_HEADER, UmaSize), "\nChecksum: %02Xh, invalid, should be " },
+        { 0x20, 0x20, 0x0F, "\nChecksum: %02Xh, valid" },
+        { 0x20, 0x30, 0x2000, "\nChecksum: %02Xh, valid" }, // With the ROM bypass vector in the sum
+        { 0x20, 0x30, 0x10 + offsetof(FPT_HEADER, UmaSize), "\nChecksum: %02Xh, invalid, should be " },
+        { 0x20, 0x1F, 0x2000, "\nChecksum: %02Xh\n" },
+        { 0x20, 0x31, 0x2000, "\nChecksum: %02Xh\n" },
+        { FPT_HEADER_VERSION_21, 0x20, 0x2000, "\nCRC32 checksum: %08Xh, valid" },
+        { FPT_HEADER_VERSION_21, 0x20, 0x30 + 0x1F, "\nCRC32 checksum: %08Xh, invalid, should be " },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const UINT8 usualLength = cases[i].headerLength == 0x30 ? 0x30 : 0x20;
+        std::string file = meRegionFile(std::string(0x10, '\xFF'), usualLength) + '\0';
+        file[0x10 + offsetof(FPT_HEADER, HeaderLength)] = (char)cases[i].headerLength;
+        UINT32 checksum = (UINT8)file[0x10 + offsetof(FPT_HEADER, HeaderChecksum)];
+        if (cases[i].version == FPT_HEADER_VERSION_21) {
+            const size_t place = 0x10 + offsetof(FPT_HEADER_21, HeaderCrc32);
+            file[0x10 + offsetof(FPT_HEADER, HeaderVersion)] = (char)cases[i].version;
+            put(file, place, 0, 4);
+            checksum = (UINT32)crc32(0, reinterpret_cast<const UINT8*>(file.data()) + 0x10,
+                                     sizeof(FPT_HEADER) + sizeof(FPT_HEADER_ENTRY));
+            put(file, place, checksum, 4);
+        }
+        file[cases[i].changed] ^= 1; // The byte behind the region stands for no change
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(toBytes(file.substr(0, 0x2000))) == U_SUCCESS);
+        const UModelIndex table = firstItem(model, Types::FptStore);
+        REQUIRE(table.isValid());
+        CHECK((str(model.info(table)) + "\n").find(str(usprintf(cases[i].info, checksum))) != std::string::npos);
+        CHECK(messageCount(parser, "hecksum") == 0);
     }
 }
 

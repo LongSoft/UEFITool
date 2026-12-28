@@ -442,6 +442,12 @@ std::string me6UpdateImage(const bool glue = false);
 // is empty
 std::string me6UpdateImageOf(const std::string & ftpr, const std::string & nftp, const std::string & glut);
 
+// Makes the checksum of the CPD at the start of a partition right: a CRC32 in version 2, a checksum8 in version 1
+void putCpdChecksum(std::string & partition);
+
+// Makes the checksum of a BPDT of version 2 right, which is at the offset given
+void putBpdtChecksum(std::string & data, const size_t table);
+
 // A file holding one CSE partition: a version 2 CPD named TEST with one entry of 100h bytes at 40h, then FFh
 std::string cpdFile(const UINT8 headerVersion, const UINT32 entries);
 

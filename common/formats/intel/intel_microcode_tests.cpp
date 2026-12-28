@@ -147,6 +147,7 @@ TEST_CASE("The table behind the data of an Intel microcode update names more pro
           != std::string::npos);
     CHECK(info.find("invalid") == std::string::npos);
     CHECK(messageCount(parser, "icrocode") == 0);
+    const std::string text = "Invalid checksum in the extended header of the microcode";
     CHECK(messageCount(parser, "Extended header") == 0);
 
     // A wrong checksum of a processor is shown behind it
@@ -155,18 +156,42 @@ TEST_CASE("The table behind the data of an Intel microcode update names more pro
     FfsParser wrongParser(&wrongModel);
     CHECK(updateInfo(wrongModel, wrongParser, update).find("\nChecksum #2: 12345678h, invalid, should be ")
           != std::string::npos);
+    CHECK(messageCount(wrongParser, text) == 1);
+    CHECK(messageLevel(wrongParser, text) == MessageLevels::Error);
+
+    // So is the one of the table alone, whose reserved bytes no other checksum covers
+    std::string wrongTable = updateWithProcessors(2);
+    const size_t tableChecksum = 0x800 - 2 * 12 - 20 + 4;
+    wrongTable[tableChecksum] ^= 1;
+    TreeModel tableModel;
+    FfsParser tableParser(&tableModel);
+    const std::string tableInfo = updateInfo(tableModel, tableParser, wrongTable);
+    const UINT32 stored = littleEndianValue<UINT32>(reinterpret_cast<const uint8_t*>(&wrongTable[tableChecksum]));
+    CHECK(tableInfo.find(str(usprintf("\nExtended header checksum: %08Xh\n  invalid\n", stored)))
+          != std::string::npos);
+    CHECK(tableInfo.find("\nChecksum #1: ") != std::string::npos);
+    CHECK(messageCount(tableParser, text) == 1);
 }
 
 TEST_CASE("The info of an Intel microcode update lists 16 more processors and counts the rest")
 {
     std::string update = updateWithProcessors(19);
     put(update, 0x800 - 4, 0x12345678, 4);
+    // The checksum of the table and the one of the update are right
+    const size_t tableSize = 20 + 19 * 12;
+    const size_t table = 0x800 - tableSize;
+    put(update, table + 4, 0, 4);
+    put(update, table + 4, checksumOver(update, table, tableSize), 4);
+    put(update, 16, 0, 4);
+    put(update, 16, checksumOver(update, 0, 0x800), 4);
     TreeModel model;
     FfsParser parser(&model);
     const std::string info = updateInfo(model, parser, update);
     CHECK(info.find("\nCPU signature #16: ") != std::string::npos);
     CHECK(info.find("#17") == std::string::npos);
     CHECK(info.find("\nEntries not listed: 3\n  Invalid checksums: 1") != std::string::npos);
+    CHECK(info.find("h, invalid") == std::string::npos);
+    CHECK(messagePosition(parser, MicrocodeMessages::ProcessorChecksumInvalid) >= 0);
 }
 
 TEST_CASE("Data behind an Intel microcode update that is no table of processors is a message")

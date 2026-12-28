@@ -167,6 +167,7 @@ rest is an item of its own in the second part (`SPLIT_ITEM_REST_RECORD`).
 | CPD-021 | warning | IFWI Partition Manifest hash size is ..., maximum allowed is ..., truncated |  |
 | CPD-022 | warning | CPD extension of unknown type ... found |  |
 | CPD-027 | error | Checksum of the CPD version information is invalid | the block was changed or damaged |
+| CPD-028 | error | CPD partition table checksum is invalid |  |
 
 CPD-014 is about a module that is a key file, such as `oem.key`, signed with a leaked key; a leaked key of the
 partition's own manifest is ME-002 in [messages.md](../../messages.md). CPD-021 and CPD-022 come from the

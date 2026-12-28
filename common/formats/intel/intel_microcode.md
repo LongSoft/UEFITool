@@ -76,8 +76,13 @@ Intel's signature is inside the encrypted data, so it can't be verified.
 |--------|-------|---------|---------|
 | UCODE-001 | error | Invalid microcode checksum ..., should be ... | the update was changed, or its checksum is wrong |
 | UCODE-002 | error | Extended header of size ... (...) found, but it's damaged or has unknown format | the bytes behind the data aren't a table of processors |
+| UCODE-003 | error | Invalid checksum in the extended header of the microcode | the one of the table of processors, or of one of the processors |
 
 An update whose sizes contradict each other becomes a padding, with the message RAW-003.
+
+UCODE-001 and UCODE-003 are right for an update that was made useless on purpose. Its processor is changed to one that
+doesn't exist, such as 000C0662h to 00FF0662h, in the header, in the data and in the table, and the checksums stay the
+old ones. With the old number in all three places they are right again.
 
 ## Decisions
 

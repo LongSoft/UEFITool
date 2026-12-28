@@ -27,6 +27,7 @@ namespace MicrocodeMessages {
 enum MicrocodeMessage {
     ChecksumInvalid = MessageFormats::Microcode + 1,
     ExtendedHeaderUnknown = MessageFormats::Microcode + 2,
+    ProcessorChecksumInvalid = MessageFormats::Microcode + 3,
 };
 }
 

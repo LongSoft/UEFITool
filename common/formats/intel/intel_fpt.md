@@ -95,7 +95,8 @@ the entries, 20h bytes each.
 - **ROM bypass vector:** it usually holds ARM code, sometimes zeros. A table at offset 0 has none.
 - **Checksum:** the checksum8 of headers before version 21h covers HeaderLength bytes that end at the end of the
   header, so a length of 30h takes in the ROM bypass vector. Version 21h headers have a CRC32 over the header and
-  the entries, with the CRC field zeroed.
+  the entries, with the CRC field zeroed. A wrong one is only in the info: update files for the ME hold a value
+  that the firmware corrects when it writes the table.
 - **FITC version:** tables written without one have FFFFh in all four fields.
 - **Backup:** in an IFWI 1.7 layout with the redundancy flag, a copy of the table stands 1000h bytes behind it.
   Server firmware keeps one in a partition of its own, FPTB.
