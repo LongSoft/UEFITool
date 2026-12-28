@@ -97,6 +97,8 @@ number of patches can follow.
 - A section that the image doesn't have, and bytes that are nowhere in it, are told in a note. They are no problem,
   as such a list can be for several images. With `2/3` or `all` in the line, the sections have to be there.
 - The checksum of an ACPI or Video BIOS table in the section follows, if it was right before. Older lists that
-  patch the checksum too go on working.
+  patch the checksum too go on working. The same holds after a `replace` of the section's `body`, if it has a table
+  of the same kind at the same place. A checksum of an ACPI table that the change sets to 0 stays 0, as firmware
+  fills it in.
 - As in older versions, a line without a patch is skipped, and so is a patch that begins with something else. The
   others of its line are applied.
