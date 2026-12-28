@@ -106,6 +106,15 @@ UString FindCommand::resultsOf(const PatternFinder & finder, const Output output
     return finder.lines();
 }
 
+// A list that breaks off, as on a full disk, must not look like a whole one
+static bool isOutputWhole(UString & problem)
+{
+    if (std::cout.good())
+        return true;
+    problem = UString("cannot write all results");
+    return false;
+}
+
 USTATUS FindCommand::run(TreeModel* model, const UString & path, UString & problem) const
 {
     PatternFinder finder(model);
@@ -124,6 +133,8 @@ USTATUS FindCommand::run(TreeModel* model, const UString & path, UString & probl
         return U_ITEM_NOT_FOUND;
     }
     std::cout << resultsOf(finder, output).toLocal8Bit() << std::flush;
+    if (!isOutputWhole(problem))
+        return U_FILE_WRITE;
     if (!withDump)
         return U_SUCCESS;
     const USTATUS result = FfsDumper(model).dumpItems(model->index(0, 0), folder, finder.namedItems());
@@ -190,6 +201,8 @@ USTATUS FindCommand::runPatternsFile(PatternFinder & finder, UString & problem) 
             continue;
         std::cout << line << std::endl << searchLine(finder, line, isAnyFound).toLocal8Bit() << std::endl;
     }
+    if (!isOutputWhole(problem))
+        return U_FILE_WRITE;
     if (isAnyFound)
         return U_SUCCESS;
     problem = usprintf("patterns of \"%s\": %s", patternsPath.toLocal8Bit(),

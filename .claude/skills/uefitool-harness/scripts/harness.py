@@ -3199,6 +3199,13 @@ def cmd_cli(a):
                   False)]
         if os.name != 'nt':  # The mode of a folder protects nothing there
             cases.append(('read-only folder', [extract, ro_image, 'dump'], False))
+            # What a closed output does, a full disk does too
+            closed = ['sh', '-c', 'exec "$0" "$@" >&-', extract, typed, 'find']
+            patterns = os.path.join(work, 'closed-patterns.txt')
+            with open(patterns, 'w') as f:
+                f.write('body list text:file\n')
+            cases += [('find: closed output', closed + ['body', 'text:file'], 'cannot write all results'),
+                      ('find: closed output, patterns', closed + ['file', patterns], 'cannot write all results')]
         cases = [c + ({}, None) for c in cases]
         for n, path in enumerate(named, 1):
             is_report = {path + '.report.txt': lambda data: b'33333333-0000-0000-0000-000000000002' in data}
