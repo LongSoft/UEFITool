@@ -1,5 +1,6 @@
 """Tests of harness.py's review helpers over a synthetic corpus and check work dir. Run: harness.py selftest"""
 import argparse
+import atexit
 import contextlib
 import gzip
 import io
@@ -17,9 +18,10 @@ import unittest
 from unittest import mock
 
 # The harness reads its folders from the environment when it is imported
-CORPUS = tempfile.mkdtemp()
-os.environ['UEFITOOL_CORPUS'] = CORPUS
-os.environ['UEFITOOL_BUILDS'] = tempfile.mkdtemp()
+CORPUS, BUILDS = tempfile.mkdtemp(), tempfile.mkdtemp()
+for _folder in (CORPUS, BUILDS):
+    atexit.register(shutil.rmtree, _folder, ignore_errors=True)
+os.environ['UEFITOOL_CORPUS'], os.environ['UEFITOOL_BUILDS'] = CORPUS, BUILDS
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts'))
 import harness  # noqa: E402
 
@@ -932,17 +934,32 @@ class SelfTest(unittest.TestCase):
 
     def test_every_class_with_tests_runs_and_the_tests_are_added_up(self):
         # Two has the tests of One
-        self.assertEqual(harness.run_tests(self.skill(self.TEXT % '1'), 2), (4, []))
+        self.assertEqual(harness.run_tests(self.skill(self.TEXT % '1'), 2), (4, [], {}))
+
+    def test_skipped_tests_are_counted_with_what_they_lack(self):
+        # On a computer without a compiler, the tests that need one looked like those that ran
+        text = (self.TEXT % '1').replace('class Two', "@unittest.skipUnless(None, 'no such program')\nclass Two")
+        text = text.replace('        pass\n', '        self.skipTest("it isn\'t there")\n')
+        self.assertEqual(harness.run_tests(self.skill(text), 2),
+                         (4, [], {'no such program': 2, "it isn't there": 1}))
+        with tempfile.TemporaryDirectory() as repo:
+            shutil.copytree(self.skill(text), os.path.join(repo, '.claude', 'skills', 'one', 'tests'))
+            with contextlib.redirect_stdout(io.StringIO()) as out, self.assertRaises(SystemExit) as end, \
+                    mock.patch.object(harness, 'REPO', repo):
+                harness.cmd_selftest(argparse.Namespace(jobs=2))
+        self.assertEqual(end.exception.code, 0)
+        self.assertRegex(out.getvalue(), r"^one +Ran 4 tests OK, 3 skipped: it isn't there, no such program\n$")
 
     def test_a_failure_is_shown_with_its_class(self):
-        count, failed = harness.run_tests(self.skill(self.TEXT % '2'), 2)
+        count, failed, _ = harness.run_tests(self.skill(self.TEXT % '2'), 2)
         self.assertEqual(count, 4)
         self.assertEqual([name for name, _ in failed], ['test_x.py One', 'test_x.py Two'])
         self.assertIn('2 != 1', failed[0][1])
+        self.assertNotIn('test_b', failed[0][1])
 
     def test_a_file_whose_tests_would_not_run_is_a_failure(self):
         for text in (self.TEXT.split('if __name__')[0] % '1', 'import unittest\n', self.TEXT % '1' + ')'):
-            count, failed = harness.run_tests(self.skill(text), 2)
+            count, failed, _ = harness.run_tests(self.skill(text), 2)
             self.assertEqual((count, [name for name, _ in failed]), (0, ['test_x.py']))
 
 

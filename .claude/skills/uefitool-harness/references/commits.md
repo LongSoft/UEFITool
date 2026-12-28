@@ -160,7 +160,8 @@ holds. An agent's sandbox may refuse writes under the builds folder (`build`, `c
 they can write.
 
 `harness.py selftest` runs the unit tests of every skill's scripts (`<skill>/tests/test_*.py`, synthetic data
-only, no corpus needed). Run it after changing any of them, and add a test for what you changed.
+only, no corpus needed). Run it after changing any of them, and add a test for what you changed. Its last lines
+name what the skipped tests lack, such as a compiler.
 - A lint finding that looks wrong is reproduced in `test_lint.py`, and the lint is fixed, never the code bent
   around it.
 - Before tightening a rule, run a loose scan of the whole tree and keep its hits as test input. Run a new rule

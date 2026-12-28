@@ -3521,23 +3521,31 @@ def test_classes(text):
     return found if 'unittest.main()' in text and found else None
 
 
+# Lines that unittest prints with -v, which alone names the reason of a skipped test
+SKIPPED_TEST = re.compile(r"""\bskipped ('.*'|".*")$""", re.M)
+PASSED_TEST = re.compile(r'^.* \.\.\. ok\n', re.M)
+
+
 def run_tests(folder, jobs):
     """Runs the test classes of a folder, so many at the same time. (how many tests ran, (class, output) of each
-    that failed). A file without a class to run fails too, so that no test is left out unseen"""
-    work, failed, count = [], [], 0
+    that failed, how many were skipped by the reason). A file without a class to run fails too, so that no test is
+    left out unseen"""
+    work, failed, count, skipped = [], [], 0, collections.Counter()
     for name in sorted(f for f in os.listdir(folder) if re.match(r'test_.*\.py$', f)):
         classes = test_classes(read_text(os.path.join(folder, name)))
         if classes is None:
             failed.append((name, 'no class with tests in it can be run by its name\n'))
         work += [(name, one) for one in classes or []]
     with ThreadPoolExecutor(jobs) as pool:
-        runs = pool.map(lambda job: run([sys.executable, '-I', '-B', os.path.join(folder, job[0]), job[1]]), work)
+        runs = pool.map(lambda job: run([sys.executable, '-I', '-B', os.path.join(folder, job[0]), '-v', job[1]]),
+                        work)
         for job, r in zip(work, runs):
             ran = re.search(r'^Ran (\d+) test', r.stderr, re.M)
             count += int(ran.group(1)) if ran else 0
+            skipped.update(ast.literal_eval(reason) for reason in SKIPPED_TEST.findall(r.stderr))
             if r.returncode or not ran:
-                failed.append((' '.join(job), r.stderr))
-    return count, failed
+                failed.append((' '.join(job), PASSED_TEST.sub('', r.stderr)))
+    return count, failed, skipped
 
 
 def cmd_selftest(a):
@@ -3546,8 +3554,9 @@ def cmd_selftest(a):
         tests = os.path.join(skills, skill, 'tests')
         if not os.path.isdir(tests):
             continue
-        count, failed = run_tests(tests, a.jobs)
-        print('%-18s Ran %d tests %s' % (skill, count, 'FAILED' if failed else 'OK'), flush=True)
+        count, failed, skipped = run_tests(tests, a.jobs)
+        left_out = ', %d skipped: %s' % (sum(skipped.values()), ', '.join(sorted(skipped))) if skipped else ''
+        print('%-18s Ran %d tests %s%s' % (skill, count, 'FAILED' if failed else 'OK', left_out), flush=True)
         for name, output in failed:
             print('== %s\n%s' % (name, output))
         bad += bool(failed)
