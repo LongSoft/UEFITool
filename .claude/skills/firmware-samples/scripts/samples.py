@@ -614,7 +614,7 @@ def cmd_pick(a):
     os.makedirs(dest, exist_ok=True)
     sources_path = os.path.join(CORPUS, 'meta', 'projects-picked-sources.json')
     sources = read_json(sources_path) if os.path.exists(sources_path) else []
-    names = {n for n, _ in sources}
+    names = {n.lower() for n, _ in sources}  # Many disks take names that differ in case only for the same one
     # A list picked again, such as after a stop, would copy every file a second time under a hashed name
     copies = collections.defaultdict(list)
     for n, p in sources:
@@ -628,10 +628,10 @@ def cmd_pick(a):
         prefix = re.sub(r'[^A-Za-z0-9._+-]+', '_', sample).strip('_')
         base = re.sub(r'[^A-Za-z0-9._+-]+', '_', os.path.basename(path)).strip('_')
         name = short_name('%s-%s' % (prefix, base))
-        if name in names:
+        if name.lower() in names:
             name = short_name('%s-%s-%s-%s' % (tag, issue, sha256(path)[:8], base))
         shutil.copyfile(path, os.path.join(dest, name))
-        names.add(name)
+        names.add(name.lower())
         sources.append([name, path])
     write_json(sources_path, sources)
     print(len(sources), 'picked files in total')
@@ -661,12 +661,15 @@ def cmd_curate(a):
     # Stale builds would make record refuse after images/ changed, leaving the new images without baselines
     import harness  # noqa: E402
     harness.require_current(corpus_backends(), a.as_built)
-    old = {c['name']: c['sha256'] for c in corpus_images()}
+    records = corpus_images()
+    old = {c['name']: c['sha256'] for c in records}
     manifest = os.path.join(CORPUS, 'meta', 'manifest_projects.json')
     known = {e['path'] for e in read_json(manifest)['entries']} if os.path.exists(manifest) else set()
     r = run([sys.executable, '-I', os.path.join(SCRIPTS, 'unpack.py'), 'downloads/projects-picked',
              'extracted/projects-picked', 'meta/manifest_projects.json'], cwd=CORPUS, timeout=7200)
-    print(r.stdout.strip().splitlines()[-1] if r and r.stdout.strip() else 'unpack.py failed')
+    if not r or r.returncode:
+        sys.exit('unpack.py failed, so nothing was added:\n' + ((r.stdout + r.stderr).strip() if r else 'timeout'))
+    print(r.stdout.strip().splitlines()[-1])
     images, backup = os.path.join(CORPUS, 'images'), os.path.join(CORPUS, 'images.bak')
     os.makedirs(images, exist_ok=True)
     os.rename(images, backup)
@@ -683,10 +686,12 @@ def cmd_curate(a):
     new = {c['name']: c['sha256'] for c in corpus_images()}
     changed = [n for n in old if new.get(n) != old[n]]
     if changed:
-        # An old image lost its name or file: put the old images back and stop
+        # An old image lost its name or file: put the old images and their list back, which the next curate
+        # compares with, and stop
         shutil.rmtree(images)
         os.rename(backup, images)
-        sys.exit('old images renamed or changed, images/ restored (corpus.json is the new one): %s' % changed[:5])
+        write_json(os.path.join(CORPUS, 'corpus.json'), records)
+        sys.exit('old images renamed or changed, images/ and corpus.json restored: %s' % changed[:5])
     shutil.rmtree(backup)
     added = sorted(set(new) - set(old))
     print('%d images, %d new' % (len(new), len(added)))

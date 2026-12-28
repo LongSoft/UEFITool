@@ -103,10 +103,10 @@ A new corpus needs nothing in advance: the steps make `~/UEFITool-corpus` as the
    - A new source tag needs an entry in the corpus's `meta/projects.json`: `samples.py tag TAG DESCRIPTION`. The
      name comes from the first folder of the path that looks like `<tag>-<number>-`, and one with an unknown tag,
      such as your own folder named after a date, is refused.
-6. **Curate:** `samples.py curate`. It stops first when a build the corpus backends run is stale. It rebuilds
-   the manifest and `images/`, then checks every old name still holds the same file; otherwise it restores
-   `images/` and stops. Then it records baselines for the new images on the corpus set's backends, and fails
-   with the names left without baselines when recording does.
+6. **Curate:** `samples.py curate`. It stops first when a build the corpus backends run is stale, or when
+   unpacking fails. It rebuilds the manifest and `images/`, then checks every old name still holds the same file;
+   otherwise it restores `images/` and `corpus.json` and stops. Then it records baselines for the new images on
+   the corpus set's backends, and fails with the names left without baselines when recording does.
    - Stop before this step while a parser change is open: the new baselines would record the unfinished
      change. Curate when the working tree's parser is the committed one.
    - Curate swaps `images/`, so no `check`, `record` or `distill` may run meanwhile.

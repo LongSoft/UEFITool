@@ -13,6 +13,7 @@ import sys
 import tempfile
 import unittest
 import zipfile
+from unittest import mock
 
 # samples.py reads its folders from the environment when it is imported; no unpackers are installed there
 ROOT = tempfile.mkdtemp()
@@ -467,6 +468,67 @@ class Files(unittest.TestCase):
             samples.cmd_curate(argparse.Namespace(as_built=False))
         self.assertEqual(recorded, ['source-18-board-board.bin'])
         self.assertEqual(os.listdir(os.path.join(corpus, 'images')), recorded)
+
+    def own_corpus(self):
+        """A corpus of this test alone, with one image. Curating it asks for no builds and records nothing"""
+        import harness
+        corpus = os.path.join(self.dir, 'corpus')
+        for place, name, value in ((samples, 'CORPUS', corpus), (harness, 'require_current', lambda *args: None),
+                                   (samples, 'record_new', lambda names, as_built=False: None)):
+            patch = mock.patch.object(place, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+        write(os.path.join(corpus, 'meta', 'projects.json'), b'{"source": "Some source"}')
+        self.pick_image(corpus, 'source-19-board-board.bin', 1)
+        self.curate()
+        return corpus
+
+    def pick_image(self, corpus, name, fill):
+        path = os.path.join(corpus, 'downloads', 'projects-picked', name)
+        if os.path.exists(path):
+            os.remove(path)  # The image of the corpus is a link to the same data
+        write(path, bytes(16) + samples.DESCRIPTOR + bytes([fill]) * 0x2000)
+        return path
+
+    def curate(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            samples.cmd_curate(argparse.Namespace(as_built=False))
+
+    def test_an_old_name_with_another_file_stops_every_curate(self):
+        # The second one compared with the list that the first one had left behind, and passed
+        corpus = self.own_corpus()
+        listed = samples.read_json(os.path.join(corpus, 'corpus.json'))
+        self.pick_image(corpus, 'source-19-board-board.bin', 2)
+        for _ in range(2):
+            with self.assertRaisesRegex(SystemExit, "renamed or changed.*source-19-board-board.bin"):
+                self.curate()
+            self.assertEqual(samples.read_json(os.path.join(corpus, 'corpus.json')), listed)
+            image = os.path.join(corpus, 'images', 'source-19-board-board.bin')
+            self.assertEqual(samples.sha256(image), listed[0]['sha256'])
+
+    def test_a_failed_unpacking_stops_the_curate_with_its_reason(self):
+        corpus = self.own_corpus()
+        os.chmod(self.pick_image(corpus, 'source-20-board-board.bin', 2), 0)
+        with self.assertRaisesRegex(SystemExit, r'(?s)unpack\.py failed.*Permission denied.*source-20-board'):
+            self.curate()
+        self.assertEqual(os.listdir(os.path.join(corpus, 'images')), ['source-19-board-board.bin'])
+
+    def test_pick_keeps_two_files_whose_names_differ_in_case_only(self):
+        # Many disks take both names for one file, and the second image was written over the first
+        paths = [os.path.join(self.dir, 'source-21-board', *parts) for parts in (('a', 'BIOS.BIN'),
+                                                                                 ('b', 'bios.bin'))]
+        for path in paths:
+            write(path, path.encode())
+        corpus, listing = self.own_corpus(), os.path.join(self.dir, 'list.txt')
+        samples.write_list(listing, paths)
+        with contextlib.redirect_stdout(io.StringIO()):
+            samples.cmd_pick(argparse.Namespace(list=listing, again=False))
+        picked = samples.read_json(os.path.join(corpus, 'meta', 'projects-picked-sources.json'))
+        self.assertEqual([p for _, p in picked], paths)
+        self.assertEqual(len({n.lower() for n, _ in picked}), 2)
+        for name, path in picked:
+            self.assertEqual(samples.sha256(os.path.join(corpus, 'downloads', 'projects-picked', name)),
+                             samples.sha256(path))
 
     def test_curate_names_the_new_files_that_it_left_out(self):
         output = ('left out: downloads/projects-picked/old.bin (no firmware signature)\n'
