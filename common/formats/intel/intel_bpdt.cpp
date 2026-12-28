@@ -144,7 +144,7 @@ UINT32 bpdtStoreSize(RawAreaSearch & search, const UINT32 offset)
         return 0;
 
     // Check NumEntries to be sane
-    if (bpdtHeader.NumEntries > 0x100)
+    if (bpdtHeader.NumEntries > BPDT_MAX_ENTRIES)
         return 0;
 
     // Check HeaderVersion to be 1
@@ -173,8 +173,8 @@ UINT32 bpdtStoreSize(RawAreaSearch & search, const UINT32 offset)
     if (sizeCandidate == 0 || sizeCandidate > restSize) {
         if (!search.placeOnly)
             search.context.msgError(BpdtMessages::StoreSizeInvalid,
-                                    usprintf("Invalid BpdtStore size (sizeCandidate = %" PRIX64
-                                             "h, restSize = %Xh)",
+                                    usprintf("BPDT has an invalid size: its partitions end at %" PRIX64
+                                             "h, and %Xh bytes are left",
                                              sizeCandidate, restSize),
                                     search.index);
         return 0;
@@ -189,13 +189,6 @@ static void parseBpdtPartition(ParserContext & context, const UByteArray & parti
                                const UModelIndex & partitionIndex,
                                std::vector<SplitPartitionPart>* splitPartitions)
 {
-    if (entry.Type == BPDT_ENTRY_TYPE_S_BPDT && !context.nestedTooDeep(partitionIndex)) {
-        UModelIndex sbpdtIndex;
-        UString sbpdtVersion;
-        parseBpdtRegion(context, partition, 0, entry.Offset, partitionIndex, sbpdtIndex, sbpdtVersion,
-                        splitPartitions);
-    }
-
     UINT32 partitionSignature = 0;
     (void)ByteReader(partition).read(0, partitionSignature);
     SplitPartitionPart splitPartition;
@@ -210,12 +203,14 @@ static void parseBpdtPartition(ParserContext & context, const UByteArray & parti
         UModelIndex cpdIndex;
         parseCpdRegion(context, partition, 0, partitionIndex, cpdIndex);
     }
-    // EFW and SOC ESE package partitions, and some of unknown type, hold a BPDT of their own with offsets from
-    // their start
-    else if (entry.Type != BPDT_ENTRY_TYPE_S_BPDT && isBpdt && !context.nestedTooDeep(partitionIndex)) {
+    // The offsets in a secondary BPDT count from the start of the table that lists it. EFW and SOC ESE package
+    // partitions, and some of unknown type, hold a BPDT of their own with offsets from their start
+    else if (isBpdt && !context.nestedTooDeep(partitionIndex)) {
+        const UINT32 offsetFixup = entry.Type == BPDT_ENTRY_TYPE_S_BPDT ? (UINT32)entry.Offset : 0;
         UModelIndex nestedIndex;
         UString nestedVersion;
-        parseBpdtRegion(context, partition, 0, 0, partitionIndex, nestedIndex, nestedVersion, splitPartitions);
+        parseBpdtRegion(context, partition, 0, offsetFixup, partitionIndex, nestedIndex, nestedVersion,
+                        splitPartitions);
     }
     // The second part of a split sub-partition goes on where the first part, listed in another BPDT, stops, so its
     // modules can't be placed from here. Volumes in it, like the NVRAM of an OBB, are found
@@ -244,7 +239,7 @@ USTATUS parseBpdtRegion(ParserContext & context, const UByteArray & region, cons
     }
 
     // Check numEntries to be sane
-    if (ptHeader.NumEntries >= 0x100) {
+    if (ptHeader.NumEntries > BPDT_MAX_ENTRIES) {
         context.msgError(BpdtMessages::TooManyEntries, UString("Too many BPDT partition table entries"), parent);
         return U_INVALID_ME_PARTITION_TABLE;
     }

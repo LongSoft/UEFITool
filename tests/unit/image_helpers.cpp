@@ -1232,6 +1232,37 @@ int messagePosition(const FfsParser & parser, const UINT32 number)
     return -1;
 }
 
+std::string messagesAbout(const FfsParser & parser, const UModelIndex & index)
+{
+    const std::vector<Message> messages = parser.getMessages();
+    std::string lines;
+    for (size_t i = 0; i < messages.size(); i++) {
+        if (messages[i].index == index)
+            lines += str(messageNumberToUString(messages[i].number)
+                         + UString(" ")
+                         + messageLevelToUString(messages[i].level)
+                         + UString("\n"));
+    }
+    return lines;
+}
+
+std::vector<UModelIndex> itemsWithMessage(const FfsParser & parser, const UINT32 number)
+{
+    std::vector<UModelIndex> items;
+    const std::vector<Message> messages = parser.getMessages();
+    for (size_t i = 0; i < messages.size(); i++) {
+        if (messages[i].number != number)
+            continue;
+        // Its row can have changed since the message was added, as items were added in front of it
+        const UModelIndex & index = messages[i].index;
+        if (index.isValid())
+            items.push_back(static_cast<const TreeModel*>(index.model())->updatedIndex(&index));
+        else
+            items.push_back(index);
+    }
+    return items;
+}
+
 std::vector<PIN_RECORD> pinsOf(const TreeModel & model, const UModelIndex & index)
 {
     std::vector<PIN_RECORD> pins;

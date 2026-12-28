@@ -21,6 +21,7 @@
 #include "../../../tests/unit/unit_tests.h"
 #include "../../ffsparser.h"
 #include "../../messages.h"
+#include "../../parserinvariants.h"
 #include "../../treemodel.h"
 #include "../../types.h"
 #include "intel_bpdt.h"
@@ -162,6 +163,7 @@ TEST_CASE("A table in a raw area whose partition ends past the data is no BPDT t
     // The one partition of the table runs past the 2000h bytes of data, at 1000h and at FFFFF000h, where its end
     // fits only when the offset and the size are added in 32 bits
     const UINT32 offsets[] = { 0x1000, 0xFFFFF000 };
+    const char* const ends[] = { "3000h", "100001000h" };
     for (size_t i = 0; i < 2; i++) {
         CAPTURE(i);
         std::string data = splitBootPartition(std::string(0x1000, 'x'), 0);
@@ -172,7 +174,99 @@ TEST_CASE("A table in a raw area whose partition ends past the data is no BPDT t
         // Data with nothing in it is not found to be an image
         (void)parser.parse(toBytes(data));
         CHECK(countItems(model, Types::BpdtStore) == 0);
-        CHECK(messagePosition(parser, BpdtMessages::StoreSizeInvalid) >= 0);
+        const int position = messagePosition(parser, BpdtMessages::StoreSizeInvalid);
+        REQUIRE(position >= 0);
+        CHECK(str(parser.getMessages()[position].text)
+              == std::string("BPDT has an invalid size: its partitions end at ")
+                  + ends[i]
+                  + ", and 2000h bytes are left");
+    }
+}
+
+// An ME region file whose partition EPP1 has a BPDT with one entry of a type
+static std::string bpdtFile(const std::string & partition, const UINT32 type)
+{
+    std::string file = meRegionFile(std::string(0x10, '\xFF'), 0x20).substr(0, 0x1000) + bpdtPartition(partition);
+    file.replace(0x30, 4, "EPP1");
+    put(file, 0x3C, 0x1000 + partition.size(), 4);
+    put(file, 0x1018, type, 4);
+    putBpdtChecksum(file, 0x1000);
+    return file;
+}
+
+TEST_CASE("A secondary BPDT is parsed as what its signature says")
+{
+    // The offsets of a secondary BPDT count from the table that lists it
+    std::string secondary = bpdtPartition(std::string(0x1000, 's'));
+    put(secondary, sizeof(BPDT_HEADER) + offsetof(BPDT_ENTRY, Offset), 0x2000, 4);
+    putBpdtChecksum(secondary, 0);
+    const std::string code = codePartition("NFTP", 2, CPD_EXT_TYPE_USER_INFO, 0x1000, 0x1000);
+    const struct {
+        std::string partition;
+        int tables;
+        int directories;
+    } cases[] = {
+        { secondary, 2, 0 },
+        { code, 1, 1 },
+        { std::string(0x1000, 'x'), 1, 0 },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const UByteArray image = toBytes(bpdtFile(cases[i].partition, BPDT_ENTRY_TYPE_S_BPDT));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(countItems(model, Types::BpdtStore) == cases[i].tables);
+        CHECK(countItems(model, Types::CpdStore) == cases[i].directories);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        CHECK_FALSE(hasMessage(parser, "BPDT"));
+    }
+}
+
+TEST_CASE("A BPDT has 100h entries at most, wherever it is")
+{
+    for (UINT32 count = BPDT_MAX_ENTRIES; count <= BPDT_MAX_ENTRIES + 1; count++) {
+        CAPTURE(count);
+        // All entries but the first one lead nowhere
+        std::string data = splitBootPartition(std::string(0x1000, 'x'), 0);
+        const size_t used = sizeof(BPDT_HEADER) + sizeof(BPDT_ENTRY);
+        data.insert(used, std::string(0x1000 * 2, '\0'));
+        put(data, offsetof(BPDT_HEADER, NumEntries), count, 2);
+        put(data, sizeof(BPDT_HEADER) + offsetof(BPDT_ENTRY, Offset), 0x3000, 4);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(toBytes(data + ffsVolume(std::vector<std::string>()))) == U_SUCCESS);
+        // The region that the table and its partitions are in is one, too
+        const int stores = count == BPDT_MAX_ENTRIES ? 2 : 0;
+        const int entries = count == BPDT_MAX_ENTRIES ? BPDT_MAX_ENTRIES : 0;
+        CHECK(countItems(model, Types::BpdtStore) == stores);
+        CHECK(countItems(model, Types::BpdtEntry) == entries);
+        CHECK_FALSE(hasMessage(parser, "BPDT"));
+    }
+}
+
+TEST_CASE("A BPDT in a raw area whose partitions end in front of the end of its table is an error")
+{
+    // The one partition ends in front of the end of the table, or right there
+    const UINT32 tableSize = sizeof(BPDT_HEADER) + sizeof(BPDT_ENTRY);
+    for (UINT32 size = tableSize - 1; size <= tableSize; size++) {
+        CAPTURE(size);
+        std::string table = bpdtPartition("").substr(0, tableSize);
+        put(table, offsetof(BPDT_HEADER, HeaderVersion), BPDT_HEADER_VERSION_1, 1);
+        put(table, sizeof(BPDT_HEADER) + offsetof(BPDT_ENTRY, Offset), 1, 4);
+        put(table, sizeof(BPDT_HEADER) + offsetof(BPDT_ENTRY, Size), size - 1, 4);
+        const UByteArray image = toBytes(ffsVolume(std::vector<std::string>()) + table + std::string(0x40, 'x'));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        const UModelIndex store = firstItem(model, Types::BpdtStore);
+        REQUIRE(store.isValid());
+        CHECK(model.fullSize(store) == size);
+        const bool isCut = size < tableSize;
+        CHECK(itemsWithMessage(parser, RawAreaMessages::BpdtStoreFailed)
+              == std::vector<UModelIndex>((size_t)isCut, model.index(0, 0)));
+        CHECK((model.rowCount(store) == 0) == isCut);
+        CHECK(ParserInvariants(&model).verify(image).empty());
     }
 }
 

@@ -96,7 +96,7 @@ The table starts with a header of 18h bytes, then Ch bytes for each entry:
 
 | Number | Level | Message |
 |---|---|---|
-| BPDT-001 | error | Invalid BpdtStore size (sizeCandidate = ..., restSize = ...) |
+| BPDT-001 | error | BPDT has an invalid size: its partitions end at ..., and ... bytes are left |
 | BPDT-002 | error | BPDT region too small to fit BPDT partition table header |
 | BPDT-003 | error | Too many BPDT partition table entries |
 | BPDT-004 | error | BPDT region too small to fit BPDT partition table |

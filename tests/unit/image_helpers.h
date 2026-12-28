@@ -296,6 +296,11 @@ std::string uefiCapsule(const std::string & guid, const UINT32 flags, const std:
 int messageLevel(const FfsParser & parser, const std::string & text);
 // Where the first message with the number stands in the list, or -1
 int messagePosition(const FfsParser & parser, const UINT32 number);
+// The number and level of each message about the item, such as "FPT-005 error", one per line. For an invalid
+// index, those of the messages about no item
+std::string messagesAbout(const FfsParser & parser, const UModelIndex & index);
+// The items that the messages with the number are about, in the order of the messages
+std::vector<UModelIndex> itemsWithMessage(const FfsParser & parser, const UINT32 number);
 
 std::vector<PIN_RECORD> pinsOf(const TreeModel & model, const UModelIndex & index);
 size_t countPins(const TreeModel & model, const UModelIndex & index = UModelIndex());
