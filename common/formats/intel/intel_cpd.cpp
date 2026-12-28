@@ -36,6 +36,10 @@
 // CPD partition info
 typedef struct CPD_PARTITION_INFO_ {
     CPD_ENTRY ptEntry = { };
+    // Where it is. The offset of an entry has 25 bits, but a padding can start behind what they reach, and the
+    // length of an entry isn't always the one in the image
+    UINT32 offset = 0;
+    UINT32 length = 0;
     UINT8 type = 0;
     bool hasMetaData = false;
     UINT32 tableLength = 0;    // As the partition table gives it, which is the unpacked size of a Huffman module
@@ -44,7 +48,7 @@ typedef struct CPD_PARTITION_INFO_ {
     UModelIndex index;
     friend bool operator<(const struct CPD_PARTITION_INFO_ & lhs, const struct CPD_PARTITION_INFO_ & rhs)
     {
-        return lhs.ptEntry.Offset.Offset < rhs.ptEntry.Offset.Offset;
+        return lhs.offset < rhs.offset;
     }
 } CPD_PARTITION_INFO;
 
@@ -512,6 +516,8 @@ USTATUS parseCpdRegion(ParserContext & context, const UByteArray & region, const
             CPD_PARTITION_INFO partition;
             partition.type = Types::CpdPartition;
             partition.ptEntry = cpdEntry;
+            partition.offset = cpdEntry.Offset.Offset;
+            partition.length = cpdEntry.Length;
             partition.tableLength = cpdEntry.Length;
             partition.index = entryIndex;
             partition.hasMetaData = false;
@@ -537,7 +543,7 @@ USTATUS parseCpdRegion(ParserContext & context, const UByteArray & region, const
     if (uFromLatin1(reinterpret_cast<const char*>(partitions[0].ptEntry.EntryName),
                     sizeof(partitions[0].ptEntry.EntryName))
             .endsWith(".man"))
-        (void)reader.read(partitions[0].ptEntry.Offset.Offset, manifest);
+        (void)reader.read(partitions[0].offset, manifest);
 
     // The lengths of Huffman compressed partitions are those of their unpacked data, so the metadata entries that
     // follow the manifest give the ones in the image. Code partitions are looked up by name, the first one in
@@ -559,7 +565,7 @@ USTATUS parseCpdRegion(ParserContext & context, const UByteArray & region, const
             // No need to parse further, all metadata partitions are parsed
             break;
         }
-        if ((UINT64)region.size() <= partitions[i].ptEntry.Offset.Offset) {
+        if ((UINT64)region.size() <= partitions[i].offset) {
             break;
         }
 
@@ -577,16 +583,16 @@ USTATUS parseCpdRegion(ParserContext & context, const UByteArray & region, const
             const size_t j = found->second;
             // Found it, update its Length if needed
             if (partitions[j].ptEntry.Offset.HuffmanCompressed) {
-                partitions[j].ptEntry.Length = length;
+                partitions[j].length = length;
             }
-            else if (length != UINT32_MAX && partitions[j].ptEntry.Length != length) {
+            else if (length != UINT32_MAX && partitions[j].length != length) {
                 context.msgError(
                     CpdMessages::SizeDiffersFromMetadata,
                     usprintf("Partition size mismatch between partition table (%Xh) and partition metadata "
                              "(%Xh)",
-                             partitions[j].ptEntry.Length, length),
+                             partitions[j].length, length),
                     partitions[j].index);
-                partitions[j].ptEntry.Length = length; // Believe metadata
+                partitions[j].length = length; // Believe metadata
             }
             partitions[j].hasMetaData = true;
             partitions[j].attributes = attributes;
@@ -610,7 +616,7 @@ USTATUS parseCpdRegion(ParserContext & context, const UByteArray & region, const
         CPD_PARTITION_INFO & partition = partitions[i];
 
         // Check intersection with the partition table header
-        if (partition.ptEntry.Offset.Offset < ptSize) {
+        if (partition.offset < ptSize) {
             context.msgError(CpdMessages::PartitionOverlapsTable,
                              UString("CPD partition has intersection with CPD partition table, skipped"),
                              partition.index);
@@ -618,8 +624,8 @@ USTATUS parseCpdRegion(ParserContext & context, const UByteArray & region, const
         }
 
         // Check that the partition is fully present in the image
-        if ((UINT64)partition.ptEntry.Offset.Offset + (UINT64)partition.ptEntry.Length > (UINT64)region.size()) {
-            if ((UINT64)partition.ptEntry.Offset.Offset >= (UINT64)region.size()) {
+        if ((UINT64)partition.offset + (UINT64)partition.length > (UINT64)region.size()) {
+            if ((UINT64)partition.offset >= (UINT64)region.size()) {
                 context.msgError(CpdMessages::PartitionOutsideImage,
                                  UString("CPD partition is located outside of the opened image, skipped"),
                                  partition.index);
@@ -629,33 +635,31 @@ USTATUS parseCpdRegion(ParserContext & context, const UByteArray & region, const
                 context.msgInfo(CpdMessages::CompressedWithoutMetadata,
                                 usprintf("CPD partition is compressed and has no metadata, so only its unpacked "
                                          "length %Xh is known, which doesn't fit into its region",
-                                         (UINT32)partition.ptEntry.Length),
+                                         (UINT32)partition.length),
                                 partition.index);
             }
             else {
                 context.msgError(CpdMessages::PartitionTooBig,
                                  UString("CPD partition can't fit into its region, truncated"), partition.index);
             }
-            partition.ptEntry.Length = (UINT32)region.size() - (UINT32)partition.ptEntry.Offset.Offset;
+            partition.length = (UINT32)region.size() - (UINT32)partition.offset;
         }
 
         // Check for intersection with the previous partition
         UINT32 previousPartitionEnd = ptSize;
         if (!consistent.empty())
-            previousPartitionEnd = consistent.back().ptEntry.Offset.Offset + consistent.back().ptEntry.Length;
-        if (partition.ptEntry.Offset.Offset < previousPartitionEnd) {
+            previousPartitionEnd = consistent.back().offset + consistent.back().length;
+        if (partition.offset < previousPartitionEnd) {
             // A compressed partition without metadata has no known length, it ends where this one starts. Every
             // such partition does, so this is no news worth a message
             CPD_PARTITION_INFO & previous = consistent.back();
             if (!previous.hasMetaData && previous.ptEntry.Offset.HuffmanCompressed) {
-                previous.ptEntry.Length =
-                    (UINT32)partition.ptEntry.Offset.Offset - (UINT32)previous.ptEntry.Offset.Offset;
+                previous.length = (UINT32)partition.offset - (UINT32)previous.offset;
             }
             // Check if the partition is located inside the previous one
-            else if (partition.ptEntry.Offset.Offset + partition.ptEntry.Length <= previousPartitionEnd) {
+            else if (partition.offset + partition.length <= previousPartitionEnd) {
                 // An entry for the very same bytes is a second name for them, which the table shows
-                if (partition.ptEntry.Offset.Offset != previous.ptEntry.Offset.Offset
-                    || partition.ptEntry.Length != previous.ptEntry.Length)
+                if (partition.offset != previous.offset || partition.length != previous.length)
                     context.msgWarning(CpdMessages::PartitionInsideAnother,
                                        UString("CPD partition is located inside another CPD partition, skipped"),
                                        partition.index);
@@ -668,10 +672,10 @@ USTATUS parseCpdRegion(ParserContext & context, const UByteArray & region, const
             }
         }
         // Check for padding between the previous partition and this one
-        else if (partition.ptEntry.Offset.Offset > previousPartitionEnd) {
+        else if (partition.offset > previousPartitionEnd) {
             CPD_PARTITION_INFO padding = { };
-            padding.ptEntry.Offset.Offset = previousPartitionEnd;
-            padding.ptEntry.Length = partition.ptEntry.Offset.Offset - previousPartitionEnd;
+            padding.offset = previousPartitionEnd;
+            padding.length = partition.offset - previousPartitionEnd;
             padding.type = Types::Padding;
             consistent.push_back(padding);
         }
@@ -682,30 +686,29 @@ USTATUS parseCpdRegion(ParserContext & context, const UByteArray & region, const
     // Without any valid partition, the rest of the region after the partition table becomes a single padding
     CPD_PARTITION_INFO padding = { };
     if (partitions.empty()) {
-        padding.ptEntry.Offset.Offset = ptSize;
-        padding.ptEntry.Length = ptSize < (UINT32)region.size() ? (UINT32)region.size() - ptSize : 0;
+        padding.offset = ptSize;
+        padding.length = ptSize < (UINT32)region.size() ? (UINT32)region.size() - ptSize : 0;
         padding.type = Types::Padding;
         partitions.push_back(padding);
     }
     // Check for padding after the last partition
-    if ((UINT64)partitions.back().ptEntry.Offset.Offset + (UINT64)partitions.back().ptEntry.Length
-        < (UINT64)region.size()) {
-        padding.ptEntry.Offset.Offset = partitions.back().ptEntry.Offset.Offset + partitions.back().ptEntry.Length;
-        padding.ptEntry.Length = (UINT32)region.size() - padding.ptEntry.Offset.Offset;
+    if ((UINT64)partitions.back().offset + (UINT64)partitions.back().length < (UINT64)region.size()) {
+        padding.offset = partitions.back().offset + partitions.back().length;
+        padding.length = (UINT32)region.size() - padding.offset;
         padding.type = Types::Padding;
         partitions.push_back(padding);
     }
 
     // A padding across the cut of a split partition becomes one in each part
     for (size_t i = 0; i < partitions.size(); i++) {
-        const UINT32 start = partitions[i].ptEntry.Offset.Offset;
-        const UINT32 length = partitions[i].ptEntry.Length;
+        const UINT32 start = partitions[i].offset;
+        const UINT32 length = partitions[i].length;
         if (partitions[i].type == Types::Padding
             && start < firstPartSize
             && (UINT64)start + length > firstPartSize) {
-            partitions[i].ptEntry.Length = firstPartSize - start;
-            padding.ptEntry.Offset.Offset = firstPartSize;
-            padding.ptEntry.Length = length - partitions[i].ptEntry.Length;
+            partitions[i].length = firstPartSize - start;
+            padding.offset = firstPartSize;
+            padding.length = length - partitions[i].length;
             padding.type = Types::Padding;
             partitions.insert(partitions.begin() + i + 1, padding);
             break;
@@ -720,11 +723,11 @@ USTATUS parseCpdRegion(ParserContext & context, const UByteArray & region, const
         directory.restBase = model->base(secondPart) + model->headerSize(secondPart);
     for (size_t i = 0; i < partitions.size(); i++) {
         // The items behind the cut of a split partition go into its second part
-        const UINT32 start = partitions[i].ptEntry.Offset.Offset;
+        const UINT32 start = partitions[i].offset;
         const bool inSecondPart = start >= firstPartSize;
         const UModelIndex & partParent = inSecondPart ? secondPart : parent;
         const UINT32 partOffset = inSecondPart ? start - firstPartSize : localOffset + start;
-        const UByteArray partition = region.mid(start, partitions[i].ptEntry.Length);
+        const UByteArray partition = region.mid(start, partitions[i].length);
         if (partitions[i].type == Types::Padding) {
             if (!addVersionInformation(context, partOffset, partition, partParent))
                 addPadding(model, partOffset, partition, partParent);
@@ -798,7 +801,7 @@ USTATUS parseCpdRegion(ParserContext & context, const UByteArray & region, const
                 info.phrases("Signing key is leaked", leakedKey);
 
             // An entry across the cut of a split partition has its bytes up to there as body
-            const bool isCut = !inSecondPart && (UINT64)start + partitions[i].ptEntry.Length > firstPartSize;
+            const bool isCut = !inSecondPart && (UINT64)start + partitions[i].length > firstPartSize;
             const UByteArray body = isCut ? partition.left(firstPartSize - start) : partition;
             const UModelIndex codeIndex =
                 model->addItem(partOffset, Types::CpdPartition, Subtypes::CodeCpdPartition, name, UString(),

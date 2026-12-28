@@ -623,6 +623,27 @@ TEST_CASE("The metadata of a code partition is read until its entries name far m
     }
 }
 
+TEST_CASE("A padding behind the first 32 MB of a CSE partition is where it is")
+{
+    const size_t moduleEnd = 0x2001000;
+    std::string file = cpdFile(2, 1);
+    const size_t entry = sizeof(CPD_REV2_HEADER);
+    put(file, entry + offsetof(CPD_ENTRY, Offset), 0x1FFF000, 4);
+    put(file, entry + offsetof(CPD_ENTRY, Length), moduleEnd - 0x1FFF000, 4);
+    file.resize(moduleEnd, 'm');
+    file += std::string(0x1000, 'p');
+    const UByteArray image = toBytes(file);
+    TreeModel model;
+    FfsParser parser(&model);
+    (void)parser.parse(image);
+    const UModelIndex root = model.index(0, 0);
+    const UModelIndex last = model.index(model.rowCount(root) - 1, 0, root);
+    CHECK(model.type(last) == Types::Padding);
+    CHECK(model.base(last) == moduleEnd);
+    CHECK(model.fullSize(last) == 0x1000);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
 TEST_SUITE_END();
 
 }
