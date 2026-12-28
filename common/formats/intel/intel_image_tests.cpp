@@ -142,6 +142,31 @@ TEST_CASE("A GbE region cut short before its MAC address and version is an item 
     CHECK(items[3] == "GbE region 3000h 5h, missing FFBh (4091)");
 }
 
+TEST_CASE("An erased GbE region says that it is empty, and has neither a MAC address nor a version")
+{
+    std::vector<std::vector<UINT16>> regions;
+    regions.push_back(region(Subtypes::BiosRegion, 1, 1));
+    regions.push_back(region(Subtypes::GbeRegion, 2, 2));
+    const std::string start = intelDescriptor(regions) + ffsVolume(std::vector<std::string>(), 0x1000);
+    std::string settings(0x1000, '\xFF');
+    settings.replace(0, 6, "\x02\x11\x22\x33\x44\x55");
+    settings.replace(10, 2, std::string("\x34\x12", 2));
+    const std::string contents[] = { std::string(0x1000, '\xFF'), settings };
+    for (int i = 0; i < 2; i++) {
+        CAPTURE(i);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(toBytes(start + contents[i])) == U_SUCCESS);
+        const UModelIndex root = model.index(0, 0);
+        const UModelIndex gbe = model.index(model.rowCount(root) - 1, 0, root);
+        REQUIRE(model.subtype(gbe) == Subtypes::GbeRegion);
+        const std::string info = str(model.info(gbe));
+        CHECK((info.find("State: empty (FFh)") != std::string::npos) == (i == 0));
+        CHECK((info.find("MAC: 02:11:22:33:44:55\nVersion: ") != std::string::npos) == (i == 1));
+        CHECK((info.find("Version") != std::string::npos) == (i == 1));
+    }
+}
+
 TEST_CASE("The messages about regions behind the end of an Intel image are about the image item")
 {
     // The image ends 5 bytes into the GbE region in block 3, and the PDR region in block 4 is wholly behind it

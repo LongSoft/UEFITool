@@ -51,10 +51,11 @@ static USTATUS parseGbeRegion(ParserContext & context, const UByteArray & gbe, c
     // A region cut short by the end of the image can end before its MAC address and version, and is an item all
     // the same, so that its bytes and what is missing of it stay in the tree
     ItemInfo info;
+    const bool empty = addEmptyState(info, gbe);
     const ByteReader reader(gbe);
     GBE_MAC_ADDRESS mac;
     GBE_VERSION version;
-    if (reader.read(0, mac) && reader.read(GBE_VERSION_OFFSET, version)) {
+    if (!empty && reader.read(0, mac) && reader.read(GBE_VERSION_OFFSET, version)) {
         info.text("MAC",
                   usprintf("%02X:%02X:%02X:%02X:%02X:%02X", mac.vendor[0], mac.vendor[1], mac.vendor[2],
                            mac.device[0], mac.device[1], mac.device[2]));
