@@ -182,6 +182,8 @@ TEST_CASE("Without changes every item has its line, which looks like the item")
               == image.model.data(image.model.index(image.file('A').row(), column, image.file('A').parent()),
                                   Qt::DisplayRole));
     CHECK(shown.view.headerData(TreeColumns::Name, Qt::Horizontal, Qt::DisplayRole).toString() == "Name");
+    // Text, not bytes in the encoding of the system, which the view would take for UTF-8
+    CHECK(shown.view.data(shown.view.index(0, 0), Qt::DisplayRole).userType() == QMetaType::QString);
     CHECK(shown.view.changesAt(line).empty());
     CHECK(shown.view.changesAt(QModelIndex()).empty());
     CHECK_FALSE(shown.view.isInserted(QModelIndex()));

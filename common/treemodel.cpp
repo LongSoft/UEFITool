@@ -25,12 +25,12 @@ QVariant TreeModel::data(const UModelIndex & index, int role) const
     TreeItem* item = static_cast<TreeItem*>(index.internalPointer());
 
     if (role == Qt::DisplayRole)
-        return item->data(index.column()).toLocal8Bit();
+        return item->data(index.column());
     if (role == Qt::UserRole)
-        return item->info().toLocal8Bit();
+        return item->info();
     const bool asksForWords = role == Qt::ToolTipRole || role == Qt::AccessibleTextRole;
     if (asksForWords && index.column() == TreeColumns::Coverage)
-        return coverageToUString(item->coverage(), item->coverageResult(), item->coverageKind()).toLocal8Bit();
+        return coverageToUString(item->coverage(), item->coverageResult(), item->coverageKind());
 
     return QVariant();
 }
