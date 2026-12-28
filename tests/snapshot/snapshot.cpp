@@ -658,6 +658,7 @@ static bool writeUnpacked(const TreeModel & model, const UModelIndex & index, co
         const UByteArray data = model.uncompressedData(index);
         std::ofstream f((dir + "/" + path(index) + ".bin").c_str(), std::ios::binary | std::ios::trunc);
         f.write(data.constData(), data.size());
+        f.close(); // Writes the rest of the buffer, which can fail as well
         if (!f)
             return false;
     }
@@ -836,6 +837,7 @@ static bool writeFile(const std::string & filePath, const std::string & text)
 {
     std::ofstream file(filePath.c_str(), std::ios::binary | std::ios::trunc);
     file << text;
+    file.close(); // Writes the rest of the buffer, which can fail as well
     if (!file)
         std::cerr << "Can't write " << filePath << std::endl;
     return !file.fail();

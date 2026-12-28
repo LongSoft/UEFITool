@@ -112,6 +112,7 @@ int main(int argc, char* argv[])
     }
     std::ofstream f(outPath.c_str(), std::ios::binary | std::ios::trunc);
     f << out.str();
+    f.close(); // Writes the rest of the buffer, which can fail as well
     if (!f) {
         std::cerr << "Can't write " << outPath << std::endl;
         return 2;

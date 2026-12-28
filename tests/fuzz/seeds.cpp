@@ -42,6 +42,7 @@ struct SeedOutput {
     std::set<UINT32> seen;
     std::map<UINT8, int> written;
     int total;
+    int notWritten;
 };
 
 static bool hasChildOfType(const TreeModel & model, const UModelIndex & index, UINT8 type)
@@ -112,6 +113,11 @@ static void writeSeed(SeedOutput & output, const UByteArray & seed, const UINT8 
     snprintf(name, sizeof(name), "/%s-%08X.bin", kind, crc);
     std::ofstream f((output.dir + name).c_str(), std::ios::binary);
     f.write(seed.constData(), seed.size());
+    f.close(); // Writes the rest of the buffer, which can fail as well
+    if (!f) {
+        output.notWritten++;
+        return;
+    }
     output.written[type]++;
     output.total++;
 }
@@ -195,9 +201,11 @@ int main(int argc, char* argv[])
     output.maxSize = 256 * 1024;
     output.maxPerType = INT32_MAX;
     output.total = 0;
+    output.notWritten = 0;
     SeedTarget target = ImageTarget;
     int first = 1;
-    for (; first + 1 < argc && argv[first][0] == '-'; first += 2) {
+    bool isKnown = true;
+    for (; isKnown && first + 1 < argc && argv[first][0] == '-'; first += 2) {
         const std::string option = argv[first];
         const std::string value = argv[first + 1];
         if (option == "-o")
@@ -206,25 +214,33 @@ int main(int argc, char* argv[])
             output.maxSize = (size_t)strtoul(value.c_str(), NULL, 0);
         else if (option == "--per-type")
             output.maxPerType = atoi(value.c_str());
+        else if (option == "--target" && value == "image")
+            target = ImageTarget;
         else if (option == "--target" && value == "nvram")
             target = NvramTarget;
         else if (option == "--target" && value == "me")
             target = MeTarget;
         else if (option == "--target" && value == "fit")
             target = FitTarget;
+        else
+            isKnown = false;
     }
-    if (output.dir.empty() || first >= argc) {
+    if (!isKnown || output.dir.empty() || first >= argc || argv[first][0] == '-') {
         std::cerr
             << "Usage: uefitool_seeds -o dir [--target image|nvram|me|fit] [--max-size bytes]"
             << " [--per-type count] image..."
             << std::endl;
         return 2;
     }
+    bool allRead = true;
     for (int i = first; i < argc; i++) {
         std::ifstream in(argv[i], std::ios::binary);
         std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-        if (bytes.empty() || bytes.size() > (size_t)INT32_MAX)
+        if (bytes.empty() || bytes.size() > (size_t)INT32_MAX) {
+            std::cerr << "Not readable, empty or too large: " << argv[i] << std::endl;
+            allRead = false;
             continue;
+        }
         const UByteArray image(bytes.data(), (int32_t)bytes.size());
         if (target == FitTarget) {
             writeSeed(output, fitSeed(image), Types::IntelFit, "FIT");
@@ -237,5 +253,7 @@ int main(int argc, char* argv[])
             walk(model, model.index(r, 0), target, output);
     }
     std::cout << output.total << " seeds written to " << output.dir << std::endl;
-    return 0;
+    if (output.notWritten > 0)
+        std::cerr << "Can't write " << output.notWritten << " seeds to " << output.dir << std::endl;
+    return allRead && output.notWritten == 0 ? 0 : 1;
 }
