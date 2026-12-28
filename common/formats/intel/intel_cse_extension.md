@@ -53,6 +53,7 @@ The info of an extension starts with its type, then its own fields:
 Type: 16h
 Partition name: RBEP
 Partition length: 23000h
+...
 Instance ID: 1h
 Hash algorithm: 2h
 Hash size: 20h
@@ -91,6 +92,7 @@ type.
 ## Decisions
 
 - Extensions of unknown types are items with the type in their name, so their bytes are still shown.
+- At most 4096 entries of an extension are items. The rest is padding.
 
 ## For the image builder
 

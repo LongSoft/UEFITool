@@ -23,6 +23,7 @@
 #include "../../parserinvariants.h"
 #include "../../treemodel.h"
 #include "../../types.h"
+#include "intel_cpd.h"
 #include "intel_cse_extension.h"
 #include "intel_me_manifest.h"
 
@@ -99,6 +100,32 @@ TEST_CASE("A port ID list has a count and as many port IDs, which are items, and
     const std::vector<Message> messages = parser.getMessages();
     for (size_t i = 0; i < messages.size(); i++)
         CHECK(messages[i].number != CpdMessages::ExtensionTypeUnknown);
+}
+
+TEST_CASE("Only so many entries of an extension are items, and the rest is padding")
+{
+    const size_t manifestStart = 0x40;
+    const size_t extension = manifestStart + sizeof(CPD_MANIFEST_HEADER) + 0x10;
+    const UINT32 extra = 6;
+    const size_t size = sizeof(CPD_EXT_PROCESS_ATTRIBUTES) + (MAX_CPD_EXTENSION_ENTRIES + extra) * sizeof(UINT16);
+    const size_t end = extension + size;
+    std::string partition = codePartition("FTPR", 2, CPD_EXT_TYPE_PROCESS_ATTRIBUTES, 0, 0x4000);
+    partition.replace(extension + 8, size - 8, std::string(size - 8, '\x01'));
+    put(partition, extension + offsetof(CPD_EXT_PROCESS_ATTRIBUTES, ExtensionLength), size, 4);
+    put(partition, manifestStart + offsetof(CPD_MANIFEST_HEADER, Size), (end - manifestStart) / 4, 4);
+    put(partition, sizeof(CPD_REV2_HEADER) + offsetof(CPD_ENTRY, Length), end - manifestStart, 4);
+    putCpdChecksum(partition);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(toBytes(partition)) == U_SUCCESS);
+    CHECK(ParserInvariants(&model).verify(toBytes(partition)).empty());
+    const UModelIndex attributes = itemNamed(model, UString("Process Attributes"));
+    REQUIRE(attributes.isValid());
+    REQUIRE(model.rowCount(attributes) == MAX_CPD_EXTENSION_ENTRIES + 1);
+    CHECK(str(model.name(model.index(MAX_CPD_EXTENSION_ENTRIES - 1, 0, attributes))) == "Group 101h");
+    const UModelIndex rest = model.index(MAX_CPD_EXTENSION_ENTRIES, 0, attributes);
+    CHECK(model.type(rest) == Types::Padding);
+    CHECK(model.fullSize(rest) == extra * sizeof(UINT16));
 }
 
 TEST_CASE("An extension of an unknown type is an item named by its type, with a warning")

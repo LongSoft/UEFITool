@@ -538,6 +538,9 @@ typedef struct CPD_EXT_SPS_PLATFORM_ID_ {
 // Restore previous packing rules
 #pragma pack(pop)
 
+// Real extensions have up to about a hundred. The smallest ones have 2 bytes, and an item for each takes much more
+#define MAX_CPD_EXTENSION_ENTRIES 4096
+
 // The name of an extension type, which for two types depends on whether the extension is in a metadata entry;
 // an empty name means the type is unknown
 UString cpdExtensionTypeToUstring(const UINT32 type, const bool inMetadata);

@@ -931,7 +931,7 @@ static USTATUS parseCpdExtensionEntries(ParserContext & context, const UModelInd
     const UINT32 headerSize = (UINT32)header.size();
     const UINT32 bodySize = (UINT32)body.size();
     UINT32 offset = 0;
-    for (UINT32 number = 0; offset < bodySize; number++) {
+    for (UINT32 number = 0; offset < bodySize && number < MAX_CPD_EXTENSION_ENTRIES; number++) {
         UString name;
         ItemInfo info;
         const UINT32 entrySize = cpdExtensionEntry(type, inMetadata, header, body, offset, number, name, info);
