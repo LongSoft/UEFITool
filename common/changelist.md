@@ -66,6 +66,8 @@ moved, together with it. A file that is there already stays as it is, and the ne
 
 - Several items can fit. Then the line has to say which one it means: `2/3` is the second one of three, in the order
   of the tree, and `all` is every one of them. With another number of items than the line says, nothing is changed.
+- The items of all lines are looked for in the image as it was before the first change, so no line moves the place or
+  the path that a later one names.
 - `at` finds each item that begins at the offset. An item and the first one in it can begin at the same one.
 - GUID `18` also finds a freeform section with that GUID of its own, in any file.
 - `at` and `item` name a place, which holds something else in another image. So they need an `image` line,
