@@ -29,7 +29,8 @@ INCLUDE(${COMMON}/sources.cmake)
 # The image builder too, which not every program has
 LIST(APPEND COMMON_SOURCES ${COMMON_BUILDER_SOURCES})
 
-ADD_LIBRARY(uefitool_common STATIC ${COMMON_SOURCES})
+# LzmaCompress packs the images the tests make, no program needs it
+ADD_LIBRARY(uefitool_common STATIC ${COMMON_SOURCES} ${COMMON}/third-party/LZMA/LzmaCompress.c)
 # The warnings qmake turns on by default, so every build shows a new warning, not only the qmake one
 IF(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
   TARGET_COMPILE_OPTIONS(uefitool_common PUBLIC -Wall -Wextra)
@@ -75,11 +76,10 @@ IF(UEFITOOL_TESTS_SANITIZE)
   TARGET_COMPILE_OPTIONS(uefitool_common PUBLIC ${SAN_FLAGS})
   TARGET_LINK_OPTIONS(uefitool_common PUBLIC ${SAN_FLAGS})
   # The vendored LZMA SDK loads and stores unaligned words on purpose on CPUs that allow it and has no switch to
-  # stop that. Its encoder, built only for the split-code fuzz target, also works out a position slot from a match
-  # distance of 0 with undefined operations, and reads the slot only for long distances
-  SET_SOURCE_FILES_PROPERTIES(${COMMON}/third-party/LZMA/SDK/C/Bra.c ${COMMON}/third-party/LZMA/SDK/C/Bra86.c
-                              ${COMMON}/third-party/LZMA/SDK/C/CpuArch.c ${COMMON}/third-party/LZMA/SDK/C/LzmaDec.c
-                              ${COMMON}/third-party/LZMA/SDK/C/LzFind.c
+  # stop that. Its encoder also works out a position slot from a match distance of 0 with undefined operations, and
+  # reads the slot only for long distances
+  SET_SOURCE_FILES_PROPERTIES(${COMMON}/third-party/LZMA/SDK/C/Bra86.c ${COMMON}/third-party/LZMA/SDK/C/CpuArch.c
+                              ${COMMON}/third-party/LZMA/SDK/C/LzmaDec.c ${COMMON}/third-party/LZMA/SDK/C/LzFind.c
                               PROPERTIES COMPILE_OPTIONS -fno-sanitize=alignment)
   SET_SOURCE_FILES_PROPERTIES(${COMMON}/third-party/LZMA/SDK/C/LzmaEnc.c
                               PROPERTIES COMPILE_OPTIONS -fno-sanitize=undefined)
@@ -131,10 +131,6 @@ IF(UEFITOOL_TESTS_FUZZ)
                              DOCTEST_CONFIG_ASSERTS_RETURN_VALUES)
   TARGET_LINK_LIBRARIES(uefitool_changelist_fuzzer PRIVATE uefitool_common)
   TARGET_LINK_OPTIONS(uefitool_changelist_fuzzer PRIVATE -fsanitize=fuzzer)
-  # The split-code target packs an input with the image builder's LZMA encoder when it saves it as an image
-  SET(LZMA_ENCODER_SOURCES ${COMMON_BUILDER_SOURCES})
-  LIST(FILTER LZMA_ENCODER_SOURCES INCLUDE REGEX "/LZMA/")
-  TARGET_SOURCES(uefitool_splitcode_fuzzer PRIVATE ${LZMA_ENCODER_SOURCES})
   # Replays the regression and crafted inputs through the fuzz target, which shows reads of uninitialized fields
   ENABLE_TESTING()
   FIND_PACKAGE(Python3 3.9 COMPONENTS Interpreter)

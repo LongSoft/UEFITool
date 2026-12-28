@@ -255,7 +255,6 @@ HEADERS += uefitool.h \
  ../common/formats/uefi/uefi_volume_entry.h \
  ../common/formats/uefi/uefi_vss.h \
  ../common/treemodel.h \
- ../common/third-party/LZMA/LzmaCompress.h \
  ../common/third-party/LZMA/LzmaDecompress.h \
  ../common/compression/cheapest_way.h \
  ../common/compression/deflate_tight.h \
@@ -627,10 +626,8 @@ SOURCES += uefitool_main.cpp \
  ../common/third-party/libwebp/src/utils/rescaler_utils.c \
  ../common/third-party/libwebp/src/utils/thread_utils.c \
  ../common/third-party/libwebp/src/utils/utils.c \
- ../common/third-party/LZMA/LzmaCompress.c \
  ../common/third-party/LZMA/LzmaDecompress.c \
  ../common/third-party/LZMA/SDK/C/CpuArch.c \
- ../common/third-party/LZMA/SDK/C/Bra.c \
  ../common/third-party/LZMA/SDK/C/Bra86.c \
  ../common/third-party/LZMA/SDK/C/LzFind.c \
  ../common/third-party/LZMA/SDK/C/LzmaDec.c \

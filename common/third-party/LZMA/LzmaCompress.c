@@ -73,9 +73,9 @@ LzmaCompress (
     SizeT propsSize = LZMA_PROPS_SIZE;
     SizeT destLen = SourceSize + SourceSize / 3 + 128;
 
-    if (*DestinationSize < (UINT32)destLen)
+    if (*DestinationSize < (UINT32)(destLen + LZMA_HEADER_SIZE))
     {
-        *DestinationSize = (UINT32)destLen;
+        *DestinationSize = (UINT32)(destLen + LZMA_HEADER_SIZE);
         return EFI_BUFFER_TOO_SMALL;
     }
 

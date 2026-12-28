@@ -92,8 +92,9 @@ Only the GUI and the tests link the library, so its files are in a list of their
 
 - **`SDK/C/LzmaEnc.h`:** `Z7_ST` is defined, which leaves out the threads of the encoder.
 
-`LzmaDecompress` and `LzmaCompress` are the calls the engine makes. They began as EDK2's `LzmaCustomDecompressLib`
-and BaseTools' `LzmaCompress`, and differ from them in this:
+`LzmaDecompress` is the call the engine makes, and `LzmaCompress` that of the unit tests and fuzzers, which alone
+compile it: the image builder calls the encoder of the SDK itself. They began as EDK2's `LzmaCustomDecompressLib` and
+BaseTools' `LzmaCompress`, and differ from them in this:
 - **Memory:** the decoder allocates what it needs, so there is no scratch buffer to pass in.
 - **Sizes:** a stream no longer than its header is refused, and so is an unpacked size above 4 GB.
 - **Bounds:** the parameters say how large their buffers are (`common/bounds_safety.h`).

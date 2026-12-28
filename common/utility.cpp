@@ -25,7 +25,6 @@
 #include "crypto/sm3.h"
 #include "compression/intel_split_code.h"
 #include "compression/tiano.h"
-#include "third-party/LZMA/LzmaCompress.h"
 #include "third-party/LZMA/LzmaDecompress.h"
 #include "third-party/csehuffman/csehuffmantables.h"
 #include "third-party/mehuffman/mehuffmantables.h"

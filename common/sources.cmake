@@ -215,7 +215,6 @@ SET(COMMON_SOURCES
  third-party/zstd/decompress/zstd_decompress.c
  third-party/zstd/decompress/zstd_decompress_block.c
  third-party/LZMA/LzmaDecompress.c
- third-party/LZMA/SDK/C/Bra.c
  third-party/LZMA/SDK/C/Bra86.c
  third-party/LZMA/SDK/C/CpuArch.c
  third-party/LZMA/SDK/C/LzmaDec.c
@@ -289,7 +288,6 @@ SET(COMMON_BUILDER_SOURCES
  startorder.cpp
  volumeversion.cpp
  fileorder.cpp
- third-party/LZMA/LzmaCompress.c
  third-party/LZMA/SDK/C/LzFind.c
  third-party/LZMA/SDK/C/LzmaEnc.c
  third-party/brotli/enc/backward_references.c
