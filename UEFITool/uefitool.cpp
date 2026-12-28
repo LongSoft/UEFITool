@@ -1260,7 +1260,11 @@ void UEFITool::openImageFileInNewWindow()
         tr("BIOS image files (*.rom *.bin *.cap *.scap *.bio *.fd *.wph *.dec);;All files (*)"));
     if (path.trimmed().isEmpty())
         return;
-    QProcess::startDetached(currentProgramPath, QStringList(path));
+    // An update can have moved the program away while it runs
+    if (!QProcess::startDetached(currentProgramPath, QStringList(path))) {
+        const QString text = tr("Can't start %1").arg(QDir::toNativeSeparators(currentProgramPath));
+        QMessageBox::critical(this, tr("Opening in new window failed"), text, QMessageBox::Ok);
+    }
 }
 
 void UEFITool::openRecentImageFile()

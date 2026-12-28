@@ -2197,6 +2197,14 @@ SCENARIOS = {
         tell clipboard
           > clipboard: Hex pattern*
         '''),
+    'a program that is gone': (files_of_volume, '''
+        program gone
+        do actionOpenImageFileInNewWindow
+        file image.bin
+        tell dialog
+          > dialog: message | Can't start */gone | OK*
+        answer OK
+        '''),
     'a file without firmware after an image': (files_of_volume, '''
         open image.bin
         write text.txt no firmware

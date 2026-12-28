@@ -37,6 +37,7 @@
 //   await FILE                  waits until another program has written a file
 //   tell field FIELD            prints the text of a field of the dialog in front
 //   program-extract             makes UEFIExtract the program that opens an image in a new window
+//   program FILE                makes another file that program, also one that isn't there
 //   needs-screen WIDTH HEIGHT   ends the scenario here if the screen has less room for a window
 //   sweep [keys]                takes every action that isn't gray, from its menu or by its keys, with the same
 //                               item selected, and closes what it opens. Prints the gray ones and which keys fail
@@ -311,6 +312,8 @@ private:
             return await(rest);
         else if (step == "program-extract")
             window.setProgramPath(QString::fromLocal8Bit(qgetenv("UEFIEXTRACT")));
+        else if (step == "program")
+            window.setProgramPath(QDir::current().absoluteFilePath(rest));
         else if (step == "needs-screen")
             endWithoutRoom(rest.section(' ', 0, 0).toInt(), rest.section(' ', 1).toInt());
         else if (step == "file")
