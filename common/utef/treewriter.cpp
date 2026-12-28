@@ -229,6 +229,9 @@ JsonObject UtefTreeWriter::lineOf(const Walk & walked, const Item & item, const 
         line.object("continues", utefPointer(model, split->second.start));
     if (model.address(index) != NO_ITEM_ADDRESS)
         line.text("address", utefHex(model.address(index)));
+    UINT32 cpuId = 0;
+    if (microcodeCpuIdOf(model, index, cpuId))
+        line.text("microcode", utefHex(cpuId));
     addCoverage(line, index);
     line.list("place", utefRanges(place));
     if (hasInfo)

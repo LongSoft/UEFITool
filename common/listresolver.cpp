@@ -26,6 +26,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "records.h"
 #include "types.h"
 #include "utef/limits.h"
+#include "utef/places.h"
 #include "utility.h"
 
 static bool isFileWithGuid(const TreeModel & model, const UModelIndex & index, const EFI_GUID & guid)

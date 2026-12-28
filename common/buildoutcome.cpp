@@ -22,7 +22,6 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "builderfields.h"
 #include "bytereader.h"
 #include "compression/lz4.h"
-#include "formats/amd/amd_microcode.h"
 #include "formats/controllers/microchip_manifest.h"
 #include "formats/coreboot/coreboot_cbfs.h"
 #include "formats/coreboot/coreboot_vboot.h"
@@ -50,6 +49,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "renewedhashes.h"
 #include "treecomparison.h"
 #include "types.h"
+#include "utef/places.h"
 #include "utility.h"
 #include "volumeversion.h"
 
@@ -124,23 +124,6 @@ UString nameOf(const TreeModel & model, const UModelIndex & index)
     if (model.type(index) == Types::Section && file.isValid())
         name += UString(" of ") + nameOf(model, file);
     return name;
-}
-
-bool microcodeCpuIdOf(const TreeModel & model, const UModelIndex & index, UINT32 & cpuId)
-{
-    // The header is the beginning of the item's body
-    const UByteArray update = model.body(index);
-    INTEL_MICROCODE_HEADER intelHeader = { };
-    AMD_MICROCODE_HEADER amdHeader = { };
-    if (model.type(index) == Types::IntelMicrocode && ByteReader(update).read(0, intelHeader)) {
-        cpuId = intelHeader.ProcessorSignature;
-        return true;
-    }
-    if (model.type(index) == Types::AmdMicrocode && ByteReader(update).read(0, amdHeader)) {
-        cpuId = amdHeader.ProcessorSignature;
-        return true;
-    }
-    return false;
 }
 
 bool isBesideUpdate(const TreeModel & model, const ItemInsertion & insertion)

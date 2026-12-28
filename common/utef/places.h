@@ -47,6 +47,10 @@ ItemPlace placeOf(const TreeModel & model, const UModelIndex & index);
 // freeform section. Returns false for every other item
 bool guidOfItem(const TreeModel & model, const UModelIndex & index, EFI_GUID & guid);
 
+// The CPU ID that the header of a microcode update names, in the short form for AMD's, as the tree shows it.
+// Returns false for any other item
+bool microcodeCpuIdOf(const TreeModel & model, const UModelIndex & index, UINT32 & cpuId);
+
 // What a line that points to an item says about it
 struct ItemPointer {
     ItemPlace place;

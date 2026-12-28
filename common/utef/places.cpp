@@ -15,6 +15,9 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
 #include <cstring>
 
+#include "../bytereader.h"
+#include "../formats/amd/amd_microcode.h"
+#include "../formats/intel/intel_microcode.h"
 #include "../records.h"
 #include "../types.h"
 
@@ -81,6 +84,23 @@ bool guidOfItem(const TreeModel & model, const UModelIndex & index, EFI_GUID & g
     else
         return false;
     return true;
+}
+
+bool microcodeCpuIdOf(const TreeModel & model, const UModelIndex & index, UINT32 & cpuId)
+{
+    // The header is the beginning of the item's body
+    const UByteArray update = model.body(index);
+    INTEL_MICROCODE_HEADER intelHeader = { };
+    AMD_MICROCODE_HEADER amdHeader = { };
+    if (model.type(index) == Types::IntelMicrocode && ByteReader(update).read(0, intelHeader)) {
+        cpuId = intelHeader.ProcessorSignature;
+        return true;
+    }
+    if (model.type(index) == Types::AmdMicrocode && ByteReader(update).read(0, amdHeader)) {
+        cpuId = amdHeader.ProcessorSignature;
+        return true;
+    }
+    return false;
 }
 
 ItemPointer pointerTo(const TreeModel & model, const UModelIndex & index)

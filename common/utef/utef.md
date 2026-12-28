@@ -169,6 +169,7 @@ whole image: its `path` is `"0"`, its `at` is 0, and it has no `packing`, `inner
 | `image_ranges` | one or two `{"at","size"}` in the image, for an item in joined data, see below |
 | `continues` | for the rest of an item whose data is joined: an object that [points](#pointing-to-an-item) to that item |
 | `address` | where the processor sees its first byte. Only if it has one address from the start on |
+| `microcode` | the CPU ID that the header of a microcode update names, such as `"0x906ea"`. Only for `intel-microcode` and `amd-microcode`, and then always |
 | `coverage` | what hashes and signatures cover of it: `amount` is `partial` or `full`, `by` is `hash` or `signature`, and `result` is the worst one: `invalid`, then `not-verified`, then `valid`. Of equal results a signature comes first, then what covers all of it |
 | `info` | the text of the information panel, if it was asked for |
 
@@ -301,9 +302,12 @@ The `item` of a change is one of these:
 | GUID type | `{"guid","number"}`: a section by its type, such as 16 for a PE32 image, in the file with this GUID, however deep. Or a freeform section, 24, with this GUID of its own |
 | `volume` GUID | `{"volume"}`: a volume whose extended header has this GUID |
 | `region` name | `{"region"}`, with the fixed name of the subtype |
-| `microcode` CPU ID | `{"microcode"}`, such as `"0x906ea"` |
+| `microcode` CPU ID | `{"microcode"}`: an update with this CPU ID in its field `microcode`, such as `"0x906ea"` |
 | `at` address, `item` path | an object that [points to an item](#pointing-to-an-item). The list has to name its `image` then |
 
+- **`microcode`** of an update of AMD has the short form of the CPU ID, such as `"0xa210"`. A change can also have the
+  long one, `"0xa20f10"`, and means the same. The other processors that an update of Intel is for, in the table
+  behind its data, don't count.
 - **`which`** goes with all but the last one: `"2/3"` for the second one of three, or `"all"`. Without it exactly
   one item has to fit. With another number of items than the one behind `/`, or with none, the whole list is
   refused.

@@ -12,6 +12,7 @@
  Tests of writing the tree of an image as UTEF.
  */
 
+#include <cstddef>
 #include <fstream>
 #include <iterator>
 #include <map>
@@ -19,10 +20,12 @@
 #include <string>
 #include <vector>
 
+#include "../../common/formats/amd/amd_microcode.h"
 #include "../../common/types.h"
 #include "../../common/utef/json.h"
 #include "../../common/utef/lines.h"
 #include "../../common/utef/treewriter.h"
+#include "image_helpers.h"
 #include "parsed_image.h"
 #include "unit_tests.h"
 
@@ -362,6 +365,49 @@ TEST_CASE("addresses and coverage are told in fixed words")
         UtefTreeWriter(image, "UEFIExtract", "0.42.0").write(out, NULL);
         CHECK(out.str().find(cases[i].text) != std::string::npos);
         CHECK(out.str().find("\"address\":\"0xfff0b760\"") != std::string::npos);
+    }
+}
+
+TEST_CASE("microcode updates name the processor they are for")
+{
+    TreeModel model;
+    const UModelIndex root = model.addItem(0, Types::Image, Subtypes::UefiImage, UString("image"), UString(),
+                                           UString(), UByteArray(), UByteArray(0x1000, 'a'), UByteArray());
+    const std::string intel = microcodeFor(0x906EA, 0x400);
+    std::string amd(0x400, '\0');
+    put(amd, offsetof(AMD_MICROCODE_HEADER, ProcessorSignature), 0xA210, 2);
+    const struct {
+        UINT8 type;
+        std::string body;
+        const char* text;
+    } cases[] = {
+        { Types::IntelMicrocode, intel, ",\"microcode\":\"0x906ea\"," },
+        { Types::AmdMicrocode, amd, ",\"microcode\":\"0xa210\"," },
+        { Types::Padding, intel, NULL },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        const UByteArray body(cases[i].body.data(), (int)cases[i].body.size());
+        model.addItem((UINT32)(i * 0x400), cases[i].type, 0, UString("item"), UString(), UString(), UByteArray(),
+                      body, UByteArray(), root);
+    }
+    const std::vector<Message> messages;
+    const UByteArray bytes = model.body(root);
+    const ParsedImage image = { bytes, model, messages };
+    std::ostringstream out;
+    UtefTreeWriter(image, "UEFIExtract", "0.42.0").write(out, NULL);
+    const std::string stream = out.str();
+    std::istringstream lines(stream);
+    std::string line;
+    std::getline(lines, line); // The start
+    std::getline(lines, line); // The image
+    CHECK(line.find("\"microcode\"") == std::string::npos);
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::getline(lines, line);
+        if (cases[i].text)
+            CHECK(line.find(cases[i].text) != std::string::npos);
+        else
+            CHECK(line.find("\"microcode\"") == std::string::npos);
     }
 }
 

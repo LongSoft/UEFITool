@@ -95,10 +95,6 @@ UString nameOf(const TreeModel & model, const UModelIndex & index);
 // Where an item is: its rows in the tree, with its offset if it isn't in packed data
 UString positionOf(const TreeModel & model, const UModelIndex & index);
 
-// The CPU ID that the header of a microcode update names, in the short form for AMD's, as the tree shows it.
-// Returns false for any other item
-bool microcodeCpuIdOf(const TreeModel & model, const UModelIndex & index, UINT32 & cpuId);
-
 // Whether a change puts something next to a microcode update of Intel, where only another one can go
 bool isBesideUpdate(const TreeModel & model, const ItemInsertion & insertion);
 

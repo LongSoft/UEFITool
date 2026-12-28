@@ -310,6 +310,7 @@
     "image_ranges": {"type": "array", "items": {"$ref": "#/$defs/range"}, "minItems": 1, "maxItems": 2},
     "continues": {"$ref": "#/$defs/item"},
     "address": {"$ref": "#/$defs/hex"},
+    "microcode": {"$ref": "#/$defs/hex"},
     "coverage": {
      "type": "object",
      "properties": {
@@ -360,6 +361,11 @@
      },
      "then": {"required": ["subtype"]},
      "else": {"properties": {"subtype": false}}
+    },
+    {
+     "if": {"properties": {"type": {"enum": ["intel-microcode", "amd-microcode"]}}, "required": ["type"]},
+     "then": {"required": ["microcode"]},
+     "else": {"properties": {"microcode": false}}
     },
     {"if": {"required": ["guid"]}, "then": {"properties": {"name": false}}},
     {
