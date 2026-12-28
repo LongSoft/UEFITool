@@ -13,7 +13,29 @@
 
 #include <QApplication>
 #include <QString>
+#if defined Q_OS_WIN
+#include <qt_windows.h>
+#endif
+#include <cstdio>
+#include <cstdlib>
+#include <exception>
+#include <new>
+
 #include "uefitool.h"
+
+// Without memory the window can't show anything of its own, and the thread that asked for it can be another one
+static void stopWithoutMemory()
+{
+#if defined Q_OS_WIN
+    MessageBoxW(NULL,
+                L"UEFITool has to close, most likely as there isn't enough memory. "
+                L"Changes that weren't saved are lost.",
+                L"UEFITool", MB_OK | MB_ICONERROR | MB_TASKMODAL);
+#else
+    std::fputs("UEFITool has to close, most likely as there isn't enough memory\n", stderr);
+#endif
+    std::_Exit(EXIT_FAILURE);
+}
 
 class UEFIToolApplication : public QApplication {
     UEFITool* tool;
@@ -67,6 +89,9 @@ public:
 
 int main(int argc, char* argv[])
 {
+    // Qt throws an exception when its own data finds no room, and nothing here catches one
+    std::set_new_handler(stopWithoutMemory);
+    std::set_terminate(stopWithoutMemory);
 #if defined Q_OS_WIN && QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
     // The style has to be set before the window is created: Qt 6.7 and later start with another one on Windows 11, and
     // lists created with that one stay gray when the style changes

@@ -28,6 +28,12 @@ LIST(FILTER CXX_SOURCES EXCLUDE REGEX "\\.c$")
 ADD_LIBRARY(uefitool_common STATIC EXCLUDE_FROM_ALL ${CXX_SOURCES})
 TARGET_LINK_LIBRARIES(uefitool_common PUBLIC uefitool_c)
 
+# Windows gives a 32-bit program 2 GB of memory unless it says that it can use more. Two trees of a large image
+# come close to that. Programs of 64 bits say so by default
+IF(MSVC AND CMAKE_SIZEOF_VOID_P EQUAL 4)
+ TARGET_LINK_OPTIONS(uefitool_c INTERFACE /LARGEADDRESSAWARE)
+ENDIF()
+
 # The image builder, for the programs that change images
 ADD_LIBRARY(uefitool_builder STATIC EXCLUDE_FROM_ALL ${COMMON_BUILDER_SOURCES})
 TARGET_LINK_LIBRARIES(uefitool_builder PUBLIC uefitool_common)
