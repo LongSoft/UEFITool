@@ -24,9 +24,9 @@ struct ParserContext;
 namespace DepexMessages {
 enum DepexMessage {
     TooShort = MessageFormats::Depex + 1,
-    BeforeTooLong = MessageFormats::Depex + 2,
+    BeforeSizeInvalid = MessageFormats::Depex + 2,
     BeforeWithoutEnd = MessageFormats::Depex + 3,
-    AfterTooLong = MessageFormats::Depex + 4,
+    AfterSizeInvalid = MessageFormats::Depex + 4,
     AfterWithoutEnd = MessageFormats::Depex + 5,
     SorTooShort = MessageFormats::Depex + 6,
     BeforeMisplaced = MessageFormats::Depex + 7,

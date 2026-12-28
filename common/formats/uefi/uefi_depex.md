@@ -68,9 +68,9 @@ Framework's HII instead, which [their parser](../intel/intel_string_packs.md) re
 | Number | Level | Message | Meaning |
 |--------|-------|---------|---------|
 | DEPEX-001 | error | DEPEX section too short | Less than two bytes, the shortest expression being TRUE and END |
-| DEPEX-002 | error | DEPEX section too long for a section starting with BEFORE opcode | |
+| DEPEX-002 | error | DEPEX section that starts with BEFORE opcode has a wrong size | Such a section has 12h bytes |
 | DEPEX-003 | error | DEPEX section ends with non-END opcode | After BEFORE and its GUID |
-| DEPEX-004 | error | DEPEX section too long for a section starting with AFTER opcode | |
+| DEPEX-004 | error | DEPEX section that starts with AFTER opcode has a wrong size | Such a section has 12h bytes |
 | DEPEX-005 | error | DEPEX section ends with non-END opcode | After AFTER and its GUID |
 | DEPEX-006 | error | DEPEX section too short for a section starting with SOR opcode | |
 | DEPEX-007 | error | DEPEX section with a misplaced BEFORE opcode | |

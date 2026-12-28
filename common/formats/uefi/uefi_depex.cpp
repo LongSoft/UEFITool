@@ -26,7 +26,7 @@
 // BEFORE and AFTER name the driver the section's one runs right before or after, and only END follows them
 struct DriverOrderOpcode {
     const char* name;
-    UINT32 tooLongMessage;
+    UINT32 wrongSizeMessage;
     UINT32 withoutEndMessage;
 };
 
@@ -35,10 +35,10 @@ static bool readDriverOrder(ParserContext & context, const ByteReader & reader, 
                             std::vector<UString> & parsed)
 {
     if (size != 2 * EFI_DEP_OPCODE_SIZE + sizeof(EFI_GUID)) {
-        context.msgError(opcode.tooLongMessage,
-                         UString("DEPEX section too long for a section starting with ")
+        context.msgError(opcode.wrongSizeMessage,
+                         UString("DEPEX section that starts with ")
                              + UString(opcode.name)
-                             + UString(" opcode"),
+                             + UString(" opcode has a wrong size"),
                          index);
         return false;
     }
@@ -129,9 +129,9 @@ USTATUS parseDepexSectionBody(ParserContext & context, const UModelIndex & index
     // BEFORE, AFTER and SOR can only be the first opcode
     (void)reader.read(0, opcode);
     if (opcode == EFI_DEP_BEFORE || opcode == EFI_DEP_AFTER) {
-        DriverOrderOpcode order = { "BEFORE", DepexMessages::BeforeTooLong, DepexMessages::BeforeWithoutEnd };
+        DriverOrderOpcode order = { "BEFORE", DepexMessages::BeforeSizeInvalid, DepexMessages::BeforeWithoutEnd };
         if (opcode == EFI_DEP_AFTER) {
-            const DriverOrderOpcode after = { "AFTER", DepexMessages::AfterTooLong,
+            const DriverOrderOpcode after = { "AFTER", DepexMessages::AfterSizeInvalid,
                                               DepexMessages::AfterWithoutEnd };
             order = after;
         }

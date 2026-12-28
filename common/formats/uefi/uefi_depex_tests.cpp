@@ -94,8 +94,13 @@ TEST_CASE("BEFORE and AFTER name one driver, and only END may follow")
     const std::string after =
         std::string(1, EFI_DEP_AFTER) + firstGuid + std::string(1, EFI_DEP_TRUE) + std::string(1, EFI_DEP_END);
     CHECK(depexInfo(after, otherModel, otherParser).find("Parsed expression") == std::string::npos);
-    CHECK(messageLevel(otherParser, "DEPEX section too long for a section starting with AFTER opcode")
-          == MessageLevels::Error);
+    const char* const wrongSize = "DEPEX section that starts with AFTER opcode has a wrong size";
+    CHECK(messageLevel(otherParser, wrongSize) == MessageLevels::Error);
+    // One that is too short
+    TreeModel shortModel;
+    FfsParser shortParser(&shortModel);
+    (void)depexInfo(std::string(1, EFI_DEP_AFTER) + std::string(1, EFI_DEP_END), shortModel, shortParser);
+    CHECK(messageLevel(shortParser, wrongSize) == MessageLevels::Error);
 }
 
 TEST_CASE("An opcode after END is an error, and an unknown one a warning that ends the parse")
