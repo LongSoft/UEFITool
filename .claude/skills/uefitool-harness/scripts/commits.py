@@ -237,6 +237,14 @@ def compile_staged(repo, export, builds, sources):
         return list(pool.map(compiled, jobs))
 
 
+def not_compiled(sources, results, builds):
+    """A line for each source that none of the builds compiled. A header has nothing to compile by itself"""
+    compiled = {src for _, src, _, _ in results}
+    names = ','.join(os.path.basename(build) for build in builds)
+    return ['%s is in none of the builds %s (UEFIExtract sources: --builds plain,root)' % (src, names)
+            for src in sources if not src.endswith('.h') and src not in compiled]
+
+
 def export_tree(repo, source, dest):
     """Makes dest hold the files of a git ref, or of the index when source is 'index'. Only files whose
     content differs are rewritten, and files gone from source are removed, so a build in dest is incremental."""
@@ -433,10 +441,14 @@ def _run_plan(repo, commits, builds, export, first, dry_run, simulate, log, last
             raise RuntimeError('staged lines clang-format would change, in %s; run harness.py format before '
                                'staging' % ', '.join(unformatted))
         sources = c.get('compile', staged_sources(repo))
-        for build, src, ok, errors in compile_staged(repo, export, builds, sources):
+        results = compile_staged(repo, export, builds, sources)
+        for build, src, ok, errors in results:
             log('  %-6s %s: %s' % (build, src, 'ok' if ok else 'FAILED'))
             if not ok:
                 raise RuntimeError('\n'.join(errors))
+        untried = not_compiled(sources, results, builds)
+        if untried:
+            raise RuntimeError('\n'.join(untried))
         if dry_run:
             log('  dry run: left staged, not committed')
             return

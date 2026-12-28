@@ -2506,14 +2506,13 @@ def cmd_compile_staged(a):
         print('%-6s %s: %s' % (build, src, 'ok' if ok else 'FAILED'))
         for l in errors:
             print('    ' + l[:200])
-    compiled = set(src for _, src, _, _ in results)
-    for src in sources:
-        if not src.endswith('.h') and src not in compiled:
-            print('%s is in none of the builds %s (UEFIExtract sources: --builds plain,root)'
-                  % (src, a.builds))
+    untried = commits.not_compiled(sources, results, build_dirs(a.builds))
+    for line in untried:
+        print(line)
     if not results:
         print('none of %s is in the builds %s' % (', '.join(sources) or 'no sources', a.builds))
-    sys.exit(0 if all(ok for _, _, ok, _ in results) else 1)
+    is_nothing_tried = bool(sources) and not results
+    sys.exit(1 if untried or is_nothing_tried or not all(ok for _, _, ok, _ in results) else 0)
 
 
 def cmd_commit_plan(a):

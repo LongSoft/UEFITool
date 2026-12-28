@@ -16,9 +16,9 @@ Read this before splitting work into commits, rewriting a branch, landing it, or
   - `harness.py compile-staged` compiles the staged version of the staged sources, from an export of the index,
     with the plain and Qt builds' flags; a staged header stands for the sources that include it. Every commit
     must compile on its own.
-  - UEFIExtract's sources are only in the root and Meson builds, and the plain and Qt builds skip them
-    without a word: give `--builds plain,root` when a commit touches them. The same goes for the GUI
-    (`UEFITool/`): `--builds root`, and `build --only gui-qt5` for its qmake and Qt 5 build.
+  - UEFIExtract's sources are only in the root and Meson builds: give `--builds plain,root` when a commit touches
+    them. The same goes for the GUI (`UEFITool/`): `--builds root`, and `build --only gui-qt5` for its qmake and
+    Qt 5 build. A source that none of the builds compiles is an error, in a plan as well.
   - `commit` runs format, lint, the builds and their unit tests, but no `check`: that one comes first, by hand.
     `commit-plan` only compiles each commit, so run lint and the unit tests over the end state before it.
 - **Many commits at once:** `harness.py commit-plan PLAN.json` stages, checks whitespace, compiles and commits
@@ -33,6 +33,8 @@ Read this before splitting work into commits, rewriting a branch, landing it, or
   - Before staging anything, it refuses a plan naming a file that isn't there, or an export folder it can't write
     (an agent's sandbox can refuse the builds folder).
   - `{"file": PATH, "delete": true}` stages a file's removal.
+  - `"compile"` lists what to compile instead of the staged sources. Leave out those that no build has, such as the
+    C programs of the skills.
   - A plan starts from a clean index: after `git rm` or `git mv`, run `git reset -q` and name each removal with
     `"delete": true`. A stopped plan leaves its stage in the index, so reset it before the next run as well.
     `compile-staged` names the removed sources it leaves out.

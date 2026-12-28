@@ -485,6 +485,30 @@ class Plan(unittest.TestCase):
         self.assertFalse(os.path.exists(self.log))
         self.assertEqual(git(self.repo.path, 'diff', '--cached', '--name-only'), '')
 
+    def test_a_source_that_no_build_compiles_stops_the_plan(self):
+        # A slip in a name of "compile" let a source go in that didn't compile
+        build, source = os.path.join(self.dir, 'plain'), os.path.join(os.path.realpath(self.repo.path), 'a.cpp')
+        os.mkdir(build)
+        with open(os.path.join(build, 'compile_commands.json'), 'w') as f:
+            json.dump([dict(directory=build, file=source, arguments=['true'])], f)
+        self.repo.write('a.cpp', SOURCE.replace('return 1;', 'return 10;'))
+        self.repo.write('new.cpp', 'int n;\n')
+        plan = self.plan([[dict(file='a.cpp'), dict(file='new.cpp')]])
+
+        def run():
+            git(self.repo.path, 'reset', '-q')
+            commits.run_plan(self.repo.path, plan, [build], os.path.join(self.dir, 'export'), log=lambda _: 0)
+        plan[0]['compile'] = ['a.cpp', 'aa.cpp']
+        with self.assertRaisesRegex(RuntimeError, r'^aa\.cpp is in none of the builds plain'):
+            run()
+        del plan[0]['compile']
+        with self.assertRaisesRegex(RuntimeError, r'^new\.cpp is in none of the builds plain'):
+            run()
+        self.assertFalse(os.path.exists(self.log))
+        plan[0]['compile'] = ['a.cpp']
+        run()
+        self.assertIn('+int n;', read(self.log))
+
     def test_a_message_too_wide_stops_the_plan_before_staging(self):
         self.repo.write('b.h', 'int b = 2;\n')
         self.repo.write('a.cpp', SOURCE.replace('return 1;', 'return 10;'))

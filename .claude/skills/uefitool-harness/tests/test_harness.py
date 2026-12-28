@@ -1832,6 +1832,30 @@ class Unit(unittest.TestCase):
         self.assertEqual(self.unit(all=True)[2], ['plain', 'qt', 'san', 'qt5', 'lebytes', 'tsan'])
 
 
+class CompileStaged(unittest.TestCase):
+    def compile(self, sources, results):
+        """(what the command prints, its exit code)"""
+        with mock.patch.object(harness.commits, 'compile_staged', lambda *args: results), \
+                contextlib.redirect_stdout(io.StringIO()) as out, self.assertRaises(SystemExit) as end:
+            harness.cmd_compile_staged(argparse.Namespace(sources=sources, builds='plain,qt'))
+        return out.getvalue(), end.exception.code
+
+    def test_a_source_that_no_build_compiles_is_an_error(self):
+        compiled = ('plain', 'a.cpp', True, [])
+        self.assertEqual(self.compile(['a.cpp', 'b.h'], [compiled])[1], 0)
+        out, code = self.compile(['a.cpp', 'c.cpp'], [compiled])
+        self.assertIn('c.cpp is in none of the builds plain,qt', out)
+        self.assertEqual(code, 1)
+        for name in ('c.cpp', 'b.h'):
+            self.assertEqual(self.compile([name], [])[1], 1)
+        self.assertEqual(self.compile(['a.cpp'], [('plain', 'a.cpp', False, ['error'])])[1], 1)
+
+    def test_a_commit_without_sources_has_nothing_to_compile(self):
+        with mock.patch.object(harness.commits, 'staged_sources', lambda repo: []), \
+                mock.patch.object(harness.commits, 'staged_removals', lambda repo: []):
+            self.assertEqual(self.compile([], [])[1], 0)
+
+
 class NothingChecked(unittest.TestCase):
     """A check that looked at nothing is no pass"""
     def setUp(self):
