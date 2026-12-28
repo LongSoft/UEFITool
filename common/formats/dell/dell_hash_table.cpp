@@ -486,4 +486,6 @@ void verifyDellHashTables(ParserContext & context)
     const std::vector<UModelIndex> & tables = context.itemsToVerify[ItemLists::DellHashTables];
     for (size_t i = 0; i < tables.size() && i < MAX_VERIFIED_ITEMS; i++)
         verifyHashTable(context, tables[i]);
+    context.leaveUnverified(tables, MAX_VERIFIED_ITEMS, "Hashes", "Dell hash tables",
+                            IntegrityMechanisms::DellRanges, TCG_HASH_ALGORITHM_ID_SHA256);
 }

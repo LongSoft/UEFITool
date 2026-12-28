@@ -321,4 +321,7 @@ void verifyHpCopies(ParserContext & context)
     const std::vector<UModelIndex> & tables = context.itemsToVerify[ItemLists::HpCopyTables];
     for (size_t i = 0; i < tables.size() && i < MAX_VERIFIED_ITEMS; i++)
         compareCopies(context, tables[i]);
+    for (size_t i = MAX_VERIFIED_ITEMS; i < tables.size(); i++)
+        context.model->addInfoLine(tables[i],
+                                   UString("Copies: not compared, the image has too many HP copy tables"));
 }

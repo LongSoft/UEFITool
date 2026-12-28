@@ -624,6 +624,8 @@ void verifyCseBootPolicies(ParserContext & context)
         for (size_t j = 0; j < obb.size(); j++)
             isValid[j] = isValid[j] || std::find(covered.begin(), covered.end(), obb[j]) != covered.end();
     }
+    context.leaveUnverified(policies, MAX_VERIFIED_ITEMS, "Boot policy hashes", "CSE boot policies",
+                            IntegrityMechanisms::CseBootPolicyHash, TCG_HASH_ALGORITHM_ID_SHA256);
 
     // The covered modules can hold variables, so a hash that differs is no sign of damage
     for (size_t i = 0; i < obb.size() && isObbHashed; i++) {
@@ -634,6 +636,9 @@ void verifyCseBootPolicies(ParserContext & context)
             line.notVerified(bootPolicyHashLabel, "it can cover data that changes in use");
         context.model->addInfoLine(obb[i], line.toString());
     }
+    if (isObbHashed)
+        context.leaveUnverified(listed, MAX_OBB_MODULES, bootPolicyHashLabel,
+                                "modules with later parts of the BIOS");
 }
 
 void verifyCseDefaultFiles(ParserContext & context)
@@ -664,4 +669,5 @@ void verifyCseDefaultFiles(ParserContext & context)
             line.notVerified(defaultFilesHashLabel, "no manifest has this one");
         context.model->addInfo(files[i], line.below());
     }
+    context.leaveUnverified(files, MAX_VERIFIED_ITEMS, defaultFilesHashLabel, "modules with default files");
 }

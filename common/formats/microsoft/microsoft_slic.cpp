@@ -217,4 +217,6 @@ void verifySlicMarkers(ParserContext & context)
     const std::vector<UModelIndex> & markers = context.itemsToVerify[ItemLists::SlicMarkers];
     for (size_t i = 0; i < markers.size() && i < MAX_VERIFIED_ITEMS; i++)
         verifySlicMarker(context, markers[i]);
+    context.leaveUnverified(markers, MAX_VERIFIED_ITEMS, "Signature", "SLIC markers",
+                            IntegrityMechanisms::SlicSignature, TCG_HASH_ALGORITHM_ID_SHA256);
 }

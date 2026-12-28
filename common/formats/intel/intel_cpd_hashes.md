@@ -92,6 +92,8 @@ A packed module that matches its hash neither way is CPD-020 of [CPD partitions]
   known.
 - **A module that the manifest lists without metadata** has the hash of no data there, so nothing is compared. The
   partition hash covers it.
+- **At most 16 boot policies and 16 modules with default files of an image are verified, and at most 4 OBB
+  modules,** as damaged data must not take forever. The others say that the image has too many of them.
 
 ## Not done yet
 

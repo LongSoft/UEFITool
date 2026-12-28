@@ -110,6 +110,8 @@ After the whole image is parsed, each manifest verifies:
 - **A debug key is known by its name.** Intel names its keys after the builds they sign, and the parser has no key
   of its own to compare with.
 - **No integrity records yet.** The files lie in compressed volumes, so the bytes the hashes cover aren't the image's.
+- **At most 16 manifests of an image are verified,** as damaged data must not take forever. The others say "the
+  image has too many PPAM manifests".
 
 ## Not known
 

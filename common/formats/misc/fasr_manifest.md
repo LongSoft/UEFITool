@@ -100,6 +100,9 @@ of an event that fits none is listed without a range.
 The signature: a PKCS#7 SignedData over the manifest up to `SignatureOffset`. The info names the signer and says
 whether the signature is valid, or why it isn't verified.
 
+At most 16 manifests of an image are verified, as damaged data must not take forever. The others say "the image has
+too many FASR manifests".
+
 ## Messages
 
 | Number | Level | Message | Meaning |

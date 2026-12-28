@@ -283,4 +283,5 @@ void verifyIntelPpamManifests(ParserContext & context)
     const std::vector<UModelIndex> & manifests = context.itemsToVerify[ItemLists::PpamManifests];
     for (size_t i = 0; i < manifests.size() && i < MAX_VERIFIED_ITEMS; i++)
         verifyManifest(context, manifests[i]);
+    context.leaveUnverified(manifests, MAX_VERIFIED_ITEMS, "Signature and hash", "PPAM manifests");
 }

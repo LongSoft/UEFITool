@@ -509,4 +509,6 @@ void verifyIntelFspManifests(ParserContext & context)
         place.number = i;
         verifyManifest(context, manifests[i], place);
     }
+    context.leaveUnverified(manifests, MAX_VERIFIED_ITEMS, "Signature", "FSP manifests",
+                            IntegrityMechanisms::FspManifestSignature, TCG_HASH_ALGORITHM_ID_SHA256);
 }

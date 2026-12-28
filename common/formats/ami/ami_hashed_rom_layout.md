@@ -101,6 +101,8 @@ the sizes and one of the algorithms above, and the hashes have to follow the are
   area has its result, and the Security tab its value.
 - **Other data in a signed area is a warning.** Vendors change the boot block after the table is made, so it is found
   in genuine images too.
+- **At most 16 layouts of an image are verified,** as damaged data must not take forever. The others say "the image
+  has too many AMI hashed ROM layouts".
 
 ## Not done yet
 

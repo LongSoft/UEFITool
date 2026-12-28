@@ -77,6 +77,8 @@ manifest that is the body of a raw file stays with that file.
 - **Each copy has its own FSP-M and FSP-S.** They belong together in the order of the image. If there aren't as many of them
   as manifests, a hash is valid when one of them fits.
 - **A hash has at most 40h bytes,** the size of a SHA-512 one. A manifest that states more is damaged.
+- **At most 16 manifests of an image are verified,** as damaged data must not take forever. The others say "the
+  image has too many FSP manifests".
 
 ## Not known
 

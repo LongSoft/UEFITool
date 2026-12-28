@@ -62,6 +62,8 @@ The numbers are listed in `../../messages.md`, as Insyde's smaller formats share
 ## Decisions
 
 - **Only the backup of the BIOS is searched.** The recovery capsule stays data.
+- **At most 16 files of an image are verified,** as damaged data must not take forever. The others say "the image
+  has too many files with a hash".
 
 ## Not done yet
 

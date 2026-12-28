@@ -329,6 +329,19 @@ void ParserContext::addUnplacedHash(const UModelIndex & source, const UINT8 mech
     (void)addRecord(source, integrityRecord);
 }
 
+void ParserContext::leaveUnverified(const std::vector<UModelIndex> & items, const size_t verified,
+                                    const char* label, const char* names, const UINT8 mechanism,
+                                    const UINT16 algorithm)
+{
+    ItemInfo info;
+    info.notVerified(label, (UString("the image has too many ") + UString(names)).toLocal8Bit());
+    for (size_t i = verified; i < items.size(); i++) {
+        model->addInfoLine(items[i], info.lines());
+        if (mechanism != 0)
+            addUnplacedHash(items[i], mechanism, algorithm, IntegrityResults::NotVerified);
+    }
+}
+
 void ParserContext::addOwnProtection(const UModelIndex & item, const ItemProtection & protection)
 {
     if (!item.isValid() || !model->inImage(item) || protection.covered.size == 0)

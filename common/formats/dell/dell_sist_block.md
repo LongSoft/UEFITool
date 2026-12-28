@@ -51,7 +51,8 @@ DELL-001, described in [Dell signatures](dell_signature.md).
 
 ## Decisions
 
-None.
+- **At most 16 blocks of an image are verified,** as damaged data must not take forever. The others say "the image
+  has too many Dell SIST blocks".
 
 ## Not done yet
 

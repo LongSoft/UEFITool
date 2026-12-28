@@ -370,6 +370,8 @@ void verifyControllerManifests(ParserContext & context, const UModelIndex &)
 {
     TreeModel* model = context.model;
     const std::vector<UModelIndex> & manifests = context.itemsToVerify[ItemLists::ControllerManifests];
+    context.leaveUnverified(manifests, MAX_VERIFIED_CONTROLLER_MANIFESTS, "Flash ranges", "OPFN manifests",
+                            IntegrityMechanisms::ControllerRanges, TCG_HASH_ALGORITHM_ID_SHA256);
     for (size_t i = 0; i < manifests.size() && i < MAX_VERIFIED_CONTROLLER_MANIFESTS; i++) {
         const UModelIndex & manifest = manifests[i];
         const UByteArray data = model->header(manifest) + model->body(manifest);

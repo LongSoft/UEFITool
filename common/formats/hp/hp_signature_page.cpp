@@ -319,4 +319,6 @@ void verifyHpSignaturePages(ParserContext & context, const UModelIndex & root)
     std::vector<FlashVolume> volumes;
     for (size_t i = 0; i < pages.size() && i < MAX_VERIFIED_ITEMS; i++)
         verifyPage(context, root, pages[i], volumes);
+    context.leaveUnverified(pages, MAX_VERIFIED_ITEMS, "Signature", "HP $FVMNSIG pages",
+                            IntegrityMechanisms::HpSignature, TCG_HASH_ALGORITHM_ID_SHA256);
 }

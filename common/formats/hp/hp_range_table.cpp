@@ -608,6 +608,8 @@ void verifyHpRangeTables(ParserContext & context)
 {
     // Each signature covers megabytes, and the tables are compared with each other
     std::vector<UModelIndex> & tables = context.itemsToVerify[ItemLists::HpRangeTables];
+    context.leaveUnverified(tables, MAX_VERIFIED_ITEMS, "Signature", "HP range tables",
+                            IntegrityMechanisms::HpTableSignature, TCG_HASH_ALGORITHM_ID_SHA256);
     if (tables.size() > MAX_VERIFIED_ITEMS)
         tables.resize(MAX_VERIFIED_ITEMS);
     for (size_t i = 0; i < tables.size(); i++)

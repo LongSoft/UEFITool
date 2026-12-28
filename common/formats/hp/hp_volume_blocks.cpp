@@ -331,4 +331,6 @@ void verifyHpVolumeBlocks(ParserContext & context, const UModelIndex & root)
     collectKeys(context.model, root, keys);
     for (size_t i = 0; i < items.size() && i < MAX_VERIFIED_ITEMS; i++)
         verifyBlock(context, items[i], keys);
+    context.leaveUnverified(items, MAX_VERIFIED_ITEMS, "Signature or checksum", "HP volume blocks",
+                            IntegrityMechanisms::HpSignature, TCG_HASH_ALGORITHM_ID_SHA256);
 }

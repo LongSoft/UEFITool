@@ -89,6 +89,8 @@ wrong is "not set".
 - **All three have one parser**, as they stand together and are about one volume.
 - **The record of a signature over an unpacked volume has the range of the section it was unpacked from**, as
   unpacked data has no place in the image.
+- **At most 16 blocks of an image are verified,** as damaged data must not take forever. The others say "the image
+  has too many HP volume blocks".
 
 ## Not done yet
 

@@ -80,6 +80,9 @@ then hold the same data, which are whatever the build left there, such as the he
 which that of a key can't be. Both are shown as not set. In some firmware only the marker holds such data, next to a
 key. A signature that begins with 16 zero bytes isn't set either.
 
+At most 16 markers of an image are verified, as damaged data must not take forever. The others say "the image has
+too many SLIC markers".
+
 ## Messages
 
 | Number | Level | Message | Meaning |

@@ -52,6 +52,8 @@ None.
 ## Decisions
 
 - **The address isn't used.** ThinkPads don't state it, and the hash alone tells which volume it is of.
+- **At most 16 digests of an image are verified,** as damaged data must not take forever. The others say "the image
+  has too many Lenovo volume hashes".
 
 ## Not done yet
 

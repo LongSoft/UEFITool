@@ -40,6 +40,9 @@ bytes, whatever is in them:
 The parser tries the three choices that are known, and covers what the right one hashes. If none has the hash, it
 is "not verified", never "invalid", as a vendor can choose other areas, and it is listed without a range.
 
+At most 16 digests of an image are verified, as damaged data must not take forever. The others say "the image has
+too many digests of the boot block".
+
 ## Messages
 
 None.

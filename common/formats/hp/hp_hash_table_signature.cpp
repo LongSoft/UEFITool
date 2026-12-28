@@ -237,4 +237,6 @@ void verifyHpHashTableSignatures(ParserContext & context)
             usprintf("HP flash hash table signature found at base %Xh\n", model->base(items[i]));
         context.securityInfo += model->text(items[i]) + UString("\n") + results.toString() + UString("\n");
     }
+    context.leaveUnverified(items, MAX_VERIFIED_ITEMS, "Signatures", "signed HP flash hash tables",
+                            IntegrityMechanisms::HpHashTableSignature, TCG_HASH_ALGORITHM_ID_SHA512);
 }

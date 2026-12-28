@@ -954,6 +954,8 @@ void verifyPfrBlocks(ParserContext & context)
         }
         context.securityInfo += UString("\n");
     }
+    context.leaveUnverified(blocks, MAX_VERIFIED_PFR_BLOCKS, "Signature", "Intel PFR blocks",
+                            IntegrityMechanisms::PfrSignature, TCG_HASH_ALGORITHM_ID_SHA384);
     if (all.hashes != 0 && all.verified == 0)
         context.msgWarning(PfrMessages::RangesNotVerified,
                            UString("Flash ranges of the Intel PFR manifests are not verified, ")

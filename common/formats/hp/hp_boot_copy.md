@@ -76,6 +76,8 @@ body of the file with the copy.
 - **The result is at the file with the signature**, as the one with the copy has no field for it.
 - **The boot block's place follows from its size.** It ends where the volume with the key ends, and nothing in the
   copy says more. Its last 14h bytes hold four bytes that are blank in some copies, so both aren't compared.
+- **At most 16 signatures of an image are verified,** as damaged data must not take forever. The others say "the
+  image has too many signed copies of the boot block".
 
 ## Not done yet
 

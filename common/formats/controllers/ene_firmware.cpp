@@ -184,4 +184,6 @@ void verifyEneFirmware(ParserContext & context)
     const std::vector<std::string> keys = msiKeys(context.openedImage);
     for (size_t i = 0; i < items.size() && i < MAX_VERIFIED_ITEMS; i++)
         verifySignature(context, items[i], keys);
+    context.leaveUnverified(items, MAX_VERIFIED_ITEMS, "Signature", "signed ENE firmware images",
+                            IntegrityMechanisms::ControllerSignature, TCG_HASH_ALGORITHM_ID_SHA256);
 }

@@ -90,6 +90,8 @@ version is "invalid". The signatures aren't verified.
 
 - **A hash that no range has isn't an error.** The boot block of many newer models differs from its hash in undamaged
   images, and blocks list microcode updates that the image doesn't have.
+- **At most 16 blocks of an image are verified,** as damaged data must not take forever. The others say "the image
+  has too many Lenovo TCPA blocks".
 
 ## Not done yet
 

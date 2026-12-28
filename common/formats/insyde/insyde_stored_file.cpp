@@ -139,4 +139,6 @@ void verifyInsydeStoredFiles(ParserContext & context)
     const std::vector<UModelIndex> & files = context.itemsToVerify[ItemLists::InsydeStoredHashes];
     for (size_t i = 0; i < files.size() && i < MAX_VERIFIED_ITEMS; i++)
         verifyCapsuleHash(context, files[i]);
+    context.leaveUnverified(files, MAX_VERIFIED_ITEMS, "Capsule hash", "files with a hash",
+                            IntegrityMechanisms::InsydeCapsuleHash, TCG_HASH_ALGORITHM_ID_SHA256);
 }

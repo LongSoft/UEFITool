@@ -120,4 +120,6 @@ void verifyLenovoObbDigests(ParserContext & context)
         }
         model->addInfoLine(sections[i], info.toString());
     }
+    context.leaveUnverified(sections, MAX_VERIFIED_ITEMS, "Volume hash", "Lenovo volume hashes",
+                            IntegrityMechanisms::LenovoObbDigest, TCG_HASH_ALGORITHM_ID_SHA256);
 }

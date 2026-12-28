@@ -171,4 +171,6 @@ void verifyHpBootCopies(ParserContext & context, const UModelIndex & root)
         context.securityInfo += UString("RSA signature:") + hexBytes(signature, true) + UString("\n");
         context.securityInfo += info.toString() + UString("\n");
     }
+    context.leaveUnverified(items, MAX_VERIFIED_ITEMS, "Signature", "signed copies of the boot block",
+                            IntegrityMechanisms::HpSignature, TCG_HASH_ALGORITHM_ID_SHA256);
 }

@@ -73,6 +73,8 @@ image has.
 
 - **The signatures of the table are an item of their own**, the [HP flash hash table signature](hp_hash_table_signature.md),
   as they stand two pages behind it.
+- **At most 16 tables of an image are verified,** as damaged data must not take forever. The others say "the image
+  has too many HP flash hash tables".
 
 ## Not done yet
 

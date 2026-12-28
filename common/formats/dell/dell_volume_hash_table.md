@@ -64,6 +64,9 @@ flash whose bytes have the hashes.
 **Hashes that no volume has** are not verified, not invalid. An image with two tables can have one that is for an
 older version, and nothing tells which volume the hashes are for. The Verification tab lists them without a range.
 
+**At most 16 tables of an image are verified,** as damaged data must not take forever. The others say "the image
+has too many Dell volume hash tables".
+
 ## Not done yet
 
 Nothing.

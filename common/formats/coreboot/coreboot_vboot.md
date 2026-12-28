@@ -93,6 +93,8 @@ as covered.
   preamble has only their size.
 - **Valid signatures** say that the firmware is the one that the owner of the root key signed. They don't say whose key that
   is, as anyone who can write to the area `GBB` can change it.
+- **At most 16 key blocks and preambles of an image are verified,** as damaged data must not take forever. The
+  others say "the image has too many verified boot blocks".
 
 ## Not done yet
 

@@ -66,6 +66,8 @@ The info has one of these results:
 
 - **The signature is an item of its own**, because the version block is the same with and without one.
 - **A range is recorded for a signature that isn't verified, too**, so that a change of the volume isn't silent.
+- **At most 16 signatures of an image are verified,** as damaged data must not take forever. The others say "the
+  image has too many HP volume signatures".
 
 ## Not done yet
 

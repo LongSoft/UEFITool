@@ -66,4 +66,6 @@ void verifyDellSistBlocks(ParserContext & context)
         verifyDellSignature(context, blocks[i]);
         context.securityInfo += UString("\n");
     }
+    context.leaveUnverified(blocks, MAX_VERIFIED_ITEMS, "Signature", "Dell SIST blocks",
+                            IntegrityMechanisms::DellSignature, TCG_HASH_ALGORITHM_ID_SHA256);
 }

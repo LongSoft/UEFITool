@@ -466,12 +466,20 @@ void verifyIntelBiosGuardScripts(ParserContext & context)
 {
     TreeModel* model = context.model;
     const std::vector<UModelIndex> & scripts = context.itemsToVerify[ItemLists::BiosGuardScripts];
+    std::vector<UModelIndex> signedScripts;
     for (size_t i = 0; i < scripts.size(); i++) {
         const UByteArray headerBytes = model->header(scripts[i]);
         BIOS_GUARD_HEADER header = { };
         (void)ByteReader(headerBytes).read(0, header);
-        if ((header.Attributes & BIOS_GUARD_ATTRIBUTE_SIGNED) != 0 && i < MAX_VERIFIED_ITEMS)
+        if ((header.Attributes & BIOS_GUARD_ATTRIBUTE_SIGNED) == 0)
+            continue;
+        signedScripts.push_back(scripts[i]);
+        if (signedScripts.size() <= MAX_VERIFIED_ITEMS)
             verifyScript(context, scripts[i], header.DataSize != 0);
+    }
+    context.leaveUnverified(signedScripts, MAX_VERIFIED_ITEMS, "Signature", "signed BIOS Guard scripts",
+                            IntegrityMechanisms::BiosGuardSignature, TCG_HASH_ALGORITHM_ID_SHA256);
+    for (size_t i = 0; i < scripts.size(); i++) {
         const UByteArray script = model->body(scripts[i]);
         model->addInfoLine(scripts[i], copyLines(context, scripts[i], script) + instructionLines(script));
     }

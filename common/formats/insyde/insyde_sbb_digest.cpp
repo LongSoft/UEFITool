@@ -244,4 +244,6 @@ void verifyInsydeSbbDigests(ParserContext & context)
         }
         model->addInfoLine(sections[i], info.lines());
     }
+    context.leaveUnverified(sections, MAX_VERIFIED_ITEMS, "Hash", "digests of the boot block",
+                            IntegrityMechanisms::InsydeSbbDigest, TCG_HASH_ALGORITHM_ID_SHA256);
 }

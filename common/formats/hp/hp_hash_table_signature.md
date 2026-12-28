@@ -82,6 +82,8 @@ signatures is, so they aren't verified.
 
 - **Every HSS key is tried**, as for the controller firmware. The mask is shown, and the result doesn't depend on it.
 - **The table in front isn't part of the item.** Both stand in pages of their own with empty bytes between them.
+- **At most 16 signatures of an image are verified,** as damaged data must not take forever. The others say "the
+  image has too many signed HP flash hash tables".
 
 ## Not done yet
 

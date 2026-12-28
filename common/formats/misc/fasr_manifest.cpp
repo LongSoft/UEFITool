@@ -432,6 +432,8 @@ void verifyFasrManifests(ParserContext & context)
     hashVolumes(context, context.model->index(0, 0), volumes);
     for (size_t i = 0; i < manifests.size() && i < MAX_VERIFIED_ITEMS; i++)
         findMeasuredVolumes(context, manifests[i], volumes);
+    context.leaveUnverified(manifests, MAX_VERIFIED_ITEMS, "Measured volumes", "FASR manifests",
+                            IntegrityMechanisms::FasrVolumeHash, TCG_HASH_ALGORITHM_ID_SHA256);
 }
 
 static bool hasSignature(const ByteReader & reader, const UINT64 offset)

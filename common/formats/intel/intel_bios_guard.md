@@ -98,6 +98,8 @@ this is the key the platform accepts can't be told from the image. Without the d
 - **What a script copies is only told for a known one,** which a hash of all but its three numbers proves. Nothing
   runs or interprets a script.
 - **An instruction with an operand that has no meaning is an unknown one.**
+- **At most 16 signed scripts of an image are verified,** as damaged data must not take forever. The others say "the
+  image has too many signed BIOS Guard scripts".
 
 ## Not done yet
 

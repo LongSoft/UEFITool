@@ -64,6 +64,8 @@ CTRL-001, listed in `messages.md`.
 - **The size follows from the chip family**, as no field has it. Firmware of an unknown family stays a padding.
 - **The signature is verified when the whole image is parsed**, because the file with the key can stand behind the firmware.
 - **Without a key the signature isn't verified**, and there is no message.
+- **At most 16 signed firmware images of an image are verified,** as damaged data must not take forever. The others
+  say "the image has too many signed ENE firmware images".
 
 ## Not done yet
 

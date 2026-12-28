@@ -767,10 +767,11 @@ static void verifyFlashMapHash(ParserContext & context, const UModelIndex & hold
         context.msgError(CbfsMessages::FlashMapHashInvalid, UString("Hash of the flash map is invalid"), holder);
 }
 
+static const char* const headersHashLabel = "CBFS headers hash";
+
 static void verifyHeadersHash(ParserContext & context, const UINT32 place, const std::vector<CbfsHeaders> & all,
                               const ByteRanges & maps)
 {
-    static const char* const label = "CBFS headers hash";
     TreeModel* model = context.model;
     const ByteReader reader(context.openedImage);
     CBFS_HEADERS_HASH start;
@@ -786,7 +787,7 @@ static void verifyHeadersHash(ParserContext & context, const UINT32 place, const
         return;
     ItemInfo info;
     if (bigEndian32(start.Algorithm) != CBFS_HASH_SHA256) {
-        info.notVerified(label, "the algorithm isn't supported");
+        info.notVerified(headersHashLabel, "the algorithm isn't supported");
         model->addInfoLine(holder, info.toString());
         return;
     }
@@ -822,6 +823,12 @@ void verifyCbfsHeaders(ParserContext & context)
     for (int i = 0; place >= 0 && i < MAX_VERIFIED_ITEMS; i++) {
         verifyHeadersHash(context, (UINT32)place, all, maps);
         place = context.openedImage.indexOf(signature, place + signature.size());
+    }
+    // An item can hold many of the rest, so only the first of them is told
+    if (place >= 0) {
+        ItemInfo info;
+        info.notVerified(headersHashLabel, "the image has too many of them");
+        context.model->addInfoLine(context.model->findByBase((UINT32)place), info.lines());
     }
 }
 

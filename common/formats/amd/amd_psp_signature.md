@@ -77,6 +77,8 @@ kind. What the signature covers there isn't known, so nothing is said about it.
 - **The root key isn't judged:** its hash is in the processor, not in the image. Newer ones name zeros instead of
   themselves as the ID of the certifying key.
 - **Checking LMS signatures takes long,** as each needs thousands of hashes, so it counts as hashing half a megabyte.
+- **At most 2048 files of an image are verified,** as damaged data must not take forever. The others say "the image
+  has too many PSP files".
 
 ## Messages
 

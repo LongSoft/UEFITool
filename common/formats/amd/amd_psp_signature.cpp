@@ -218,7 +218,7 @@ static std::vector<UModelIndex> filesToVerify(const ParserContext & context,
                                               const std::vector<UModelIndex> & listed)
 {
     std::vector<UModelIndex> files;
-    for (size_t i = 0; i < listed.size() && files.size() < MAX_VERIFIED_PSP_FILES; i++) {
+    for (size_t i = 0; i < listed.size(); i++) {
         if (!hasPspFiles(context.model, listed[i]))
             files.push_back(listed[i]);
     }
@@ -690,9 +690,12 @@ void verifyPspSignatures(ParserContext & context)
     for (size_t i = 0; i < signedBioses.size() && i < MAX_VERIFIED_BIOSES; i++)
         verifyBiosSignature(context, signedBioses[i]);
 
-    const std::vector<UModelIndex> files = filesToVerify(context, context.itemsToVerify[ItemLists::PspFiles]);
+    std::vector<UModelIndex> files = filesToVerify(context, context.itemsToVerify[ItemLists::PspFiles]);
     if (files.empty())
         return;
+    context.leaveUnverified(files, MAX_VERIFIED_PSP_FILES, "Signature", "PSP files");
+    if (files.size() > MAX_VERIFIED_PSP_FILES)
+        files.resize(MAX_VERIFIED_PSP_FILES);
     const PspKeys keys = keysOfImage(context, files);
     std::set<std::string> shown;
     for (size_t i = 0; i < files.size(); i++) {

@@ -225,4 +225,6 @@ void verifyHpHashTables(ParserContext & context)
     const std::vector<UModelIndex> volumes = outermostVolumes(context.model);
     for (size_t i = 0; i < tables.size() && i < MAX_VERIFIED_ITEMS; i++)
         verifyTable(context, tables[i], volumes);
+    context.leaveUnverified(tables, MAX_VERIFIED_ITEMS, "Hashes", "HP flash hash tables",
+                            IntegrityMechanisms::HpHashTable, TCG_HASH_ALGORITHM_ID_SHA512);
 }

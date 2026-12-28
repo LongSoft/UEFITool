@@ -474,6 +474,9 @@ TEST_CASE("Only so many hashes over the headers are verified")
     CHECK(ParserInvariants(&model).verify(image).empty());
     const UModelIndex holder = model.findByBase((UINT32)image.indexOf(toBytes(CBFS_HEADERS_HASH_SIGNATURE)));
     CHECK(model.records(holder, RecordKinds::StoredHash).size() == MAX_VERIFIED_ITEMS);
+    ItemInfo expected;
+    expected.notVerified("CBFS headers hash", "the image has too many of them");
+    CHECK(str(model.info(holder)).find("\n" + str(expected.lines())) != std::string::npos);
 }
 
 TEST_CASE("Attributes of a CBFS file that don't fit end the list of them")

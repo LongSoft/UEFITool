@@ -231,6 +231,8 @@ void verifyAmiHashedRomLayouts(ParserContext & context)
     const std::vector<UModelIndex> & layouts = context.itemsToVerify[ItemLists::AmiHashedRomLayouts];
     for (size_t i = 0; i < layouts.size() && i < MAX_VERIFIED_ITEMS; i++)
         verifyLayout(context, layouts[i]);
+    context.leaveUnverified(layouts, MAX_VERIFIED_ITEMS, "Hashes", "AMI hashed ROM layouts",
+                            IntegrityMechanisms::AmiHashedRomLayout, TCG_HASH_ALGORITHM_ID_SHA256);
 }
 
 // The ranges of the image that a valid hash or signature of the item covers, by their start and end

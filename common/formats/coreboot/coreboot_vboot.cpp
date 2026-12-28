@@ -367,4 +367,6 @@ void verifyVbootBlocks(ParserContext & context)
         context.securityInfo += usprintf("Verified boot block found at base %Xh\n", base);
         context.securityInfo += model->text(items[i]) + UString("\n") + results.toString() + UString("\n");
     }
+    context.leaveUnverified(items, MAX_VERIFIED_ITEMS, "Signatures", "verified boot blocks",
+                            IntegrityMechanisms::VbootSignature, TCG_HASH_ALGORITHM_ID_SHA256);
 }

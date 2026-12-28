@@ -200,4 +200,6 @@ void verifyDellVolumeHashTables(ParserContext & context)
     findVolumes(context.model, context.model->index(0, 0), volumes);
     for (size_t i = 0; i < tables.size() && i < MAX_VERIFIED_ITEMS; i++)
         verifyTable(context, tables[i], volumes);
+    context.leaveUnverified(tables, MAX_VERIFIED_ITEMS, "Hashes", "Dell volume hash tables",
+                            IntegrityMechanisms::DellVolumeHash, TCG_HASH_ALGORITHM_ID_SHA256);
 }

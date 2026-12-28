@@ -301,4 +301,6 @@ void verifyLenovoTcpaBlocks(ParserContext & context)
     findHashedData(context.model, context.model->index(0, 0), found);
     for (size_t i = 0; i < blocks.size() && i < MAX_VERIFIED_ITEMS; i++)
         verifyBlock(context, blocks[i], found);
+    context.leaveUnverified(blocks, MAX_VERIFIED_ITEMS, "Hash", "Lenovo TCPA blocks",
+                            IntegrityMechanisms::LenovoTcpaBlock, TCG_HASH_ALGORITHM_ID_SHA1);
 }

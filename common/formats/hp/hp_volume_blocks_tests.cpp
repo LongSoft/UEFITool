@@ -415,6 +415,8 @@ TEST_CASE("HP's $HCS block isn't verified in a volume with a part of a word, or 
         CAPTURE(i);
         const bool isVerified = i < MAX_VERIFIED_ITEMS;
         CHECK((blocks.infos[i].find("Checksum: ") != std::string::npos) == isVerified);
+        CHECK((blocks.infos[i].find("the image has too many HP volume blocks") == std::string::npos)
+              == isVerified);
     }
 }
 

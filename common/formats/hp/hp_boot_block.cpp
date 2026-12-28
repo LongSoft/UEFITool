@@ -218,6 +218,8 @@ void verifyHpBootBlocks(ParserContext & context)
     const std::vector<UModelIndex> & blocks = context.itemsToVerify[ItemLists::HpBootBlocks];
     for (size_t i = 0; i < blocks.size() && i < MAX_VERIFIED_ITEMS; i++)
         verifyBlock(context, blocks[i]);
+    context.leaveUnverified(blocks, MAX_VERIFIED_ITEMS, "Signature", "HP boot blocks",
+                            IntegrityMechanisms::HpSignature, TCG_HASH_ALGORITHM_ID_SHA256);
 }
 
 // The packed sections of the files in HP's boot block backup hold areas of the flash instead of more sections.

@@ -367,6 +367,11 @@ struct ParserContext : public MessageSource {
     // without a range, and one that is right can't be among them
     void addUnplacedHash(const UModelIndex & source, const UINT8 mechanism, const UINT16 algorithm,
                          const UINT8 result);
+    // Tells of each item of a list behind the first ones, which are all that get verified, that its hashes or
+    // signatures aren't. The label is the one of their results, and the names say what there are too many of.
+    // Without a mechanism they get no record
+    void leaveUnverified(const std::vector<UModelIndex> & items, const size_t verified, const char* label,
+                         const char* names, const UINT8 mechanism = 0, const UINT16 algorithm = 0);
     // Records the bytes from start to end that the signature with the records of the last group can't cover, as
     // they hold its key and the signature itself
     void addSignatureBlock(const UModelIndex & source, const UINT32 start, const UINT32 end);
