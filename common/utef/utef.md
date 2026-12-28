@@ -6,6 +6,9 @@ an image in an emulator, says in it what they did. It is made for programs and a
 for everything that is said, and one binary file for all bytes.
 
 - **This text** says what writers write, what readers accept, and what they refuse.
+- **The long text** says the same in more detail. It is `spec/utef.md` in the
+  [UTEF repository](https://github.com/LongSoft/UTEF), which also has readers of the format in several languages.
+  This text is derived from it, and where the two differ, the long one is right.
 - **Schema:** `utef.schema.json` has every kind of line, every field and every fixed name. The sets of fixed names
   are part of the format.
 - **Examples:** `examples/` has small streams that show each rule, most of them about one small image. Those in
