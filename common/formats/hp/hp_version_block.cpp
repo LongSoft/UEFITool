@@ -55,17 +55,19 @@ static bool addChecksum(ParserContext & context, ItemInfo & info, const HP_VERSI
         info.notVerified("Checksum", "the block isn't in a volume");
         return true;
     }
-    if (!context.takeHashingBudget(model->fullSize(volume))) {
+    const UINT64 volumeSize = (UINT64)model->header(volume).size() + (UINT64)model->body(volume).size();
+    if (end % sizeof(UINT32) != 0 || end > volumeSize) {
+        info.notVerified("Checksum", "the block doesn't end on a word of its volume");
+        return true;
+    }
+    const UINT32 summedSize = (UINT32)(end - sizeof(UINT32));
+    if (!context.takeHashingBudget(summedSize)) {
         info.notVerified("Checksum", "there is too much to sum up");
         return true;
     }
     const UByteArray volumeData = model->header(volume) + model->body(volume);
     std::vector<UINT8> bytes;
-    const bool whole = end % sizeof(UINT32) == 0 && end <= (UINT64)volumeData.size();
-    if (!whole || !ByteReader(volumeData).readArray(0, end - sizeof(UINT32), bytes)) {
-        info.notVerified("Checksum", "the block doesn't end on a word of its volume");
-        return true;
-    }
+    (void)ByteReader(volumeData).readArray(0, summedSize, bytes); // Fits, as it was compared before
     const UINT32 computed = calculateChecksum32(reinterpret_cast<const UINT32*>(&bytes[0]), (UINT32)bytes.size());
     if (block.Checksum == HP_VERSION_CHECKSUM_NOT_SET && computed != HP_VERSION_CHECKSUM_NOT_SET) {
         info.text("Checksum", UString("not set"));

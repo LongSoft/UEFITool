@@ -93,11 +93,24 @@ TEST_CASE("The checksum of HP's version block isn't verified without a volume or
         UINT64 budget;
         const char* reason;
     } cases[] = {
-        { true, 0xFFF, "Checksum: not verified, there is too much to sum up" },
-        { true, 0x1000, "Checksum: 00000000h, " },
+        // All words but the checksum itself count
+        { true, 0xFFB, "Checksum: not verified, there is too much to sum up" },
+        { true, 0xFFC, "Checksum: 00000000h, " },
         // The volume around a packed section isn't what the block in its data ends
         { false, 0x1000, "Checksum: not verified, the block isn't in a volume" },
     };
+    TreeModel unaligned;
+    ParserContext unalignedContext(&unaligned);
+    const UINT64 budget = 0x10000;
+    unalignedContext.hashingBudget = budget;
+    const UModelIndex volume =
+        unaligned.addItem(0, Types::Volume, Subtypes::Ffs2Volume, UString("Volume"), UString(), UString(),
+                          UByteArray(), toBytes(std::string(0x1000, 'x')), UByteArray());
+    REQUIRE(parseHpVersionBlock(unalignedContext, toBytes(block), 1, volume) == U_SUCCESS);
+    CHECK(str(unaligned.info(firstItem(unaligned, Types::HpVersionBlock)))
+              .find("the block doesn't end on a word of its volume")
+          != std::string::npos);
+    CHECK(unalignedContext.hashingBudget == budget);
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         CAPTURE(i);
         TreeModel model;
