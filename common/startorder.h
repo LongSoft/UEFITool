@@ -14,7 +14,6 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #ifndef STARTORDER_H
 #define STARTORDER_H
 
-#include <set>
 #include <string>
 #include <vector>
 
@@ -44,9 +43,9 @@ bool isMovableDriver(const TreeModel & model, const UModelIndex & file);
 // module, and no SEC or PEI core, next to which nothing is known of what counts on the order
 bool holdsDriversOnly(const TreeModel & model, const UModelIndex & volume);
 
-// The GUIDs, of 16 bytes each, that the a priori files of a volume list. Firmware starts these files first and in
-// the order of the list, wherever they are
-std::set<std::string> aprioriGuids(const TreeModel & model, const UModelIndex & volume);
+// The GUIDs, of 16 bytes each, that the a priori files of a volume list, each once. Firmware starts these files
+// first and in the order of the list, wherever they are and whatever they depend on
+std::vector<std::string> aprioriGuids(const TreeModel & model, const UModelIndex & volume);
 
 // How many of some files have to change places at least for the order that they have now. The numbers are the old
 // places of the files, in their new order

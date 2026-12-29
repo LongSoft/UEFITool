@@ -33,7 +33,7 @@ static std::string aprioriFile(const UByteArray & guid, const std::string & list
     return ffsFileWithGuid(textOf(guid), EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, list));
 }
 
-static std::set<std::string> listedIn(const std::vector<std::string> & files)
+static std::vector<std::string> listedIn(const std::vector<std::string> & files)
 {
     const Parsed parsed(ffsVolume(files));
     return aprioriGuids(parsed.model, parsed.model.parent(parsed.file('A')));
@@ -256,15 +256,14 @@ TEST_CASE("The a priori files of a volume list what firmware starts first")
     const std::string a(16, 'A');
     const std::string b(16, 'B');
     const std::string driver = typedFile('A', EFI_FV_FILETYPE_DRIVER, 0x20);
-    std::set<std::string> both;
-    both.insert(a);
-    both.insert(b);
+    const std::vector<std::string> both = { a, b };
     CHECK(listedIn({ driver }).empty());
     CHECK(listedIn({ driver, aprioriFile(EFI_DXE_APRIORI_FILE_GUID, "") }).empty());
     CHECK(listedIn({ driver, aprioriFile(EFI_DXE_APRIORI_FILE_GUID, a + b) }) == both);
     CHECK(
         listedIn({ driver, aprioriFile(EFI_PEI_APRIORI_FILE_GUID, a), aprioriFile(EFI_DXE_APRIORI_FILE_GUID, b) })
         == both);
+    CHECK(listedIn({ driver, aprioriFile(EFI_DXE_APRIORI_FILE_GUID, a + b + a) }) == both);
     // What is left of a list that ends within a GUID is no GUID
     CHECK(listedIn({ driver, aprioriFile(EFI_DXE_APRIORI_FILE_GUID, a + "B") }).size() == 1);
     CHECK(listedIn({ driver, aprioriFile(EFI_DXE_APRIORI_FILE_GUID, "ABC") }).empty());

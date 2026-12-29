@@ -213,9 +213,9 @@ bool holdsDriversOnly(const TreeModel & model, const UModelIndex & volume)
     return hasDriver;
 }
 
-std::set<std::string> aprioriGuids(const TreeModel & model, const UModelIndex & volume)
+std::vector<std::string> aprioriGuids(const TreeModel & model, const UModelIndex & volume)
 {
-    std::set<std::string> guids;
+    std::vector<std::string> guids;
     for (int i = 0; i < model.rowCount(volume); i++) {
         const UModelIndex file = model.index(i, 0, volume);
         if (!isAprioriFile(model, file))
@@ -226,8 +226,11 @@ std::set<std::string> aprioriGuids(const TreeModel & model, const UModelIndex & 
                 continue;
             const UByteArray body = model.body(section);
             const int size = (int)sizeof(EFI_GUID);
-            for (int start = 0; start <= body.size() - size; start += size)
-                guids.insert(std::string(body.constData() + start, sizeof(EFI_GUID)));
+            for (int start = 0; start <= body.size() - size; start += size) {
+                const std::string guid(body.constData() + start, sizeof(EFI_GUID));
+                if (std::find(guids.begin(), guids.end(), guid) == guids.end())
+                    guids.push_back(guid);
+            }
         }
     }
     return guids;

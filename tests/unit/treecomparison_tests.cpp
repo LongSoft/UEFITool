@@ -799,11 +799,56 @@ TEST_CASE("Drivers that an a priori file lists start in its order wherever they 
     const std::string b = typedFile('B', EFI_FV_FILETYPE_DRIVER, 0x20);
     const std::string c = typedFile('C', EFI_FV_FILETYPE_DRIVER, 0x20);
     CHECK(differencesInOrder(volumeOf(list, a, b, c), volumeOf(list, b, a, c), true) == "");
-    CHECK(differencesInOrder(volumeOf(list, a, b, c), volumeOf(list, c, b, a), true) == "1 of 2");
+    CHECK(differencesInOrder(volumeOf(list, a, b, c), volumeOf(list, c, b, a), true) == "1 of 3");
     // The list itself stays in front with all others that aren't drivers
     CHECK(differencesInOrder(volumeOf(list, a, b, c), volumeOf(a, list, b, c), true) == "");
     const std::string core = typedFile('D', EFI_FV_FILETYPE_DXE_CORE, 0x20);
     CHECK(differencesInOrder(volumeOf(list, core, a), volumeOf(core, list, a), true) == OTHER_ORDER);
+}
+
+TEST_CASE("Another a priori file or none can change what firmware starts first")
+{
+    const auto listOf = [](const std::string & letters) {
+        std::string guids;
+        for (size_t i = 0; i < letters.size(); i++)
+            guids += std::string(16, letters[i]);
+        return ffsFileWithGuid(textOf(EFI_DXE_APRIORI_FILE_GUID), EFI_FV_FILETYPE_FREEFORM,
+                               ffsSection(EFI_SECTION_RAW, guids));
+    };
+    const std::string a = typedFile('A', EFI_FV_FILETYPE_DRIVER, 0x20);
+    const std::string b = typedFile('B', EFI_FV_FILETYPE_DRIVER, 0x20);
+    const std::string c = typedFile('C', EFI_FV_FILETYPE_DRIVER, 0x20);
+    const struct {
+        const char* newList;
+        const char* order;
+    } lists[] = {
+        { "CA", "" },        { "AC", "1 of 3" },
+        { "CAB", "1 of 3" }, // It doesn't wait for what it depends on any more
+        { "C", "1 of 3" },   { "CX", "1 of 3" },
+        { "XCAY", "" }, // The files that no volume holds start nowhere
+        { "", "2 of 3" },
+    };
+    const Parsed before(volumeOf(listOf("CA"), a, b, c));
+    const UModelIndex list = before.model.index(0, 0, before.model.parent(before.file('A')));
+    for (size_t i = 0; i < sizeof(lists) / sizeof(lists[0]); i++) {
+        CAPTURE(i);
+        const std::string newList = listOf(lists[i].newList);
+        const Parsed after(volumeOf(newList, a, b, c));
+        const ItemChanges changes = replacing(list, newList, false);
+        TreeComparison comparison(before.model, after.model, changes);
+        CHECK(comparison.find().empty());
+        const std::vector<StartOrderChange> moved = comparison.startOrderChanges();
+        std::string order;
+        if (!moved.empty())
+            order = str(usprintf("%u of %u", moved[0].changed, moved[0].drivers));
+        CHECK(order == lists[i].order);
+    }
+    const Parsed after(volumeOf(padFile(listOf("CA").size()), a, b, c));
+    const ItemChanges changes = removing(list);
+    TreeComparison comparison(before.model, after.model, changes);
+    CHECK(comparison.find().empty());
+    REQUIRE(comparison.startOrderChanges().size() == 1);
+    CHECK(comparison.startOrderChanges()[0].changed == 2);
 }
 
 TEST_CASE("Two files with the same GUID never change places")

@@ -1326,24 +1326,47 @@ bool TreeComparison::hasAllowedOrder(const std::vector<ExpectedItem> & expected,
     return isInOldOrder(places, stays) && isInOldOrder(places, canPass) && isInOldOrder(places, isStarted);
 }
 
+// When firmware starts a file of a volume: its place in the a priori list, or the end of the list for one that
+// isn't in it, and its place in the volume
+typedef std::pair<size_t, size_t> StartTurn;
+
+static size_t placeInList(const std::vector<std::string> & list, const std::string & guid)
+{
+    return (size_t)(std::find(list.begin(), list.end(), guid) - list.begin());
+}
+
 void TreeComparison::compareStartOrders(const UModelIndex & oldVolume, const UModelIndex & newVolume,
                                         const std::vector<ExpectedItem> & expected,
                                         const std::vector<UModelIndex> & found, const std::vector<size_t> & places)
 {
-    std::set<std::string> listed = aprioriGuids(oldModel, oldVolume);
-    const std::set<std::string> newListed = aprioriGuids(newModel, newVolume);
-    listed.insert(newListed.begin(), newListed.end());
-    std::vector<size_t> started;
+    const std::vector<std::string> oldList = aprioriGuids(oldModel, oldVolume);
+    const std::vector<std::string> newList = aprioriGuids(newModel, newVolume);
+    StartOrderChange change = { oldVolume, 0, 0 };
+    std::map<StartTurn, StartTurn> oldTurns; // By the new ones
+    std::vector<StartTurn> sorted;
     for (size_t i = 0; i < places.size(); i++) {
         const UModelIndex & before = expected[i].index;
+        if (!before.isValid() || !isStartedFile(oldModel, before) || !isStartedFile(newModel, found[i]))
+            continue;
         const UByteArray guid = guidOf(expected[i]);
-        if (before.isValid()
-            && isStartedFile(oldModel, before)
-            && isStartedFile(newModel, found[i])
-            && listed.count(std::string(guid.constData(), (size_t)guid.size())) == 0)
-            started.push_back(places[i]);
+        const std::string name(guid.constData(), (size_t)guid.size());
+        const StartTurn oldTurn(placeInList(oldList, name), places[i]);
+        const StartTurn newTurn(placeInList(newList, name), i);
+        change.drivers++;
+        // One that isn't in the list waits for what it depends on
+        if ((oldTurn.first == oldList.size()) != (newTurn.first == newList.size())) {
+            change.changed++;
+            continue;
+        }
+        oldTurns[newTurn] = oldTurn;
+        sorted.push_back(oldTurn);
     }
-    const StartOrderChange change = { oldVolume, (UINT32)changedPlaces(started), (UINT32)started.size() };
+    std::sort(sorted.begin(), sorted.end());
+    std::vector<size_t> oldPlacesInOrder;
+    for (std::map<StartTurn, StartTurn>::const_iterator i = oldTurns.begin(); i != oldTurns.end(); ++i)
+        oldPlacesInOrder.push_back(
+            (size_t)(std::lower_bound(sorted.begin(), sorted.end(), i->second) - sorted.begin()));
+    change.changed += (UINT32)changedPlaces(oldPlacesInOrder);
     if (change.changed > 0)
         newStartOrders.push_back(change);
 }
@@ -1355,6 +1378,8 @@ void TreeComparison::compareChildren(const UModelIndex & oldParent, const UModel
     addExpected(oldParent, expected);
     addContent(newModel, newParent, false, found);
     const std::map<const void*, OtherOrder>::const_iterator order = reordered.find(oldParent.internalPointer());
+    const bool hasOtherList = oldModel.type(oldParent) == Types::Volume
+        && aprioriGuids(oldModel, oldParent) != aprioriGuids(newModel, newParent);
     if (oldModel.type(oldParent) == Types::CbfsFileSystem) {
         pairCbfsFiles(expected, found);
     }
@@ -1362,6 +1387,12 @@ void TreeComparison::compareChildren(const UModelIndex & oldParent, const UModel
         placeInto(oldParent, found, expected);
         takeLoose(oldParent, newParent, expected, found);
         followEmptyPlaces(expected, found);
+        if (hasOtherList && expected.size() == found.size()) {
+            std::vector<size_t> places;
+            for (size_t i = 0; i < found.size(); i++)
+                places.push_back(i);
+            compareStartOrders(oldParent, newParent, expected, found, places);
+        }
     }
     else {
         addInsertions(oldParent, InsertPlaces::Into, expected);
@@ -1369,7 +1400,7 @@ void TreeComparison::compareChildren(const UModelIndex & oldParent, const UModel
         const std::vector<size_t> places = followOrder(expected, found);
         if (!hasAllowedOrder(expected, found, places, order->second))
             addDifference(oldParent, newParent, UString("has its files in an order that nothing explains"));
-        if (order->second.hasNewStartOrder)
+        if (order->second.hasNewStartOrder || hasOtherList)
             compareStartOrders(oldParent, newParent, expected, found, places);
     }
     if (expected.size() != found.size())

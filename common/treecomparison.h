@@ -61,7 +61,8 @@ public:
     UModelIndex inserted(const size_t number) const;
 
     // The volumes whose drivers firmware starts in another order, as both trees tell. What an a priori file lists
-    // doesn't count, and neither do new files and those that are gone. It is known once the trees were compared
+    // comes first, in its order. New files and those that are gone don't count. It is known once the trees were
+    // compared
     std::vector<StartOrderChange> startOrderChanges() const { return newStartOrders; }
 
     // The item that one of the new tree was before the changes, or the innermost one around it that was there
