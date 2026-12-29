@@ -54,8 +54,6 @@ class Tree:
         start, size = above['at'] + above['header'], above['body']
         if 'inner' in above:
             start, size = above['inner']['at'], above['inner']['size']
-        elif 'packing' in above:
-            self.fault(item, 'lies in packed data that has no inner')
         if item['at'] < start or end_of(item) > start + size:
             self.fault(item, 'does not lie in its parent')
         row, begin, end = self.last.get(parent, (-1, -1, 0))

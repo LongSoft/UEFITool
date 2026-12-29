@@ -70,10 +70,12 @@ class TreeFaults(unittest.TestCase):
                  item('0.1', 5, 5)]
         self.assertEqual(uteftree.tree_faults(lines), ['0.1, file: does not begin behind the item before it'])
 
-    def test_items_in_packed_data_need_its_inner(self):
-        lines = [{'kind': 'start', 'image': {'size': 10}}, item('0', 0, 10, type='image', packing='lzma'),
-                 item('0.0', 0, 10)]
-        self.assertEqual(uteftree.tree_faults(lines), ['0.0, file: lies in packed data that has no inner'])
+    def test_items_in_data_that_was_not_unpacked_lie_in_its_body(self):
+        lines = [{'kind': 'start', 'image': {'size': 10}}, item('0', 0, 10, type='image'),
+                 item('0.0', 0, 8, packing='huffman'), item('0.0.0', 2, 6)]
+        self.assertEqual(uteftree.tree_faults(lines), [])
+        lines[3] = item('0.0.0', 2, 7)
+        self.assertEqual(uteftree.tree_faults(lines), ['0.0.0, file: does not lie in its parent'])
 
     def test_a_tree_without_items_is_none(self):
         self.assertEqual(uteftree.tree_faults([{'kind': 'start', 'image': {'size': 10}}]), ['no items'])
