@@ -212,6 +212,18 @@ static void parseImageData(ParserContext & context, const UModelIndex & index, c
     splitExecutableAtBiosInfo(context, index);
 }
 
+// Firmware loads no image that lacks a part of its headers, sections or certificates. What a brute-force search
+// found has a message of its own when it's cut
+static void checkImageEnd(ParserContext & context, const UModelIndex & index, const UINT64 end, const UINT64 size)
+{
+    if (end <= size || context.model->type(index) != Types::Section)
+        return;
+    context.msgError(PeMessages::ImageCutShort,
+                     usprintf("Image size %llXh is cut short by %llXh bytes at the end of the section",
+                              (unsigned long long)end, (unsigned long long)(end - size)),
+                     index);
+}
+
 USTATUS parsePeImageSectionBody(ParserContext & context, const UModelIndex & index, const bool probe)
 {
     TreeModel* model = context.model;
@@ -313,6 +325,11 @@ USTATUS parsePeImageSectionBody(ParserContext & context, const UModelIndex & ind
     // In a scrambled image the relocations don't apply to the bytes it has
     if (!scrambled && knownLayout)
         addPeRecords(context, index, imageFileHeader.Characteristics, optional);
+    if (!probe) {
+        UINT64 headersEnd = 0;
+        const UINT64 end = peImageEnd(body, 0, headersEnd);
+        checkImageEnd(context, index, std::max(end, headersEnd), (UINT64)body.size());
+    }
     parseImageData(context, index, body);
     return U_SUCCESS;
 }
@@ -376,6 +393,11 @@ USTATUS parseTeImageSectionBody(ParserContext & context, const UModelIndex & ind
     addBuildPath(context, index, buildPathOfTe(ByteReader(body), teHeader));
     if (isEfiSubsystem(teHeader.Subsystem))
         context.verifyLater(ItemLists::EfiExecutables, index);
+    if (!probe) {
+        UINT64 headersEnd = 0;
+        const UINT64 end = teImageEnd(body, 0, headersEnd);
+        checkImageEnd(context, index, std::max(end, headersEnd), (UINT64)body.size());
+    }
     parseImageData(context, index, body);
     return U_SUCCESS;
 }

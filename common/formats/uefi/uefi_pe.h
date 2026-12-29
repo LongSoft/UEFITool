@@ -765,6 +765,7 @@ enum PeMessage {
     SmallerThanTeHeader = MessageFormats::Pe + 9,
     TeSignatureInvalid = MessageFormats::Pe + 10,
     TrustedKeyLeaked = MessageFormats::Pe + 11,
+    ImageCutShort = MessageFormats::Pe + 12,
 };
 }
 

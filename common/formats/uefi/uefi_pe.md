@@ -84,6 +84,7 @@ the data, or an image has no sections to tell it, the raw section or file itself
 
 - The headers lie in the data, each where the one before it points.
 - The DOS, PE and TE signatures, and the signature of the optional header.
+- The sections and certificates of the image end in the data. Firmware loads no image that lacks a part of them.
 
 ## What else is read
 
@@ -111,6 +112,7 @@ the data, or an image has no sections to tell it, the raw section or file itself
 | PE-009 | error | Section body size is smaller than TE header size | Less than 28h bytes |
 | PE-010 | error | TE image with invalid TE signature | |
 | PE-011 | warning | Image trusts a leaked key for RSA2048/SHA256 signatures (...), anyone can sign sections and capsules it accepts | See [trusted key hashes](uefi_trusted_key_hash.md) |
+| PE-012 | error | Image size ... is cut short by ... bytes at the end of the section | Its headers name more data than the section has |
 
 ## Decisions
 

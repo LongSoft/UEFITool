@@ -293,6 +293,46 @@ TEST_CASE("A TE image without a whole header or with another signature is an err
     }
 }
 
+TEST_CASE("A PE32 or TE image that is cut short is an error")
+{
+    const std::string images[] = { peWithSection(std::string(0x100, 'd')),
+                                   teWithSection(std::string(0x100, 'd')) };
+    const UINT8 types[] = { EFI_SECTION_PE32, EFI_SECTION_TE };
+    for (size_t i = 0; i < 2; i++) {
+        const size_t headers = images[i].size() - 0x110; // The section has 10h bytes of code in front of the data
+        // Whole, with more behind it, without a byte, without its section and with half of its section table
+        const size_t sizes[] = { images[i].size(), images[i].size() + 8, images[i].size() - 1, headers,
+                                 headers - sizeof(EFI_IMAGE_SECTION_HEADER) / 2 };
+        for (size_t k = 0; k < 5; k++) {
+            CAPTURE(i);
+            CAPTURE(k);
+            std::string body = images[i];
+            body.resize(sizes[k], '\0');
+            const std::string file = ffsFile(0x41, EFI_FV_FILETYPE_APPLICATION, ffsSection(types[i], body));
+            const UByteArray image = toBytes(ffsVolume({ file }, 0x1000));
+            TreeModel model;
+            FfsParser parser(&model);
+            REQUIRE(parser.parse(image) == U_SUCCESS);
+            const UModelIndex section = firstItem(model, Types::Section);
+            const size_t messages = k < 2 ? 0 : 1;
+            CHECK(itemsWithMessage(parser, PeMessages::ImageCutShort)
+                  == std::vector<UModelIndex>(messages, section));
+            CHECK(parser.getMessages().size() == messages);
+            CHECK(str(model.info(section)).find("Machine type: ") != std::string::npos);
+            CHECK(ParserInvariants(&model).verify(image).empty());
+        }
+    }
+    const std::string cut = images[0].substr(0, images[0].size() - 0x20);
+    const std::string file = ffsFile(0x41, EFI_FV_FILETYPE_APPLICATION, ffsSection(EFI_SECTION_PE32, cut));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(toBytes(ffsVolume({ file }, 0x1000))) == U_SUCCESS);
+    CHECK(hasMessage(parser,
+                     str(usprintf("Image size %Xh is cut short by 20h bytes at the end of the section",
+                                  (UINT32)images[0].size()))
+                         .c_str()));
+}
+
 // A parsed volume with one raw file that holds these data, or with a raw section that does
 struct Holder {
     TreeModel model;
