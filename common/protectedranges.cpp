@@ -175,7 +175,9 @@ bool joinRanges(ParserContext & context, const std::vector<PROTECTED_RANGE> & ra
     joined.clear();
     if (ranges.empty())
         return true;
-    if (size > MAX_JOINED_SIZE || !mayHashRange(context, ranges[0].Source, size * hashes))
+    // More than can be joined is more than any budget, so that takes the same warning
+    const UINT64 hashed = size > MAX_JOINED_SIZE ? UINT64_MAX : size * hashes;
+    if (!mayHashRange(context, ranges[0].Source, hashed))
         return false;
     for (size_t i = 0; i < ranges.size(); i++)
         joined += context.openedImage.mid(ranges[i].Offset, ranges[i].Size);

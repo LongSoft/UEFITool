@@ -61,6 +61,24 @@ TEST_CASE("What the ranges of a region leave out is taken as FFh")
     }
 }
 
+TEST_CASE("Ranges that are too large to be joined are said to be too much to hash")
+{
+    TreeModel model;
+    ParserContext context(&model);
+    const UByteArray image(0x100000, '\xFF');
+    context.reset(image);
+    context.openedImage = image;
+    context.hashingBudget = UINT64_MAX - 1;
+    PROTECTED_RANGE range = { };
+    range.Size = (UINT32)image.size();
+    const std::vector<PROTECTED_RANGE> ranges((size_t)(MAX_JOINED_SIZE / range.Size) + 1, range);
+    UByteArray joined;
+    CHECK_FALSE(joinRanges(context, ranges, 1, joined));
+    CHECK(joined.isEmpty());
+    REQUIRE(context.getMessages().size() == 1);
+    CHECK(context.getMessages()[0].number == ProtectedRangeMessages::TooMuchToHash);
+}
+
 TEST_CASE("A protected range outside of the image is named by its addresses")
 {
     const struct {
