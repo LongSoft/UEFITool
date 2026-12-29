@@ -163,6 +163,27 @@ TEST_CASE("Only a whole ROM layout in a section of its GUID is shown as one")
     }
 }
 
+TEST_CASE("No more areas of AMI's ROM layouts become items than an image may have")
+{
+    const UINT32 count = 60;
+    std::string areas;
+    std::string table("ROML\x01\0\0\0\x28\0\0\0\x3C\0\0\0", 16);
+    for (UINT32 i = 0; i < count; i++) {
+        const std::string area = olderArea(0xFFF00000, 0xF00000, 0x100000, AMI_ROM_AREA_VOLUME);
+        areas += area;
+        table += std::string(sizeof(EFI_GUID), 'g') + area;
+    }
+    const UByteArray older =
+        sectionImage(AMI_ROM_LAYOUT_SECTION_GUID, areas + std::string(sizeof(AMI_ROM_AREA), '\0'));
+    const std::string images[] = { ffsVolume(std::vector<std::string>(), 0x1000) + table,
+                                   std::string(older.constData(), (size_t)older.size()) };
+    for (size_t i = 0; i < 2; i++) {
+        CAPTURE(i);
+        CHECK(itemsWithLimit(images[i], 20) <= 26);
+        CHECK(itemsWithLimit(images[i], 1000) > 60);
+    }
+}
+
 TEST_SUITE_END();
 
 }

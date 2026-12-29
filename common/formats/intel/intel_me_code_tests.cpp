@@ -982,6 +982,27 @@ TEST_CASE("The modules of an ME code partition stay packed once an image has unp
     CHECK(context.unpackingStopped);
 }
 
+TEST_CASE("No more modules and extensions of an ME code partition become items than an image may have")
+{
+    std::string modules;
+    for (int i = 0; i < 20; i++)
+        modules += meModuleEntry("TDT", std::string(1, 's'), 0xF00 + 4 * i, 1, 0, 0x60);
+    std::string extensions;
+    for (int i = 0; i < 60; i++)
+        extensions += std::string("$XYZ\x02\0\0\0", 8);
+    const std::string lists[] = { modules, extensions };
+    for (size_t i = 0; i < 2; i++) {
+        CAPTURE(i);
+        std::string partition = meManifest("FTPR", lists[i]);
+        put(partition, 0x20, 20 * (1 - i), 4); // The number of modules
+        partition.resize(0x1000, '\xFF');
+        std::string file = meRegionFile(std::string(0x10, '\xFF'), 0x20);
+        file.replace(0x1000, 0x1000, partition);
+        CHECK(itemsWithLimit(file, 20) <= 26);
+        CHECK(itemsWithLimit(file, 1000) > 60);
+    }
+}
+
 TEST_SUITE_END();
 
 }

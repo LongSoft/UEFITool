@@ -213,9 +213,11 @@ USTATUS parseRawArea(ParserContext & context, const UModelIndex & index, const U
     // Sanity check
     if (!index.isValid())
         return U_INVALID_PARAMETER;
+    // The caller makes the padding when nothing is found in a part of the body, and has to if nothing is searched
+    const bool isPart = areaOffset != 0 || areaSize != UINT32_MAX;
     if (context.nestedTooDeep(index))
-        return U_SUCCESS;
-    if (areaOffset == 0 && areaSize == UINT32_MAX && parsePhoenixFlash(context, index))
+        return isPart ? U_STORES_NOT_FOUND : U_SUCCESS;
+    if (!isPart && parsePhoenixFlash(context, index))
         return U_SUCCESS;
 
     // Get item data, items of a part of the body are at their offset from the start of the item as well
@@ -250,7 +252,7 @@ USTATUS parseRawArea(ParserContext & context, const UModelIndex & index, const U
     UINT32 itemsEnd = found.offset; // Of the items added so far
     std::vector<SplitPartitionPart> splitPartitions;
 
-    while (!result) {
+    while (!result && !context.hasMaxItems(index)) {
         const UINT8 itemType = found.type;
         const UINT32 itemOffset = found.offset;
         const UINT64 itemAltSize = found.alternativeSize;

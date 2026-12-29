@@ -197,7 +197,7 @@ static void bruteForceSearch(ParserContext & context, BruteForceState & bruteFor
     collectBruteForceLeaves(context, bruteForceState, root, leaves);
     for (size_t i = 0; i < leaves.size(); i++)
         bruteForceState.queued += model->bodySize(leaves[i]);
-    for (size_t i = 0; i < leaves.size() && !bruteForceState.stopped; i++) {
+    for (size_t i = 0; i < leaves.size() && !bruteForceState.stopped && !context.hasMaxItems(root); i++) {
         std::vector<UModelIndex> found;
         bruteForceSearchLeaf(context, bruteForceState, leaves[i], scanner, found);
         bruteForceParseImageBodies(context, bruteForceState);
@@ -362,6 +362,8 @@ static void bruteForceSearchLeaf(ParserContext & context, BruteForceState & brut
             offset++;
             continue;
         }
+        if (context.hasMaxItems(leaf))
+            break;
 
         // The data between finds becomes padding, so the leaf's children cover its body
         if (offset > gapOffset) {
@@ -1353,7 +1355,7 @@ static void bruteForceAddFfsRun(ParserContext & context, const UModelIndex & lea
     context.bruteForceFileFacts[leafKey] = facts;
     const UINT32 localOffset = model->headerSize(leaf) + find.offset;
     UINT32 end = 0;
-    for (size_t i = 0; i < files.size(); i++) {
+    for (size_t i = 0; i < files.size() && !context.hasMaxItems(leaf); i++) {
         const UINT32 start = files[i].first;
         if (start > end)
             addPadding(model, localOffset + end, run.mid(end, start - end), leaf);
@@ -1368,6 +1370,8 @@ static void bruteForceAddFfsRun(ParserContext & context, const UModelIndex & lea
         }
         end = start + files[i].second;
     }
+    if (end < find.size)
+        addPadding(model, localOffset + end, run.mid(end), leaf);
     if (leafHadFacts)
         context.bruteForceFileFacts[leafKey] = leafFacts;
     else

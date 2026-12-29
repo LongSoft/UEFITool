@@ -222,6 +222,12 @@ USTATUS parseSections(ParserContext & context, const UByteArray & sections, cons
     const bool unaligned = isPhoenixFile(model, index);
     UINT32 sectionOffset = 0;
     while (sectionOffset < fileBodySize) {
+        if (!probe && context.hasMaxItems(index)) {
+            model->addItem(fileHeaderSize + sectionOffset, Types::Padding, Subtypes::DataPadding,
+                           UString("Data not parsed"), UString(), UString(), UByteArray(),
+                           sections.mid(sectionOffset), UByteArray(), index);
+            break;
+        }
         const bool fits = sectionFits(sections, sectionOffset, ffsVersion);
         if (!fits && probe)
             return U_INVALID_SECTION;

@@ -531,7 +531,7 @@ void parseMeCodePartition(ParserContext & context, const UByteArray & partition,
     huffman.me6Codes = header.VersionMajor == ME_HUFFMAN_CODES_6_MAJOR;
     for (UINT32 i = 0; i < header.Reserved1 && (UINT64)offset + entrySize <= manifestSize; i++) {
         ME_MODULE_ENTRY entry;
-        if (!reader.read(offset, entry) || entry.Signature != ME_MODULE_SIGNATURE)
+        if (!reader.read(offset, entry) || entry.Signature != ME_MODULE_SIGNATURE || context.hasMaxItems(manifest))
             break;
         ItemInfo info;
         info.text("Compression algorithm", meCompressionToUString(entry.Flags));
@@ -574,7 +574,7 @@ void parseMeCodePartition(ParserContext & context, const UByteArray & partition,
     std::stable_sort(parts.begin(), parts.end());
     bool modulesValid = true;
     UINT64 end = manifestSize;
-    for (size_t i = 0; i < parts.size(); i++) {
+    for (size_t i = 0; i < parts.size() && !context.hasMaxItems(index); i++) {
         const MeCodePart & part = parts[i];
         const UString name = meCodePartName(part);
         if (part.offset + part.size > (UINT64)partition.size()) {
@@ -637,6 +637,10 @@ static bool parseMeManifestExtensions(ParserContext & context, const UByteArray 
     bool codeHashChecked = false;
     UINT32 offset = start;
     while (offset < manifestSize) {
+        if (context.hasMaxItems(manifest)) {
+            addPadding(context.model, offset, partition.mid(offset, manifestSize - offset), manifest);
+            break;
+        }
         UINT32 next = offset;
         while (next < manifestSize && meExtensionSize(reader, next, manifestSize) == 0)
             next = std::min(next + (UINT32)sizeof(UINT32), manifestSize);

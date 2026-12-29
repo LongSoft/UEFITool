@@ -89,6 +89,8 @@ USTATUS parseFujitsuFlashMap(ParserContext & context, const UModelIndex & index)
     const UModelIndex map = model->addItem(
         model->headerSize(index), Types::FujitsuFlashMap, 0, UString("Fujitsu flash map"), UString(), info.lines(),
         data.left((int)headerSize), data.mid((int)headerSize), UByteArray(), index);
+    if (!context.hasRoomForItems(ranges.size(), map))
+        return U_SUCCESS;
     for (size_t i = 0; i < ranges.size(); i++) {
         const UINT32 offset = headerSize + (UINT32)(i * sizeof(FUJITSU_FLASH_RANGE));
         ItemInfo rangeInfo;

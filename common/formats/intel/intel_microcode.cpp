@@ -247,6 +247,7 @@ void parseIntelMicrocodeVolume(ParserContext & context, const UModelIndex & volu
         INTEL_MICROCODE_HEADER header;
         const UINT32 size = readIntelMicrocodeHeader(reader, offset, header);
         if (size == 0
+            || context.hasMaxItems(volume)
             || addIntelMicrocode(context, body.mid((int)offset, (int)size), headerSize + offset, volume)) {
             addPadding(model, headerSize + offset, body.mid((int)offset), volume);
             return;

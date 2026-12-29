@@ -446,7 +446,7 @@ USTATUS parseVssStore(ParserContext & context, const UByteArray & data, const UI
                                                      data.mid(variables.size()), parent);
 
     UINT32 offset = store.headerSize;
-    while (isVariableAt(ByteReader(variables), offset)) {
+    while (isVariableAt(ByteReader(variables), offset) && !context.hasMaxItems(index)) {
         VssVariable variable;
         if (!readVariable(variables, offset, store.isVss2, variable)) {
             context.msgError(VssMessages::EntryCutShort,

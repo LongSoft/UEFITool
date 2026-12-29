@@ -182,6 +182,23 @@ TEST_CASE("An extension of an unknown type is an item named by its type, with a 
     CHECK(warned);
 }
 
+TEST_CASE("No more extensions become items than an image may have")
+{
+    std::string extensions;
+    for (int i = 0; i < 60; i++)
+        extensions += std::string("\x7F\0\0\0\x08\0\0\0", 8);
+    const UByteArray data = toBytes(extensions);
+    TreeModel model;
+    ParserContext context(&model);
+    context.reset(data);
+    context.maxItems = 20;
+    const UModelIndex area = model.addItem(0, Types::Padding, Subtypes::DataPadding, UString("area"), UString(),
+                                           UString(), UByteArray(), data, UByteArray());
+    REQUIRE(parseCpdExtensionsArea(context, area, 0) == U_SUCCESS);
+    CHECK(model.itemCount() <= 22);
+    CHECK(ParserInvariants(&model).verify(data).empty());
+}
+
 TEST_SUITE_END();
 
 }

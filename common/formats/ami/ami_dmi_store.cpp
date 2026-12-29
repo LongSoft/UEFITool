@@ -188,6 +188,8 @@ USTATUS parseAmiDmiStore(ParserContext & context, const UByteArray & data, const
     const UModelIndex index = model->addItem(
         localOffset, Types::AmiDmiStore, storeSubtype(layout, !records.empty()), UString("AMI DMI store"),
         UString(), info.toString(), data.left(sizeof(header)), data.mid(sizeof(header)), UByteArray(), parent);
+    if (!context.hasRoomForItems(records.size(), index))
+        return U_SUCCESS;
     UINT32 offset = sizeof(header);
     for (size_t i = 0; i < records.size(); i++) {
         const AmiDmiRecord & record = records[i];

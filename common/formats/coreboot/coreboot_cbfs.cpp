@@ -479,6 +479,9 @@ static void addSegments(ParserContext & context, const UByteArray & body, const 
                         const UINT32 bodyOffset, const UModelIndex & file)
 {
     TreeModel* model = context.model;
+    // Each can have a padding in front of it
+    if (!context.hasRoomForItems(contents.segments.size() * 2, file))
+        return;
     UINT32 end = contents.headerSize;
     for (size_t i = 0; i < contents.segments.size(); i++) {
         const CBFS_PAYLOAD_SEGMENT & segment = contents.segments[i];
@@ -630,6 +633,8 @@ std::vector<UModelIndex> parseCbfsAround(ParserContext & context, const UByteArr
         context.model->setText(index, context.flashAreaAt(context.model->base(index), areaEnd));
         context.verifyLater(ItemLists::CbfsFileSystems, index);
     }
+    if (!context.hasRoomForItems(all.size(), index))
+        return found;
     for (size_t i = 0; i < all.size(); i++) {
         const UINT32 next = i + 1 < all.size() ? all[i + 1].offset : (UINT32)data.size();
         const bool withoutData = files.count(all[i].offset) != 0;

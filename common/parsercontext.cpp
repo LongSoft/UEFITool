@@ -40,6 +40,7 @@ void ParserContext::reset(const UByteArray & image)
     unpackingBudget = std::max<UINT64>(MIN_UNPACKING_BUDGET, (UINT64)image.size() * MAX_UNPACKED_IMAGE_SIZES);
     unpackingBudget = std::min<UINT64>(unpackingBudget, MAX_JOINED_SIZE);
     unpackingStopped = false;
+    itemsStopped = false;
     rangeHashingStopped = false;
     rowBudget = MAX_LISTED_ROWS;
     verifiedAcms = 0;
@@ -71,8 +72,21 @@ UString ParserContext::flashAreaAt(const UINT32 offset, UINT32 & end) const
     return next->second;
 }
 
+bool ParserContext::hasRoomForItems(const size_t count, const UModelIndex & index)
+{
+    const size_t used = model->itemCount();
+    if (!itemsStopped && used <= maxItems && count <= maxItems - used)
+        return true;
+    if (!itemsStopped)
+        msgWarning(ImageMessages::TooManyItems, UString("Too many items, the rest isn't parsed"), index);
+    itemsStopped = true;
+    return false;
+}
+
 bool ParserContext::nestedTooDeep(const UModelIndex & index)
 {
+    if (hasMaxItems(index))
+        return true;
     int level = 0;
     for (UModelIndex current = index; current.isValid(); current = current.parent()) {
         if (++level > FFS_PARSER_MAX_NESTING_LEVEL) {

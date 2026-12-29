@@ -295,6 +295,8 @@ USTATUS parsePhoenixEvsa(ParserContext & context, const UByteArray & data, const
     if (!isValid)
         context.msgError(EvsaMessages::ChecksumInvalid, UString("Phoenix EVSA store checksum is invalid"), index);
 
+    if (!context.hasRoomForItems(store.entries.size(), index))
+        return U_SUCCESS;
     for (size_t i = 0; i < store.entries.size(); i++) {
         if (store.entries[i].subtype == Subtypes::DataEvsaEntry)
             addVariable(context, data, store.entries[i], store, index);

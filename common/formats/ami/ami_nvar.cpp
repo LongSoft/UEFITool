@@ -493,6 +493,8 @@ USTATUS parseAmiNvar(ParserContext & context, const UModelIndex & index, const b
         return U_INVALID_FILE;
     }
 
+    if (!context.hasRoomForItems(entries.size(), index))
+        return U_SUCCESS;
     const UINT32 localOffset = (UINT32)model->headerSize(index) + partOffset;
     NvarStore store = { context,        bytes, index, localOffset, isPart, 0, std::map<UINT64, UModelIndex>(),
                         unsignedOffsets };

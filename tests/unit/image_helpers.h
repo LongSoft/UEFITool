@@ -530,6 +530,9 @@ std::string meChunkTable(const std::string & signature, const std::vector<UINT32
 // three more zero bytes, and no module is a Huffman one
 std::string meCodePartition(const bool txe);
 
+// How many items an image gets whose tree may have no more than a limit. They still cover all bytes of it
+size_t itemsWithLimit(const std::string & image, const size_t limit);
+
 // Parses an ME region with that partition and returns the partition's item and the messages
 UModelIndex parseMeCodePartition(const std::string & partition, TreeModel & model,
                                  std::vector<std::string> & messages);

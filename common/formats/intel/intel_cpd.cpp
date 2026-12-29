@@ -232,6 +232,8 @@ bool addUnpackedMeModule(ParserContext & context, const UModelIndex & index, con
 
 // How often the size of a partition is read at most for the metadata of its modules
 static const UINT32 MAX_METADATA_READS = 8;
+// An entry of a table, what it leads to, and the padding behind that
+static const size_t MAX_ITEMS_OF_ENTRY = 3;
 
 // The module attributes extension of a metadata entry, which gives the compressed size of its module, or nothing
 // when the entry has none. Of several, the last one counts
@@ -497,6 +499,8 @@ USTATUS parseCpdRegion(ParserContext & context, const UByteArray & region, const
     // Add partition table entries
     std::vector<CPD_PARTITION_INFO> partitions;
     UINT32 offset = ptHeaderSize;
+    if (!context.hasRoomForItems(cpdEntries.size() * MAX_ITEMS_OF_ENTRY, index))
+        cpdEntries.clear();
     for (size_t i = 0; i < cpdEntries.size(); i++) {
         const CPD_ENTRY & cpdEntry = cpdEntries[i];
         UByteArray entry(reinterpret_cast<const char*>(&cpdEntry), sizeof(CPD_ENTRY));
@@ -525,24 +529,15 @@ USTATUS parseCpdRegion(ParserContext & context, const UByteArray & region, const
         }
     }
 
-    // Add padding if there are no partitions to add
-    if (partitions.size() == 0) {
-        UByteArray partition = region.mid(ptSize);
-
-        // Add tree item
-        addPadding(model, localOffset + ptSize, partition, parent);
-
-        return U_SUCCESS;
-    }
-
     // Sort partitions by offset, equal ones in table order
     std::stable_sort(partitions.begin(), partitions.end());
 
     // The version in the manifest tells the codes of Huffman modules. The header stays zeroed without a manifest
     CPD_MANIFEST_HEADER manifest = { };
-    if (uFromLatin1(reinterpret_cast<const char*>(partitions[0].ptEntry.EntryName),
-                    sizeof(partitions[0].ptEntry.EntryName))
-            .endsWith(".man"))
+    if (!partitions.empty()
+        && uFromLatin1(reinterpret_cast<const char*>(partitions[0].ptEntry.EntryName),
+                       sizeof(partitions[0].ptEntry.EntryName))
+               .endsWith(".man"))
         (void)reader.read(partitions[0].offset, manifest);
 
     // The lengths of Huffman compressed partitions are those of their unpacked data, so the metadata entries that

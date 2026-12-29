@@ -69,7 +69,9 @@
 #include "../../common/formats/uefi/uefi_volume.h"
 #include "../../common/formats/uefi/uefi_vss.h"
 #include "../../common/nvramparser.h"
+#include "../../common/parsercontext.h"
 #include "../../common/parserinvariants.h"
+#include "../../common/rawarea.h"
 #include "../../common/resolver.h"
 #include "../../common/third-party/LZMA/LzmaCompress.h"
 #include "../../common/third-party/brotli/include/brotli/encode.h"
@@ -2651,6 +2653,19 @@ std::string meCodePartition(const bool txe)
     const size_t version = sizesOffset + sizeof(ME_MCP_EXTENSION);
     put(partition, version + offsetof(ME_MCP_EXTENSION_VERSION, PartitionVersion), ME_PARTITION_VERSION, 4);
     return partition;
+}
+
+size_t itemsWithLimit(const std::string & image, const size_t limit)
+{
+    const UByteArray bytes = toBytes(image);
+    TreeModel model;
+    ParserContext context(&model);
+    context.reset(bytes);
+    context.maxItems = limit;
+    UModelIndex root;
+    REQUIRE(parseImage(context, bytes, 0, UModelIndex(), root) == U_SUCCESS);
+    CHECK(ParserInvariants(&model).verify(bytes).empty());
+    return model.itemCount();
 }
 
 // Parses an ME region with that partition and returns the partition's item and the messages

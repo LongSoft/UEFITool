@@ -716,7 +716,10 @@ USTATUS parsePadFileBody(ParserContext & context, const UModelIndex & index)
     // The data is found as an item of the raw area, as are the FIT and the components it lists behind it
     if (padding.left(STARTUP_AP_DATA_SIZE) == STARTUP_AP_DATA_X86_128K) {
         model->setName(index, UString("Startup AP data padding file"));
-        return parseRawArea(context, index, dataOffset);
+        const USTATUS result = parseRawArea(context, index, dataOffset);
+        if (result == U_STORES_NOT_FOUND)
+            addPadding(model, headerSize + dataOffset, padding, index);
+        return result;
     }
 
     const UINT64 fileEnd = (UINT64)model->offset(index) + headerSize + size;

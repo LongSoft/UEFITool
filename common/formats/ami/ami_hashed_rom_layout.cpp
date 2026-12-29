@@ -115,7 +115,8 @@ USTATUS parseAmiHashedRomLayout(ParserContext & context, const UModelIndex & ind
         model->addItem(offset, Types::AmiHashedRomLayout, 0, UString("AMI hashed ROM layout"), UString(),
                        info.lines(), data.left((int)headerSize), data.mid((int)headerSize, (int)entriesSize),
                        data.mid((int)header.HashOffset, (int)(totalSize - header.HashOffset)), index);
-    for (size_t i = 0; i < layout.areas.size(); i++) {
+    const bool hasRoom = context.hasRoomForItems(layout.areas.size(), layoutIndex);
+    for (size_t i = 0; i < layout.areas.size() && hasRoom; i++) {
         const AMI_ROM_AREA & area = layout.areas[i];
         const UINT32 areaOffset = headerSize + (UINT32)i * entrySize;
         ItemInfo areaInfo;
@@ -126,7 +127,7 @@ USTATUS parseAmiHashedRomLayout(ParserContext & context, const UModelIndex & ind
     }
     if ((UINT32)data.size() > totalSize)
         addPadding(model, offset + totalSize, data.mid((int)totalSize), index);
-    if (model->inImage(layoutIndex))
+    if (hasRoom && model->inImage(layoutIndex))
         context.verifyLater(ItemLists::AmiHashedRomLayouts, layoutIndex);
     return U_SUCCESS;
 }

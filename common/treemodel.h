@@ -90,14 +90,13 @@ class TreeModel : public QAbstractItemModel {
 private:
     TreeItem* rootItem;
     TreeItem* insertionPoint;
+    size_t addedItems;
 
 public:
     QVariant data(const UModelIndex & index, int role) const;
     Qt::ItemFlags flags(const UModelIndex & index) const;
     QVariant headerData(int section, Qt::Orientation orientation, int role = Qt::DisplayRole) const;
-    TreeModel(QObject* parent = 0)
-        : QAbstractItemModel(parent),
-          insertionPoint(NULL)
+    TreeModel(QObject* parent = 0) : QAbstractItemModel(parent), insertionPoint(NULL), addedItems(0)
     {
         rootItem = new TreeItem(0, Types::Root, 0, UString(), UString(), UString(), UByteArray(), UByteArray(),
                                 UByteArray(), false);
@@ -110,6 +109,7 @@ class TreeModel {
 private:
     TreeItem* rootItem;
     TreeItem* insertionPoint;
+    size_t addedItems;
 
     void dataChanged(const UModelIndex &, const UModelIndex &) { }
     void layoutAboutToBeChanged() { }
@@ -121,7 +121,7 @@ public:
     UString data(const UModelIndex & index, int role) const;
     UString headerData(int section, int orientation, int role = 0) const;
 
-    TreeModel() : insertionPoint(NULL)
+    TreeModel() : insertionPoint(NULL), addedItems(0)
     {
         rootItem = new TreeItem(0, Types::Root, 0, UString(), UString(), UString(), UByteArray(), UByteArray(),
                                 UByteArray(), false);
@@ -142,6 +142,7 @@ public:
     UModelIndex index(int row, int column, const UModelIndex & parent = UModelIndex()) const;
     UModelIndex parent(const UModelIndex & index) const;
     int rowCount(const UModelIndex & parent = UModelIndex()) const;
+    size_t itemCount() const { return addedItems; } // In the whole tree, which never loses one
     int columnCount(const UModelIndex & parent = UModelIndex()) const;
 
     UINT8 action(const UModelIndex & index) const;

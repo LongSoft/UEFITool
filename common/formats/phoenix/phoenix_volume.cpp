@@ -321,6 +321,10 @@ static void addFiles(ParserContext & context, const UByteArray & volume, const U
     UModelIndex file;
     UINT32 offset = 0;
     while (offset < size) {
+        if (context.hasMaxItems(index)) {
+            addPadding(model, offset, volume.mid(offset), index);
+            return;
+        }
         const UINT32 next = skipBlankBytes(volume, offset, size);
         const UByteArray blank = volume.mid(offset, next - offset);
         if (next == size) {
@@ -382,9 +386,12 @@ static void parseVolume(ParserContext & context, const UByteArray & volume, cons
     for (int i = 0; i < model->rowCount(index); i++) {
         const UModelIndex child = model->index(i, 0, index);
         std::vector<PHOENIX_DIRECTORY_ENTRY> entries;
-        if (readDirectory(volume, model->offset(child), entries))
+        const bool isDirectory = readDirectory(volume, model->offset(child), entries);
+        if (isDirectory && context.hasRoomForItems(entries.size(), child))
             parseDirectory(model, child, entries);
-        else if (model->type(child) == Types::File && model->subtype(child) != PHOENIX_FILETYPE_FLASH_CODE)
+        else if (!isDirectory
+                 && model->type(child) == Types::File
+                 && model->subtype(child) != PHOENIX_FILETYPE_FLASH_CODE)
             (void)parseFileBody(context, child);
     }
 }
@@ -436,6 +443,8 @@ static void parseVariables(ParserContext & context, const UByteArray & data, con
     if (!isStoreValid)
         context.msgError(PhoenixMessages::VariableStoreChecksumInvalid,
                          UString("Phoenix variable store checksum is invalid"), index);
+    if (!context.hasRoomForItems(headers.size(), index))
+        return;
     UINT32 offset = start;
     for (size_t i = 0; i < headers.size(); i++) {
         const PHOENIX_VARIABLE_HEADER & header = headers[i];

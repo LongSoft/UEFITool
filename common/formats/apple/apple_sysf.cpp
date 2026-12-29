@@ -152,6 +152,8 @@ USTATUS parseAppleSysfStore(ParserContext & context, const UByteArray & data, co
     if (!isValid)
         context.msgError(SysfMessages::ChecksumInvalid, UString(name) + UString(" checksum is invalid"), index);
 
+    if (!context.hasRoomForItems(store.variables.size(), index))
+        return U_SUCCESS;
     UINT32 offset = sizeof(store.header);
     for (size_t i = 0; i < store.variables.size(); i++) {
         addVariable(context, data, offset, store.variables[i], index);

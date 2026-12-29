@@ -213,6 +213,8 @@ USTATUS searchForAmdMicrocode(ParserContext & context, const UModelIndex & index
             continue;
         }
         microcodeSize += tagSize;
+        if (context.hasMaxItems(index))
+            break;
 
         if (offset > paddingOffset) {
             UByteArray padding = body.mid(paddingOffset, offset - paddingOffset);

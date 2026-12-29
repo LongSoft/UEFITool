@@ -245,6 +245,16 @@ TEST_CASE("Only so many blocks of packed data are unpacked, and one message says
     }
 }
 
+TEST_CASE("No more files of HP's boot block become items than an image may have")
+{
+    std::string files;
+    for (UINT8 i = 0; i < 60; i++)
+        files += ffsFile(i, EFI_FV_FILETYPE_FREEFORM, "abc");
+    const std::string image = ffsVolume(std::vector<std::string>()) + hpBootBlock("$FVBBSIG", files, 0x1000);
+    CHECK(itemsWithLimit(image, 20) <= 26);
+    CHECK(itemsWithLimit(image, 1000) > 60);
+}
+
 TEST_SUITE_END();
 
 }

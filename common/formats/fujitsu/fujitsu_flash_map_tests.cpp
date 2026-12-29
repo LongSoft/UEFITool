@@ -136,6 +136,19 @@ TEST_CASE("A section whose data can't be Fujitsu's flash map stays as it was")
     }
 }
 
+TEST_CASE("No more ranges of Fujitsu's flash map become items than an image may have")
+{
+    std::vector<UINT32> values(1, FUJITSU_FLASH_MAP_VERSION3);
+    for (UINT32 i = 0; i < 60; i++) {
+        const UINT32 range[] = { i * 0x1000, 0x1000, VOLUME_FLAGS };
+        values.insert(values.end(), range, range + 3);
+    }
+    const UByteArray bytes = wholeFlash(numbers(values));
+    const std::string image(bytes.constData(), (size_t)bytes.size());
+    CHECK(itemsWithLimit(image, 20) <= 26);
+    CHECK(itemsWithLimit(image, 1000) > 60);
+}
+
 TEST_SUITE_END();
 
 }

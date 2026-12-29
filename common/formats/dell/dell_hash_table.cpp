@@ -150,6 +150,8 @@ USTATUS parseDellHashTable(ParserContext & context, const UByteArray & data, con
     const UModelIndex index =
         model->addItem(localOffset, Types::DellHashTable, 0, UString("Dell hash table"), UString(),
                        info.toString(), data.left(headerSize), data.mid(headerSize), UByteArray(), parent);
+    if (!context.hasRoomForItems(records.size(), index))
+        return U_SUCCESS;
     UINT32 offset = headerSize;
     UINT32 pageCount = 0;
     for (size_t i = 0; i < records.size(); i++) {

@@ -115,6 +115,13 @@ TEST_CASE("$IMD properties that run past their record are reported, and the reco
     CHECK(hasMessage(parser, "Properties of $IMD record at 10h run past it"));
 }
 
+TEST_CASE("No more $IMD records become items than an image may have")
+{
+    const std::string image = imdImage(std::vector<std::string>(60, imdRecord("layout", 0)));
+    CHECK(itemsWithLimit(image, 20) <= 26);
+    CHECK(itemsWithLimit(image, 1000) > 60);
+}
+
 TEST_SUITE_END();
 
 }

@@ -168,6 +168,10 @@ enum {
 #define MIN_UNPACKING_BUDGET     ((UINT64)256 * 1024 * 1024)
 #define MAX_UNPACKED_IMAGE_SIZES 4
 
+// Each item takes more than a hundred times the memory of an empty section, and packed data can be full of these.
+// Real images have fewer than twenty thousand items
+#define MAX_ITEMS 250000
+
 // Malformed images can nest volumes, raw areas and sections deep enough to overflow the stack, while real images
 // are about 20 levels deep, so parsing stops well before the stack can run out
 #define FFS_PARSER_MAX_NESTING_LEVEL 64
@@ -194,6 +198,8 @@ struct ParserContext : public MessageSource {
           pfrRootKeyHashAlgorithm(0),
           firstPassProgress(NULL),
           firstPassProgressOwner(NULL),
+          maxItems(MAX_ITEMS),
+          itemsStopped(false),
           hashingBudget(0),
           unpackedBlocks(0),
           unpackingBudget(MIN_UNPACKING_BUDGET),
@@ -263,8 +269,15 @@ struct ParserContext : public MessageSource {
     std::vector<AncestorText> saveAncestorTexts(const UModelIndex & index) const;
     void restoreAncestorTexts(const std::vector<AncestorText> & states);
 
-    // Whether an item is too deep in the tree for its contents to be parsed, with a warning when it is
+    // Whether an item is too deep in the tree for its contents to be parsed, or the tree is full, with a warning
+    // when it is
     bool nestedTooDeep(const UModelIndex & index);
+    // Whether an image may have as many items more, which go into the one given. A warning at the first item whose
+    // contents don't fit, and nothing fits after it
+    bool hasRoomForItems(const size_t count, const UModelIndex & index);
+    bool hasMaxItems(const UModelIndex & index) { return !hasRoomForItems(1, index); }
+    size_t maxItems;
+    bool itemsStopped;
 
     // Keeps an item in one of the ItemLists, which a format goes through once the image is parsed
     void verifyLater(const UINT8 list, const UModelIndex & index);

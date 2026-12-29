@@ -541,8 +541,12 @@ USTATUS parseVolumeNonUefiData(ParserContext & context, const UByteArray & data,
     RawAreaSearch search(context, data, index);
     search.placeOnly = true;
     RawAreaItem item;
-    if (findNextRawAreaItem(search, 0, item) == U_SUCCESS && item.format && item.offset == 0)
-        return parseRawArea(context, index, localOffset - model->headerSize(index), (UINT32)data.size());
+    if (findNextRawAreaItem(search, 0, item) == U_SUCCESS && item.format && item.offset == 0) {
+        const USTATUS result =
+            parseRawArea(context, index, localOffset - model->headerSize(index), (UINT32)data.size());
+        if (result != U_STORES_NOT_FOUND)
+            return result;
+    }
 
     // Other data is kept in a padding item, which is searched like other raw areas
     const UModelIndex paddingIndex =
@@ -812,6 +816,12 @@ USTATUS parseVolumeBody(ParserContext & context, const UModelIndex & index, cons
     UINT32 fileOffset = 0;
     bool unalignedFiles = false;
     while (fileOffset < volumeBodySize) {
+        if (!probe && context.hasMaxItems(index)) {
+            model->addItem(volume.headerSize + fileOffset, Types::Padding, Subtypes::DataPadding,
+                           UString("Data not parsed"), UString(), UString(), UByteArray(),
+                           volume.data.mid(fileOffset), UByteArray(), index);
+            break;
+        }
         UINT32 fileSize = getFileSize(volume.data, fileOffset, ffsVersion, revision);
         const UINT32 remaining = volumeBodySize - fileOffset;
         const UByteArray header =

@@ -86,6 +86,8 @@ USTATUS parseCorebootArchive(ParserContext & context, const UByteArray & data, c
     const UModelIndex index = model->addItem(localOffset, Types::CorebootArchive, 0, UString("Coreboot archive"),
                                              UString(), info.toString(), data.left((int)headerSize),
                                              data.mid((int)headerSize), UByteArray(), parent);
+    if (!context.hasRoomForItems(entries.size(), index))
+        return U_SUCCESS;
     for (size_t i = 0; i < entries.size(); i++) {
         if (entries[i].Size == 0)
             continue;

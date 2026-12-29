@@ -814,6 +814,30 @@ TEST_CASE("A padding behind the first 32 MB of a CSE partition is where it is")
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
+TEST_CASE("No more entries of a CPD become items than an image may have")
+{
+    std::string file = cpdFile(2, 60);
+    for (UINT32 i = 0; i < 60; i++) {
+        const size_t entry = sizeof(CPD_REV2_HEADER) + i * sizeof(CPD_ENTRY);
+        file.replace(entry, sizeof(CPD_ENTRY), std::string(sizeof(CPD_ENTRY), '\0'));
+        file.replace(entry, 4, "data");
+        put(file, entry + offsetof(CPD_ENTRY, Offset), 0x800 + i * 0x10, 4);
+        put(file, entry + offsetof(CPD_ENTRY, Length), 0x10, 4);
+    }
+    putCpdChecksum(file);
+    CHECK(itemsWithLimit(file, 20) <= 22);
+    CHECK(itemsWithLimit(file, 1000) > 120);
+
+    // In a partition split over two boot partitions each part gets a rest of its own
+    const std::string whole = obbPartition();
+    const std::string split = splitBootPartition(whole.substr(0x3000), splitSecondPart)
+        + splitBootPartition(whole.substr(0, 0x3000), splitFirstPart);
+    for (size_t limit = 5; limit < 40; limit++) {
+        CAPTURE(limit);
+        (void)itemsWithLimit(split, limit);
+    }
+}
+
 TEST_SUITE_END();
 
 }

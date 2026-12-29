@@ -14,11 +14,13 @@
 
 #include "image_helpers.h"
 #include "unit_tests.h"
+#include "../../common/bruteforce.h"
 #include "../../common/parsercontext.h"
 #include "../../common/parserinvariants.h"
 #include "../../common/records.h"
 #include "../../common/formats/uefi/uefi_file.h"
 #include "../../common/formats/uefi/uefi_section.h"
+#include "../../common/formats/uefi/uefi_volume.h"
 
 namespace {
 
@@ -85,6 +87,61 @@ TEST_CASE("A section stays packed when the image would unpack to too much")
         CHECK(context.unpackingStopped == !fits);
         CHECK((model.rowCount(section) > 0) == fits);
         CHECK(context.getMessages().empty() == fits);
+    }
+}
+
+TEST_CASE("What comes after the last item an image may have stays in one piece")
+{
+    // An empty section has 4 bytes, so a small packed file can hold very many of them
+    std::string emptySections;
+    for (size_t i = 0; i < 100; i++)
+        emptySections += ffsSection(EFI_SECTION_RAW, std::string());
+    const std::string file = ffsFile(0x51, EFI_FV_FILETYPE_FREEFORM, emptySections);
+    std::vector<std::string> files;
+    for (UINT8 i = 0; i < 100; i++)
+        files.push_back(ffsFile(i, EFI_FV_FILETYPE_RAW, std::string(8, 'r')));
+
+    // The last limit is one that leaves room when all items are in the tree
+    const size_t limits[] = { 2, 50, 100, 103 };
+    for (size_t i = 0; i < 4; i++) {
+        CAPTURE(limits[i]);
+        const bool fits = limits[i] > 100;
+        const int kept = fits ? 100 : (int)limits[i] - 1;
+        const int left = fits ? 0 : 1; // An item for the rest, and a message about it
+        TreeModel model;
+        ParserContext context(&model);
+        const UByteArray header = toBytes(file).left(sizeof(EFI_FFS_FILE_HEADER));
+        const UByteArray body = toBytes(file).mid(sizeof(EFI_FFS_FILE_HEADER));
+        context.reset(body);
+        context.maxItems = limits[i];
+        const UModelIndex item = model.addItem(0, Types::File, EFI_FV_FILETYPE_FREEFORM, "File", UString(),
+                                               UString(), header, body, UByteArray());
+        REQUIRE(parseSections(context, body, item, false) == U_SUCCESS);
+        REQUIRE(model.rowCount(item) == kept + left);
+        CHECK(context.getMessages().size() == (size_t)left);
+        if (!fits) {
+            const UModelIndex rest = model.index(kept, 0, item);
+            CHECK(model.type(rest) == Types::Padding);
+            CHECK(model.fullSize(rest) == 4 * (UINT32)(100 - kept));
+            CHECK(str(context.getMessages()[0].text) == "Too many items, the rest isn't parsed");
+        }
+        CHECK(ParserInvariants(&model).verify(toBytes(file)).empty());
+
+        // The files of a volume as well
+        const UByteArray image = toBytes(ffsVolume(files));
+        TreeModel volumeModel;
+        ParserContext volumeContext(&volumeModel);
+        volumeContext.reset(image);
+        volumeContext.maxItems = limits[i];
+        UModelIndex volume;
+        REQUIRE(parseVolumeHeader(volumeContext, image, 0, UModelIndex(), volume) == U_SUCCESS);
+        REQUIRE(parseVolumeBody(volumeContext, volume) == U_SUCCESS);
+        int count = 0;
+        for (int row = 0; row < volumeModel.rowCount(volume); row++)
+            count += volumeModel.type(volumeModel.index(row, 0, volume)) == Types::File;
+        CHECK(count == kept);
+        CHECK(volumeContext.getMessages().size() == (size_t)left);
+        CHECK(ParserInvariants(&volumeModel).verify(image).empty());
     }
 }
 
@@ -221,5 +278,33 @@ TEST_CASE("A hash or signature of no bytes isn't recorded, unless nothing tells 
                             IntegrityResults::NotVerified);
     CHECK(hasUnplacedHash(model, image, IntegrityMechanisms::BootGuardObb));
     CHECK(ParserInvariants(&model).verify(data).empty());
+}
+
+TEST_CASE("The brute-force search finds no more items than an image may have")
+{
+    // Files that follow each other are one find, and files with other data between them are one each
+    const std::string gaps[] = { std::string(), std::string(0x20, '\x11') };
+    for (size_t i = 0; i < 2; i++) {
+        CAPTURE(i);
+        std::string image(0x40, '\x11');
+        for (UINT8 j = 0; j < 60; j++)
+            image += ffsFile(j, EFI_FV_FILETYPE_RAW, std::string(8, 'r')) + gaps[i];
+        const UByteArray bytes = toBytes(image);
+        const size_t limits[] = { 20, 1000 };
+        for (size_t k = 0; k < 2; k++) {
+            CAPTURE(limits[k]);
+            TreeModel model;
+            ParserContext context(&model);
+            context.reset(bytes);
+            context.maxItems = limits[k];
+            const UModelIndex area = model.addItem(0, Types::Padding, Subtypes::DataPadding, UString("area"),
+                                                   UString(), UString(), UByteArray(), bytes, UByteArray());
+            BruteForceState state;
+            REQUIRE(performBruteForcePass(context, state, area) == U_SUCCESS);
+            CHECK(ParserInvariants(&model).verify(bytes).empty());
+            CHECK((model.itemCount() <= 24) == (k == 0));
+            CHECK((countItems(model, Types::File) == 60) == (k == 1));
+        }
+    }
 }
 }

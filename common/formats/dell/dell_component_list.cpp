@@ -115,6 +115,8 @@ USTATUS parseDellComponentList(ParserContext & context, const UModelIndex & inde
 
     const UINT32 headerSize = (UINT32)sizeof(DELL_COMPONENT_HEADER);
     const UINT32 sectionHeaderSize = model->headerSize(index);
+    if (!context.hasRoomForItems(components.size(), index))
+        return U_SUCCESS;
     for (const Component & component : components) {
         const UINT32 nameOffset = component.offset + headerSize;
         const UINT32 nameSize = shownNameSize(data, nameOffset, component.header.NameLength);

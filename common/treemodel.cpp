@@ -697,6 +697,7 @@ UModelIndex TreeModel::addItem(const UINT32 offset, const UINT8 type, const UINT
     else
         parentItem->insertChildAfter(item, newItem);
     endInsertRows();
+    addedItems++;
 
     UModelIndex created = createIndex(newItem->row(), parentColumn, newItem);
     return created;

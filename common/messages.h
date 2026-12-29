@@ -125,6 +125,7 @@ enum ImageMessage {
     ResumeModules = MessageFormats::Image + 13,
     HashesNotSigned = MessageFormats::Image + 14,
     SampleWanted = MessageFormats::Image + 15,
+    TooManyItems = MessageFormats::Image + 16,
 };
 }
 

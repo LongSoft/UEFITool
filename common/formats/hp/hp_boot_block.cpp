@@ -83,7 +83,7 @@ static void parseFiles(ParserContext & context, const UByteArray & data, const U
     const ByteReader reader(data);
     UINT32 offset = sizeof(HP_BOOT_BLOCK_HEADER);
     EFI_FFS_FILE_HEADER fileHeader;
-    while (readValidFileHeader(reader, offset, fileHeader)) {
+    while (readValidFileHeader(reader, offset, fileHeader) && !context.hasMaxItems(index)) {
         const UByteArray file = data.mid(offset, uint24ToUint32(fileHeader.Size));
         if (parseFile(context, file, offset, index) != U_SUCCESS)
             addPadding(context.model, offset, file, index);

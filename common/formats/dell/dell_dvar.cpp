@@ -292,6 +292,8 @@ USTATUS parseDellDvar(ParserContext & context, const UByteArray & data, const UI
         entriesEnd += entry.headerSize + entry.dataSize;
     }
 
+    if (!context.hasRoomForItems(entries.size(), index))
+        return U_SUCCESS;
     UINT32 offset = sizeof(header);
     for (size_t i = 0; i < entries.size(); i++) {
         addEntry(context, data, offset, entries[i], namespaces, index);

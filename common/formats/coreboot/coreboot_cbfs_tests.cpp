@@ -1139,6 +1139,20 @@ TEST_CASE("Only the first hash of a CBFS file is verified")
     CHECK(records[0].result == IntegrityResults::Valid);
 }
 
+TEST_CASE("No more segments of a payload become items than an image may have")
+{
+    const UINT32 count = 60;
+    const UINT32 listSize = (count + 1) * sizeof(CBFS_PAYLOAD_SEGMENT);
+    std::string payload;
+    for (UINT32 i = 0; i < count; i++)
+        payload += segment(CBFS_SEGMENT_DATA, CBFS_COMPRESSION_NONE, listSize + 4 * i, 4);
+    payload += segment(CBFS_SEGMENT_ENTRY, 0, 0, 0) + std::string(4 * count, 'd');
+    const UByteArray bytes = imageWithControllerFirmware(aligned(cbfsFile(CBFS_FILE_PAYLOAD, "payload", payload)));
+    const std::string image(bytes.constData(), (size_t)bytes.size());
+    CHECK(itemsWithLimit(image, 20) <= 26);
+    CHECK(itemsWithLimit(image, 1000) > 60);
+}
+
 TEST_SUITE_END();
 
 }

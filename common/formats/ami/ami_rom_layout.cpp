@@ -110,6 +110,8 @@ USTATUS parseAmiRomLayout(ParserContext & context, const UByteArray & data, cons
     const UModelIndex index =
         model->addItem(localOffset, Types::AmiRomLayout, 0, UString("AMI ROM layout"), UString(), info.toString(),
                        data.left(offset), data.mid(offset), UByteArray(), parent);
+    if (!context.hasRoomForItems(areas.size(), index))
+        return U_SUCCESS;
     for (size_t i = 0; i < areas.size(); i++) {
         const AMI_ROM_LAYOUT_ENTRY & area = areas[i];
         ItemInfo areaInfo;
@@ -153,7 +155,8 @@ USTATUS parseAmiOlderRomLayout(ParserContext & context, const UModelIndex & inde
     const UModelIndex layoutIndex =
         model->addItem(offset, Types::AmiRomLayout, 0, UString("AMI ROM layout"), UString(), info.lines(),
                        UByteArray(), data.left(areasSize), data.mid(areasSize, areaSize), index);
-    for (size_t i = 0; i < areas.size(); i++) {
+    const bool hasRoom = context.hasRoomForItems(areas.size(), layoutIndex);
+    for (size_t i = 0; i < areas.size() && hasRoom; i++) {
         const UINT32 areaOffset = (UINT32)i * areaSize;
         ItemInfo areaInfo;
         addAmiRomAreaFields(areas[i], areaInfo);

@@ -59,6 +59,8 @@ USTATUS parsePictureList(ParserContext & context, const UModelIndex & index)
         model->addItem(model->headerSize(index), Types::PictureList, 0, UString("Picture list"), UString(),
                        info.toString(), UByteArray(), body.left((int)end), body.mid((int)end), index);
     offsets.push_back(end);
+    if (!context.hasRoomForItems(offsets.size(), index))
+        return U_SUCCESS;
     for (size_t i = 0; i + 1 < offsets.size(); i++) {
         const UINT32 dataOffset = offsets[i] + ENTRY_SIZE;
         const UByteArray header = body.mid((int)offsets[i], (int)ENTRY_SIZE);

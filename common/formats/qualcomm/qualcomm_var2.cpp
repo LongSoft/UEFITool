@@ -244,6 +244,10 @@ static void addGroup(ParserContext & context, const UByteArray & bytes, const VA
     const ByteReader reader(bytes);
     UINT32 offset = sizeof(header);
     while (offset < (UINT32)bytes.size()) {
+        if (context.hasMaxItems(group.index)) {
+            addPadding(context.model, offset, bytes.mid(offset), group.index);
+            return;
+        }
         VAR2_VARIABLE_HEADER variable;
         if (!readVariable(reader, offset, variable)) {
             context.msgError(Var2Messages::EntryInvalid,
@@ -274,6 +278,10 @@ static UModelIndex addStore(ParserContext & context, const Var2Store & store, co
     const ByteReader reader(used);
     UINT32 offset = sizeof(header);
     while (offset < header.UsedSize) {
+        if (context.hasMaxItems(index)) {
+            addPadding(context.model, offset, used.mid(offset), index);
+            break;
+        }
         VAR2_GROUP_HEADER group;
         if (!reader.read(offset, group) || group.Size < sizeof(group) || !reader.fits(offset, group.Size)) {
             context.msgError(

@@ -170,9 +170,10 @@ USTATUS parseImdRegionBody(ParserContext & context, const UModelIndex & index)
     const UModelIndex directoryIndex = context.model->addItem(
         0, Types::ImdDirectory, 0, UString("$IMD directory"), UString(), info.lines(),
         directory.left(sizeof(IMD_HEADER)), directory.mid(sizeof(IMD_HEADER)), UByteArray(), index);
-    for (size_t i = 0; i < records.size(); i++)
+    const bool hasRoom = context.hasRoomForItems(records.size(), directoryIndex);
+    for (size_t i = 0; i < records.size() && hasRoom; i++)
         addImdRecord(context, directory, records[i], directoryIndex);
-    if (offset < header.Size) {
+    if (offset < header.Size && hasRoom) {
         context.msgError(ImdMessages::RecordTooBig,
                          usprintf("$IMD record at %Xh doesn't fit in the directory", offset), directoryIndex);
         addPadding(context.model, offset, directory.mid(offset), directoryIndex);

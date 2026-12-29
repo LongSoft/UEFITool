@@ -468,6 +468,20 @@ TEST_CASE("A table of another layout behind an AMI capsule header isn't parsed, 
           != std::string::npos);
 }
 
+TEST_CASE("No more areas of a hashed ROM layout become items than an image may have")
+{
+    const UINT32 count = 15;
+    const UINT32 hashes = sizeof(AMI_HASHED_ROM_LAYOUT_HEADER) + count * sizeof(AMI_ROM_AREA);
+    std::string table = layoutTable(false).substr(0, sizeof(AMI_HASHED_ROM_LAYOUT_HEADER));
+    table.resize(hashes + count * SHA256_HASH_SIZE, '\0');
+    put(table, offsetof(AMI_HASHED_ROM_LAYOUT_HEADER, TotalSize), table.size(), 4);
+    put(table, offsetof(AMI_HASHED_ROM_LAYOUT_HEADER, EntryCount), count, 4);
+    put(table, offsetof(AMI_HASHED_ROM_LAYOUT_HEADER, HashOffset), hashes, 4);
+    const std::string image = imageWith(headerCopy(table, bytesOfHex(SIGNATURE)));
+    CHECK(itemsWithLimit(image, 5) <= 10);
+    CHECK(itemsWithLimit(image, 1000) > 18);
+}
+
 TEST_SUITE_END();
 
 }

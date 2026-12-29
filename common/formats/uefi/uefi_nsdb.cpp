@@ -160,6 +160,8 @@ USTATUS parseNsdbStore(ParserContext & context, const UByteArray & data, const U
         model->addItem(localOffset, Types::NsdbStore, 0, UString("NSDB store"), UString(), info.toString(),
                        data.left(sizeof(header)), data.mid(sizeof(header)), UByteArray(), parent);
     offsets.push_back(end);
+    if (!context.hasRoomForItems(offsets.size(), index))
+        return U_SUCCESS;
 
     UModelIndex store;
     for (size_t i = 0; i + 1 < offsets.size(); i++) {

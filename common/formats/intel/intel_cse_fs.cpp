@@ -408,6 +408,8 @@ static void addFile(ParserContext & context, const CseFile & file, const UByteAr
     const UModelIndex index = context.model->addItem(
         file.offset, Types::CseFile, 0, usprintf("File %u", file.number), text, info.lines(),
         bytes.left((int)list.tableSize), bytes.mid((int)list.tableSize), UByteArray(), parent);
+    if (!context.hasRoomForItems(list.files.size(), index))
+        return;
     for (size_t i = 0; i < list.files.size(); i++) {
         const ListedFile & listed = list.files[i];
         context.model->addItem(listed.offset, Types::CseFile, 0, listed.name, listed.path, listed.info,

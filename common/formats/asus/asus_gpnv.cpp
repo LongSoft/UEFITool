@@ -82,6 +82,8 @@ USTATUS parseAsusGpnv(ParserContext & context, const UByteArray & data, const UI
                                              info.lines(), UByteArray(), data, UByteArray(), parent);
     context.addPin(index, PinReasons::WrittenAtRunTime);
 
+    if (!context.hasRoomForItems(offsets.size(), index))
+        return U_SUCCESS;
     for (size_t i = 0; i < offsets.size(); i++) {
         (void)reader.read(offsets[i], block);
         const bool isCurrent = block.State == GpnvStates::Current;

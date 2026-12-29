@@ -75,6 +75,8 @@ USTATUS parseInsydeDmiStore(ParserContext & context, const UByteArray & data, co
     const UModelIndex index =
         model->addItem(localOffset, Types::InsydeDmiStore, 0, UString("Insyde DMI store"), UString(),
                        info.toString(), data.left(offset), data.mid(offset), UByteArray(), parent);
+    if (!context.hasRoomForItems(records.size(), index))
+        return U_SUCCESS;
     for (size_t i = 0; i < records.size(); i++) {
         const INSYDE_DMI_RECORD & record = records[i];
         const char* state = record.State == INSYDE_DMI_RECORD_REPLACED ? "replaced" : "valid";
