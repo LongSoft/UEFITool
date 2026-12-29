@@ -1867,6 +1867,12 @@ class Unit(unittest.TestCase):
         now = harness.buildstate.source_hash(harness.REPO)
         self.assertIsNone(harness.buildstate.problem(os.path.join(self.folder, 'plain'), now))
 
+    def test_a_build_that_isnt_there_is_named_before_any_test_runs(self):
+        open(os.path.join(self.folder, 'plain', 'uefitool_unit_tests'), 'w').close()
+        code, _, ran = self.unit(only='plain,qt5', as_built=True)
+        self.assertIn('no unit tests are built in qt5', str(code))
+        self.assertEqual(ran, [])
+
     def test_a_failed_build_shows_its_errors_and_runs_no_tests(self):
         output = 'a.cpp:7:1: error: no such name\n' + 'note: something else\n' * 500
         code, out, ran = self.unit(1, output, only='plain')
@@ -1983,6 +1989,30 @@ class NothingChecked(unittest.TestCase):
             self.assertIn('corpus: 1 images left out, without a qt baseline', out.getvalue())
             results.append(right)
             harness.cmd_vendor_check(a)
+
+    def test_a_vendor_check_without_the_emulator_is_no_pass(self):
+        with mock.patch.object(harness.vendorcheck, 'emulator', lambda: None), \
+                self.assertRaisesRegex(SystemExit, 'nothing was checked: UEFIEMULATE'):
+            harness.cmd_vendor_check(argparse.Namespace())
+
+
+class PlatformsWithoutAJob(unittest.TestCase):
+    def ends(self, *statuses):
+        results = [argparse.Namespace(status=status) for status in statuses]
+        a = argparse.Namespace(fingerprints=False, tree=False, only=None, parallel=None)
+        with mock.patch.object(harness.platforms, 'run_jobs', return_value=results), \
+                mock.patch.object(harness, 'platforms_config', return_value=(None, None)), \
+                contextlib.redirect_stdout(io.StringIO()) as out, self.assertRaises(SystemExit) as end:
+            harness.cmd_platforms(a)
+        return end.exception.code, out.getvalue()
+
+    def test_a_run_that_only_skipped_is_no_pass(self):
+        code, out = self.ends('skipped', 'skipped')
+        self.assertEqual(code, 1)
+        self.assertIn('no job ran, so nothing was checked', out)
+
+    def test_one_job_that_ran_is_enough(self):
+        self.assertEqual(self.ends('ok', 'skipped')[0], 0)
 
 
 class Lint(unittest.TestCase):

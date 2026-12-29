@@ -1095,8 +1095,7 @@ def cmd_elf_check(a):
 def cmd_vendor_check(a):
     """Lets the vendors' own modules judge images that UEFIBuild saved"""
     if not vendorcheck.emulator():
-        print("skipped: UEFIEMULATE doesn't name the folder of UEFIEmulate")
-        return
+        sys.exit("nothing was checked: UEFIEMULATE doesn't name the folder of UEFIEmulate")
     require_current([], a.as_built, [a.only, 'root'])
     results = []
     for set_name, names in chosen_names(a.sets, a.names, a.filter).items():
@@ -2284,6 +2283,11 @@ def unit_far(kinds, arguments):
     return problems
 
 
+def unit_program(kind):
+    """Where a build has its unit tests"""
+    return os.path.join(BUILDS, kind, 'uefitool_unit_tests' + ('.js' if kind == 'wasm' else ''))
+
+
 def cmd_unit(a):
     """Builds the unit test binary of each build and runs it, in ranges at the same time: seconds, where the suites
     take many minutes, so a new test is run right after it is written"""
@@ -2295,15 +2299,18 @@ def cmd_unit(a):
     env = dict(os.environ)
     env.setdefault('QT_QPA_PLATFORM', 'offscreen')
     far = [kind for kind in kinds if kind in bigendian.KINDS]
+    near = [kind for kind in kinds if kind not in far]
+    absent = [kind for kind in near if a.as_built and not os.path.exists(unit_program(kind))]
+    if absent:
+        sys.exit('no unit tests are built in %s' % ', '.join(absent))
     problems = unit_far(far, arguments) if far else []
-    for kind in (kind for kind in kinds if kind not in far):
+    for kind in near:
         bdir = os.path.join(BUILDS, kind)
         # The whole build, so that an image tried next shows the code just tested, and a check takes the build
         if not a.as_built and not build_kind(kind, os.cpu_count() or 4, only_bad=True):
             problems.append(kind + ': build')
             continue
-        program = os.path.join(bdir, 'uefitool_unit_tests')
-        tests = ['node', program + '.js'] if kind == 'wasm' else [program]
+        tests = ['node', unit_program(kind)] if kind == 'wasm' else [unit_program(kind)]
         result = unitruns.run(tests, arguments, os.path.join(bdir, 'unit-work'), a.jobs, env)
         print('%-7s %d test cases, %d checks, %d problems' % (kind, result.total, result.assertions,
                                                               len(result.problems)))
@@ -3384,6 +3391,9 @@ def cmd_platforms(a):
     except platforms.ConfigError as error:
         sys.exit('platforms: %s: %s' % (path, error))
     print('platforms: ' + platforms.summary(results))
+    if all(r.status == 'skipped' for r in results):
+        print('no job ran, so nothing was checked')
+        sys.exit(1)
     sys.exit(platforms.exit_status(results))
 
 
