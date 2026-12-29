@@ -87,8 +87,8 @@ old ones. With the old number in all three places they are right again.
 ## Decisions
 
 - **The item has no header of its own:** the whole update is its body, because the checksum covers all of it.
-- **At most 16 further processors are listed,** the rest is only counted. The number of them is bounded only by the size
-  of the update.
+- **At most 16 further processors are listed,** the rest is only counted, with those of a wrong checksum, which get the
+  message all the same. The number of them is bounded only by the size of the update.
 
 ## Not done yet
 

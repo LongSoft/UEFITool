@@ -123,7 +123,7 @@ In images with verified boot, a [block of its own](coreboot_vboot.md) signs all 
 - **Only the first hash attribute of a file is verified**, as a file has one. Another one is "not verified, the file has
   another one".
 - **At most 16 hashes over the file headers of an image are verified,** as damaged data must not take forever. The
-  others say "the image has too many of them".
+  item with the next one says "the image has too many of them", for all others.
 
 ## Not done yet
 
