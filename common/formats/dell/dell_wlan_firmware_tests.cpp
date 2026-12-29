@@ -20,6 +20,7 @@
 #include "../../../tests/unit/unit_tests.h"
 #include "../../compression/tiano.h"
 #include "../../ffsparser.h"
+#include "../../parsercontext.h"
 #include "../../parserinvariants.h"
 #include "../../treemodel.h"
 #include "../../types.h"
@@ -221,6 +222,23 @@ TEST_CASE("Dell's WLAN firmware moves with its section, also in compressed data"
         const UModelIndex index = firstItem(model, Types::DellWlanFirmware, file);
         REQUIRE(model.rowCount(index) == 1);
     }
+}
+
+TEST_CASE("An entry isn't unpacked once an image has unpacked to too much")
+{
+    TreeModel model;
+    ParserContext context(&model);
+    context.reset(UByteArray(0x100, '\xFF'));
+    context.unpackingStopped = true;
+    // One that can't be unpacked would be an error
+    std::string damaged = stream;
+    damaged.replace(40, 8, std::string(8, '\xFF'));
+    const UByteArray data = toBytes(entry(damaged, unpackedText().size()));
+    REQUIRE(parseDellWlanFirmware(context, data, 0, UModelIndex()) == U_SUCCESS);
+    const UModelIndex index = model.index(0, 0);
+    CHECK_FALSE(model.compressed(index));
+    CHECK(model.rowCount(index) == 0);
+    CHECK(context.getMessages().empty());
 }
 
 TEST_SUITE_END();

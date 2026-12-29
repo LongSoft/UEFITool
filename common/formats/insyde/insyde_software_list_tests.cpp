@@ -18,6 +18,7 @@
 #include "../../../tests/unit/image_helpers.h"
 #include "../../../tests/unit/unit_tests.h"
 #include "../../ffsparser.h"
+#include "../../parsercontext.h"
 #include "../../parserinvariants.h"
 #include "../../treemodel.h"
 #include "../../types.h"
@@ -44,6 +45,17 @@ TEST_CASE("Insyde's software list shows its product and has the unpacked list in
     header += std::string("\x03\x19\0\0\0\0\0\x01\x02", 9);
     put(header, 8, header.size(), 2);
     put(header, header.size() - 6, packed.size(), 4);
+
+    // It isn't unpacked once an image has unpacked to too much
+    TreeModel fullModel;
+    ParserContext context(&fullModel);
+    context.reset(UByteArray(0x100, '\xFF'));
+    context.unpackingStopped = true;
+    REQUIRE(parseInsydeSoftwareList(context, toBytes(header + packed), 0, UModelIndex()) == U_SUCCESS);
+    CHECK(str(fullModel.info(fullModel.index(0, 0))).find("Uncompressed size") == std::string::npos);
+    CHECK_FALSE(fullModel.compressed(fullModel.index(0, 0)));
+    CHECK(context.getMessages().empty());
+
     for (int i = 0; i < 4; i++) {
         CAPTURE(i);
         std::string list = header + packed;

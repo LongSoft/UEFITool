@@ -47,8 +47,10 @@ USTATUS parseAbsoluteAgent(ParserContext & context, const UByteArray & data, con
     UINT8 algorithm = COMPRESSION_ALGORITHM_UNKNOWN;
     UINT32 dictionarySize = 0;
     UByteArray unpacked;
-    const USTATUS result = decompress(stream, EFI_CUSTOMIZED_COMPRESSION, algorithm, dictionarySize, unpacked);
-    const bool isUnpacked = result == U_SUCCESS && algorithm == COMPRESSION_ALGORITHM_LZMA;
+    const bool isSkipped = context.unpackingStopped;
+    const bool isUnpacked = !isSkipped
+        && decompress(stream, EFI_CUSTOMIZED_COMPRESSION, algorithm, dictionarySize, unpacked) == U_SUCCESS
+        && algorithm == COMPRESSION_ALGORITHM_LZMA;
 
     ItemInfo info;
     info.hex("Unknown", header.Unknown);
@@ -63,7 +65,7 @@ USTATUS parseAbsoluteAgent(ParserContext & context, const UByteArray & data, con
     model->setPacking(index, COMPRESSION_ALGORITHM_LZMA);
     if (isUnpacked)
         context.parseUnpackedData(index, unpacked, COMPRESSION_ALGORITHM_LZMA);
-    else
+    else if (!isSkipped)
         context.msgError(AbsoluteMessages::UnpackFailed, UString("Absolute agent can't be unpacked"), index);
     return U_SUCCESS;
 }

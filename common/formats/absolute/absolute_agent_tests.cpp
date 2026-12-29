@@ -17,6 +17,7 @@
 #include "../../../tests/unit/image_helpers.h"
 #include "../../../tests/unit/unit_tests.h"
 #include "../../ffsparser.h"
+#include "../../parsercontext.h"
 #include "../../parserinvariants.h"
 #include "../../treemodel.h"
 #include "../../types.h"
@@ -128,6 +129,20 @@ TEST_CASE("A damaged agent is an error, and data that only start like one stay w
         CHECK(str(model.info(index)).find("Uncompressed size") == std::string::npos);
         CHECK(model.rowCount(index) == 0);
     }
+}
+
+TEST_CASE("An agent isn't unpacked once an image has unpacked to too much")
+{
+    TreeModel model;
+    ParserContext context(&model);
+    context.reset(UByteArray(0x100, '\xFF'));
+    context.unpackingStopped = true;
+    REQUIRE(parseAbsoluteAgent(context, toBytes(agent(packedText)), 0, UModelIndex()) == U_SUCCESS);
+    const UModelIndex index = model.index(0, 0);
+    CHECK(str(model.info(index)).find("Uncompressed size") == std::string::npos);
+    CHECK_FALSE(model.compressed(index));
+    CHECK(model.rowCount(index) == 0);
+    CHECK(context.getMessages().empty());
 }
 
 TEST_SUITE_END();

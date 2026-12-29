@@ -111,7 +111,8 @@ USTATUS parseInsydeSoftwareList(ParserContext & context, const UByteArray & data
     const bool packed =
         (list.uswid.Flags & USWID_FLAG_COMPRESSED) != 0 && list.uswid.Compression == USWID_COMPRESSION_LZMA;
     UByteArray unpacked;
-    if (packed)
+    const bool isSkipped = context.unpackingStopped;
+    if (packed && !isSkipped)
         unpacked = unpackUswid(body, info);
     const UModelIndex index =
         model->addItem(localOffset, Types::InsydeSoftwareList, 0, UString("Insyde software list"), list.version,
@@ -120,7 +121,7 @@ USTATUS parseInsydeSoftwareList(ParserContext & context, const UByteArray & data
         model->setPacking(index, COMPRESSION_ALGORITHM_LZMA);
     if (!unpacked.isEmpty())
         context.parseUnpackedData(index, unpacked, COMPRESSION_ALGORITHM_LZMA);
-    else if (packed)
+    else if (packed && !isSkipped)
         context.msgError(InsydeMessages::SoftwareListUnpackFailed,
                          UString("Insyde software list can't be unpacked"), index);
     return U_SUCCESS;
