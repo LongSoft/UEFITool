@@ -289,6 +289,8 @@ UString uniqueItemName(const UModelIndex & index)
     return name;
 }
 
+static const int MAX_FILE_NAME_LENGTH = 180; // Real images need about 130
+
 // Makes the name usable as a file name
 void fixFileName(UString & name, bool replaceSpaces)
 {
@@ -297,6 +299,9 @@ void fixFileName(UString & name, bool replaceSpaces)
         '/',                                      // Banned in *nix and Windows
         '<', '>', ':', '\"', '\\', '|', '?', '*', // Banned in Windows
     };
+    // A name out of an image can have any length, but file systems take about 250 characters, and callers add some
+    if (name.length() > MAX_FILE_NAME_LENGTH)
+        name = name.left(MAX_FILE_NAME_LENGTH);
     int nameLength = (int)name.length(); // Note: Qt uses int for whatever reason.
     for (int i = 0; i < nameLength; i++) {
         if (name[i] < (char)0x20

@@ -258,6 +258,16 @@ TEST_CASE("a file name doesn't end with a space or a period, which Windows takes
     }
 }
 
+TEST_CASE("a file name out of an image is cut to what file systems take")
+{
+    UString name((std::string(179, 'a') + " " + std::string(200, 'b')).c_str());
+    fixFileName(name, false);
+    CHECK(str(name) == std::string(179, 'a') + "_");
+    UString whole(std::string(180, 'a').c_str());
+    fixFileName(whole, false);
+    CHECK(str(whole) == std::string(180, 'a'));
+}
+
 TEST_CASE("control characters in a text from the image become question marks, and letters stay")
 {
     const std::string text = "a\r\n\t\x1B[2J\x7F \xC2\x9B\xC2\xA9\xD0\x9B\xE2\x82\x9B";
