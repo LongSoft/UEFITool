@@ -74,6 +74,10 @@ typedef struct ME_VERSION_ {
 // Restore previous packing rules
 #pragma pack(pop)
 
+// Verifies the signatures of an item whose body begins with a manifest and shows and records them, as with the key
+// files of a CSE partition. Other data stays as it is
+void verifyKeyFile(ParserContext & context, const UModelIndex & index);
+
 // A CSE manifest header ends with its RSA key and signature: the little-endian modulus, a 32-bit exponent and
 // the signature. The modulus size comes from the image, so keys longer than 4096 bits aren't built
 UByteArray cpdManifestPublicKeyPem(const UByteArray & manifest);

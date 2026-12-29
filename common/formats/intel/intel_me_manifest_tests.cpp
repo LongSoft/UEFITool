@@ -246,6 +246,47 @@ TEST_CASE("The RSA signature of a manifest covers its header up to the key and a
     }
 }
 
+TEST_CASE("The signature of a key file in a partition is verified as that of a manifest is")
+{
+    const struct {
+        const char* name;
+        size_t changed; // The offset of a byte changed in the partition, or 0
+        const char* line;
+        UINT8 result; // Or 0 for no record
+    } cases[] = {
+        { "rot.key", 0, "\nRSA signature: valid", IntegrityResults::Valid },
+        { "oem.key", 0x40 + 0x24, "\nRSA signature: invalid", IntegrityResults::Invalid },
+        { "oem.key", 0x40 + offsetof(CPD_MANIFEST_HEADER, HeaderId), NULL, 0 },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string partition =
+            signedPartition(ME_MANIFEST_HEADER_VERSION_PKCS1, bytesOfHex(manifestPkcs1Signature));
+        const size_t entry = partition.find("FTPR.man");
+        REQUIRE(entry != std::string::npos);
+        partition.replace(entry, 8, std::string(cases[i].name) + std::string(1, '\0'));
+        if (cases[i].changed != 0)
+            partition[cases[i].changed] ^= 1;
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(toBytes(partition)) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(toBytes(partition)).empty());
+        const UModelIndex item = firstOfSubtype(model, Types::CpdPartition, Subtypes::CodeCpdPartition);
+        REQUIRE(item.isValid());
+        CHECK(str(model.name(item)) == cases[i].name);
+        const bool isSigned = cases[i].line != NULL;
+        const std::string line = isSigned ? cases[i].line : "RSA signature";
+        CHECK((str(model.info(item)).find(line) != std::string::npos) == isSigned);
+        const bool invalid = cases[i].result == IntegrityResults::Invalid;
+        CHECK((messagePosition(parser, MeMessages::ManifestSignatureInvalid) >= 0) == invalid);
+        const std::vector<INTEGRITY_RECORD> parts = integrityOf(model, item);
+        const size_t recorded = cases[i].result == 0 ? 0 : 2;
+        REQUIRE(parts.size() == recorded);
+        if (cases[i].result != 0)
+            CHECK(isCoveredBySignature(model, item, (UINT32)sizeof(CPD_MANIFEST_HEADER), 0x204, cases[i].result));
+    }
+}
+
 TEST_CASE("What the signature of a manifest covers ends with the manifest, whatever size its header states")
 {
     const std::string whole =

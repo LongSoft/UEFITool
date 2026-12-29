@@ -803,6 +803,8 @@ USTATUS parseCpdRegion(ParserContext & context, const UByteArray & region, const
                                info.lines(), UByteArray(), body, UByteArray(), partParent);
             if (isCut)
                 addSplitItemRest(context, codeIndex, partition, secondPart);
+            else
+                verifyKeyFile(context, codeIndex);
             if (!leakedKey.isEmpty()) {
                 context.msgWarning(CpdMessages::ManifestKeyLeaked,
                                    UString("CPD manifest is signed with a leaked key (")

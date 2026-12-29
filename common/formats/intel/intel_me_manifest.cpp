@@ -181,6 +181,45 @@ static void addSignatureRecords(ParserContext & context, const CPD_MANIFEST_HEAD
                               base + std::min(headerLength, manifestSize));
 }
 
+static void recordRsaSignature(ParserContext & context, const CPD_MANIFEST_HEADER & header,
+                               const ManifestSignature & signature, const UModelIndex & index)
+{
+    addSignatureRecords(context, header, signature, IntegrityMechanisms::MeManifestSignature, index);
+    if (signature.check == RSA_SIGNATURE_INVALID)
+        context.msgError(MeMessages::ManifestSignatureInvalid,
+                         UString("RSA signature of the ME manifest is invalid"), index);
+}
+
+static void recordXmssSignature(ParserContext & context, const CPD_MANIFEST_HEADER & header,
+                                const ManifestSignature & signature, const UModelIndex & index)
+{
+    addSignatureRecords(context, header, signature, IntegrityMechanisms::MeManifestXmss, index);
+    if (signature.check == RSA_SIGNATURE_INVALID)
+        context.msgError(MeMessages::ManifestXmssSignatureInvalid,
+                         UString("XMSS signature of the ME manifest is invalid"), index);
+}
+
+void verifyKeyFile(ParserContext & context, const UModelIndex & index)
+{
+    const UByteArray manifest = context.model->body(index);
+    CPD_MANIFEST_HEADER header = { };
+    if (!ByteReader(manifest).read(0, header) || header.HeaderId != ME_MANIFEST_HEADER_ID)
+        return;
+    const ManifestSignature signature = verifyManifestSignature(context, header, manifest);
+    const bool withXmss = header.HeaderVersion == ME_MANIFEST_HEADER_VERSION_PSS_XMSS;
+    ManifestSignature xmss = signature;
+    if (withXmss)
+        xmss = verifyManifestXmss(header, manifest, signature);
+    ItemInfo info;
+    addSignatureLine(info, signature, "RSA signature");
+    if (withXmss)
+        addSignatureLine(info, xmss, "XMSS signature");
+    context.model->addInfoLine(index, info.lines());
+    recordRsaSignature(context, header, signature, index);
+    if (withXmss)
+        recordXmssSignature(context, header, xmss, index);
+}
+
 UModelIndex addMeManifest(ParserContext & context, const UINT32 offset, const UINT8 type, const UINT8 subtype,
                           const UString & name, const UByteArray & header, const UByteArray & body,
                           const UModelIndex & parent)
@@ -225,10 +264,7 @@ UModelIndex addMeManifest(ParserContext & context, const UINT32 offset, const UI
 
     const UModelIndex index =
         model->addItem(offset, type, subtype, name, UString(), info.lines(), header, body, UByteArray(), parent);
-    addSignatureRecords(context, manifestHeader, signature, IntegrityMechanisms::MeManifestSignature, index);
-    if (signature.check == RSA_SIGNATURE_INVALID)
-        context.msgError(MeMessages::ManifestSignatureInvalid,
-                         UString("RSA signature of the ME manifest is invalid"), index);
+    recordRsaSignature(context, manifestHeader, signature, index);
     if (!leakedKey.isEmpty()) {
         context.msgWarning(MeMessages::ManifestKeyLeaked,
                            UString("Manifest is signed with a leaked key (")
@@ -236,12 +272,8 @@ UModelIndex addMeManifest(ParserContext & context, const UINT32 offset, const UI
                                + UString("), anyone can sign a modified one"),
                            index);
     }
-    if (!withXmss)
-        return index;
-    addSignatureRecords(context, manifestHeader, xmss, IntegrityMechanisms::MeManifestXmss, index);
-    if (xmss.check == RSA_SIGNATURE_INVALID)
-        context.msgError(MeMessages::ManifestXmssSignatureInvalid,
-                         UString("XMSS signature of the ME manifest is invalid"), index);
+    if (withXmss)
+        recordXmssSignature(context, manifestHeader, xmss, index);
     return index;
 }
 
