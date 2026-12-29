@@ -121,6 +121,58 @@ TEST_CASE("The marker that HP writes over the start of a volume isn't a part of 
     }
 }
 
+// A volume whose first bytes are those of a JPEG picture that ends with the volume
+static std::string volumeLikePicture(const bool isHeaderRight)
+{
+    static const size_t SIZE = 0x4000;
+    static const size_t HEADER_SIZE = 0x48;
+    const std::string frame("\xFF\xC0\x00\x0B\x08\x00\x10\x00\x10\x01\x01\x11\x00", 13);
+    const std::string scan("\xFF\xDA\x00\x08\x01\x01\x00\x00\x3F\x00\x12\x34\xFF\xD9", 14);
+    const std::string driver = ffsFile(0x51, EFI_FV_FILETYPE_DRIVER, teSection(0, 0x28, 0));
+    const size_t used = HEADER_SIZE + (driver.size() + 7) / 8 * 8 + sizeof(EFI_FFS_FILE_HEADER);
+    const std::string filler(SIZE - used - frame.size() - scan.size(), ' ');
+    std::vector<std::string> files(1, driver);
+    files.push_back(ffsFile(0x52, EFI_FV_FILETYPE_RAW, filler + frame + scan));
+    std::string volume = ffsVolume(files, SIZE);
+    REQUIRE(volume.size() == SIZE);
+    // One segment from the start of the picture to its frame
+    const size_t segmentSize = SIZE - frame.size() - scan.size() - 4;
+    volume.replace(0, 4, "\xFF\xD8\xFF\xE1");
+    volume[4] = (char)(segmentSize >> 8);
+    volume[5] = (char)segmentSize;
+    put(volume, offsetof(EFI_FIRMWARE_VOLUME_HEADER, Checksum), 0, 2);
+    UINT16 sum = 0;
+    for (size_t i = 0; i < HEADER_SIZE; i += 2)
+        sum = (UINT16)(sum + (UINT8)volume[i] + ((UINT8)volume[i + 1] << 8));
+    if (!isHeaderRight)
+        sum += 1;
+    put(volume, offsetof(EFI_FIRMWARE_VOLUME_HEADER, Checksum), (UINT16)(0x10000 - sum), 2);
+    return volume;
+}
+
+TEST_CASE("A volume whose zero vector looks like the start of a picture is a volume")
+{
+    const std::string first = ffsVolume(std::vector<std::string>(1, ffsFile(0x41, EFI_FV_FILETYPE_RAW, "Text")));
+    // With a wrong checksum it is a picture that happens to hold the signature of a volume
+    const struct {
+        bool isHeaderRight;
+        int volumes;
+        int files;
+        int pictures;
+    } cases[] = { { true, 2, 3, 0 }, { false, 1, 1, 1 } };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const UByteArray image = toBytes(first + volumeLikePicture(cases[i].isHeaderRight));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        CHECK(countItems(model, Types::Volume) == cases[i].volumes);
+        CHECK(countItems(model, Types::File) == cases[i].files);
+        CHECK(countItems(model, Types::Picture) == cases[i].pictures);
+    }
+}
+
 TEST_CASE("Files that follow each other without alignment are found")
 {
     // The first file has 1Bh bytes, so the second one starts at 63h, five bytes before the aligned place

@@ -492,6 +492,63 @@ void splitExecutableAtFit(ParserContext & context)
     splitExecutable(context, index, tables);
 }
 
+// Fills in the item if the header of a volume that makes sense starts at the offset
+static bool findVolume(const ByteReader & reader, const UINT32 offset, RawAreaItem & item)
+{
+    // The smallest volume header holds one block map entry and the zero entry that ends the map
+    const UINT32 smallestHeader = sizeof(EFI_FIRMWARE_VOLUME_HEADER) + 2 * sizeof(EFI_FV_BLOCK_MAP_ENTRY);
+    EFI_FIRMWARE_VOLUME_HEADER header;
+    if (!reader.fits(offset, smallestHeader)
+        || !reader.read(offset, header)
+        || header.Signature != EFI_FV_SIGNATURE)
+        return false;
+    if (header.FvLength < smallestHeader || header.FvLength >= UINT32_MAX)
+        return false;
+    if (header.Revision != 1 && header.Revision != 2)
+        return false;
+
+    // Calculate alternative volume size using its BlockMap, which must end before the data does
+    UINT64 blockMapSize = 0;
+    UINT64 entryOffset = (UINT64)offset + sizeof(header);
+    EFI_FV_BLOCK_MAP_ENTRY entry;
+    bool blockMapEnds = false;
+    while (reader.read(entryOffset, entry)) {
+        if (entry.NumBlocks == 0 || entry.Length == 0) {
+            blockMapEnds = true;
+            break;
+        }
+        blockMapSize = blockMapSizeWith(blockMapSize, entry);
+        entryOffset += sizeof(entry);
+    }
+    if (!blockMapEnds)
+        return false;
+    // A longer header has a longer block map. Without any block the length is no length, and the bytes are
+    // a damaged copy of a header among other data
+    const bool isMapEmpty = entryOffset == (UINT64)offset + sizeof(header);
+    if (isMapEmpty && header.HeaderLength > smallestHeader)
+        return false;
+
+    // All checks passed, volume found
+    item = RawAreaItem();
+    item.type = Types::Volume;
+    item.size = (UINT32)header.FvLength;
+    item.alternativeSize = blockMapSize;
+    item.offset = offset;
+    return true;
+}
+
+static bool isVolumeHeaderRight(const UByteArray & data, const UINT32 offset)
+{
+    const ByteReader reader(data);
+    EFI_FIRMWARE_VOLUME_HEADER header;
+    if (!reader.read(offset, header)
+        || header.HeaderLength < sizeof(header)
+        || header.HeaderLength % sizeof(UINT16) != 0
+        || !reader.fits(offset, header.HeaderLength))
+        return false;
+    return volumeHeaderSum(data.mid((int)offset, header.HeaderLength), header.HeaderLength) == 0;
+}
+
 // Finds the next item at the start or behind it
 USTATUS findNextRawAreaItem(RawAreaSearch & search, const UINT32 start, RawAreaItem & item)
 {
@@ -507,59 +564,25 @@ USTATUS findNextRawAreaItem(RawAreaSearch & search, const UINT32 start, RawAreaI
     for (; offset < dataSize - sizeof(UINT32); offset++) {
         // The formats with a folder of their own go in front of the ones below
         if (rawAreaFormats.find(search, start, offset, item)
-            || looseNvramFormats.find(search, start, offset, item))
+            || looseNvramFormats.find(search, start, offset, item)) {
+            // Any bytes can stand in the zero vector of a volume, also the start of a picture. A template has the
+            // header of a volume on purpose
+            RawAreaItem volume;
+            if (item.type != Types::VolumeTemplate
+                && findVolume(reader, item.offset, volume)
+                && isVolumeHeaderRight(data, item.offset))
+                item = volume;
             break;
+        }
         UINT32 signature = 0;
         (void)reader.read(offset, signature);
         UINT32 restSize = dataSize - offset;
+        // The signature is inside the header, so the volume must not start before the search start
         if (signature == EFI_FV_SIGNATURE) {
-            // The signature is inside the header, so the volume must not start before the search start
-            if (offset < start + EFI_FV_SIGNATURE_OFFSET)
-                continue;
-
-            // The smallest volume header holds one block map entry and the zero entry that ends the map
-            const UINT32 volumeOffset = offset - EFI_FV_SIGNATURE_OFFSET;
-            EFI_FIRMWARE_VOLUME_HEADER volumeHeader;
-            if (dataSize - volumeOffset < sizeof(EFI_FIRMWARE_VOLUME_HEADER) + 2 * sizeof(EFI_FV_BLOCK_MAP_ENTRY)
-                || !reader.read(volumeOffset, volumeHeader)) {
-                continue;
-            }
-            if (volumeHeader.FvLength < sizeof(EFI_FIRMWARE_VOLUME_HEADER) + 2 * sizeof(EFI_FV_BLOCK_MAP_ENTRY)
-                || volumeHeader.FvLength >= UINT32_MAX) {
-                continue;
-            }
-            if (volumeHeader.Revision != 1 && volumeHeader.Revision != 2) {
-                continue;
-            }
-
-            // Calculate alternative volume size using its BlockMap, which must end before the data does
-            item.alternativeSize = 0;
-            UINT64 entryOffset = (UINT64)volumeOffset + sizeof(EFI_FIRMWARE_VOLUME_HEADER);
-            EFI_FV_BLOCK_MAP_ENTRY entry;
-            bool blockMapEnds = false;
-            while (reader.read(entryOffset, entry)) {
-                if (entry.NumBlocks == 0 || entry.Length == 0) {
-                    blockMapEnds = true;
-                    break;
-                }
-                item.alternativeSize = blockMapSizeWith(item.alternativeSize, entry);
-                entryOffset += sizeof(EFI_FV_BLOCK_MAP_ENTRY);
-            }
-            if (!blockMapEnds) {
-                continue;
-            }
-            // A longer header has a longer block map. Without any block the length is no length, and the bytes are
-            // a damaged copy of a header among other data
-            const bool isMapEmpty = entryOffset == (UINT64)volumeOffset + sizeof(EFI_FIRMWARE_VOLUME_HEADER);
-            const UINT32 emptyMapEnd = sizeof(EFI_FIRMWARE_VOLUME_HEADER) + 2 * sizeof(EFI_FV_BLOCK_MAP_ENTRY);
-            if (isMapEmpty && volumeHeader.HeaderLength > emptyMapEnd)
-                continue;
-
-            // All checks passed, volume found
-            item.type = Types::Volume;
-            item.size = (UINT32)volumeHeader.FvLength;
-            item.offset = volumeOffset;
-            break;
+            if (offset >= start + EFI_FV_SIGNATURE_OFFSET
+                && findVolume(reader, offset - EFI_FV_SIGNATURE_OFFSET, item))
+                break;
+            continue;
         }
         if (signature == BPDT_GREEN_SIGNATURE || signature == BPDT_YELLOW_SIGNATURE) {
             const UINT32 bpdtSize = bpdtStoreSize(search, offset);

@@ -75,7 +75,8 @@ The files start at the end of the header, or of the extended header, aligned to 
 
 By the signature `_FVH` at 28h, in raw areas, with a revision of 1 or 2 and a block map that ends in the data. A
 header that is longer than 48h bytes with no block in its map is no volume, but a damaged copy of a header. The
-file system GUID decides what the volume holds:
+16 bytes in front of the GUID can hold anything, also the start of a picture or of another format. With a right
+header checksum the bytes are a volume all the same. The file system GUID decides what the volume holds:
 
 - FFSv2: 7A9354D9-0468-444A-81CE-0BF617D890DF and 8C8CE578-8A3D-4F1C-9935-896185C32DD3, and the GUIDs vendors use
   for the same file system (`FFSv2Volumes` in `uefi_volume.cpp`).
