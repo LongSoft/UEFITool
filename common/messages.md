@@ -209,6 +209,7 @@ The builder has no messages yet. An earlier one used the numbers 001 to 019, so 
 | ADDR-005 | warning | ... TE images of the volume are linked for volume address ..., but the volume is at ... |
 | ADDR-006 | warning | TE image is linked for its own address, but others of its volume aren't |
 | ADDR-007 | warning | TE image is linked for address ..., but is at ... |
+| ADDR-008 | warning | The image has ... IBB loader partitions, the first ... are mapped |
 
 ## NVRAM: NVRAM volumes
 

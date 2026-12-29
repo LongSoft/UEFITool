@@ -189,6 +189,7 @@ enum AddressMessage {
     VolumeLinkedElsewhere = MessageFormats::Address + 5,
     TeLinkedUnlikeOthers = MessageFormats::Address + 6,
     TeLinkedElsewhere = MessageFormats::Address + 7,
+    TooManyIbbLoaders = MessageFormats::Address + 8,
 };
 }
 

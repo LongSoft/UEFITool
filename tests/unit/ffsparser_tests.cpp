@@ -1617,6 +1617,29 @@ TEST_CASE("Only the IBB loader partitions are mapped below 4 GB, each by its own
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
+TEST_CASE("Of very many IBB loader partitions only the first ones are mapped")
+{
+    // Each item is compared with all mapped partitions, which took hours for an image full of them
+    const size_t counts[] = { 16, 17 };
+    for (size_t i = 0; i < 2; i++) {
+        CAPTURE(counts[i]);
+        const UByteArray image = toBytes(bootPartition(std::vector<std::string>(counts[i], "IBBL")));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(parser.getIndexesAddressDiffs().size() == 16);
+        const UModelIndex root = model.index(0, 0);
+        const UModelIndex last = model.index(model.rowCount(root) - 1, 0, root);
+        REQUIRE(model.type(last) == Types::CpdPartition);
+        const bool isMapped = !mappingsOf(model, last).empty();
+        const std::string info = str(model.info(model.index(0, 0, last)));
+        CHECK(isMapped == (i == 0));
+        CHECK((info.find("Header address:") != std::string::npos) == isMapped);
+        CHECK(hasMessage(parser, "The image has 17 IBB loader partitions, the first 16 are mapped") == !isMapped);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
 TEST_CASE("The brute-force search takes the cut entry of a split partition as a whole")
 {
     // The last file of the volume lies whole in the second part, where it is shown already. Data of unknown

@@ -34,6 +34,9 @@
 #include "utility.h"
 #include "protectedranges.h"
 
+// Each item is compared with all mapped partitions. Real images have one loader for each boot partition
+static const size_t MAX_IBB_LOADERS = 16;
+
 // The IBB loader partitions below an item, each with its last VTF
 static void findIbbLoaders(const TreeModel* model, const UModelIndex & index,
                            std::vector<std::pair<UModelIndex, UModelIndex>> & loaders)
@@ -486,8 +489,13 @@ USTATUS performSecondPass(ParserContext & context, const UModelIndex & index)
     std::vector<std::pair<UModelIndex, UModelIndex>> loaders;
     findIbbLoaders(model, index, loaders);
     if (!loaders.empty()) {
-        for (size_t i = 0; i < loaders.size(); i++)
+        for (size_t i = 0; i < loaders.size() && i < MAX_IBB_LOADERS; i++)
             mapIbbLoader(context, loaders[i].first, loaders[i].second);
+        if (loaders.size() > MAX_IBB_LOADERS)
+            context.msgWarning(AddressMessages::TooManyIbbLoaders,
+                               usprintf("The image has %u IBB loader partitions, the first %u are mapped",
+                                        (UINT32)loaders.size(), (UINT32)MAX_IBB_LOADERS),
+                               loaders[MAX_IBB_LOADERS].first);
         // HP's table and the ranges of other formats name the places of the whole BIOS region all the same
         for (size_t i = 0; i < context.deferredReferences.size(); i++) {
             if (context.deferredReferences[i].second.encoding == ReferenceEncodings::PhysicalAddress)
