@@ -683,8 +683,9 @@ UModelIndex TreeModel::addItem(const UINT32 offset, const UINT8 type, const UINT
     else
         return UModelIndex();
 
+    // In the modes that take a neighbor, the index given isn't the parent, and only the parent says what is packed
     TreeItem* newItem = new TreeItem(offset, type, subtype, name, text, info, header, body, tail,
-                                     this->compressed(parent), parentItem);
+                                     parentItem->compressed(), parentItem);
     const UModelIndex parentIndex =
         parentItem == rootItem ? UModelIndex() : createIndex(parentItem->row(), 0, parentItem);
     beginInsertRows(parentIndex, row, row);

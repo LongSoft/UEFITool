@@ -94,6 +94,26 @@ TEST_CASE("Rows and parents stay consistent when items are inserted before other
     CHECK(!model.index(model.rowCount(root), 0, root).isValid());
 }
 
+TEST_CASE("An item put beside another one is packed when their parent is, not when its neighbor is")
+{
+    const UINT8 modes[] = { CREATE_MODE_BEFORE, CREATE_MODE_AFTER };
+    for (int isParentPacked = 0; isParentPacked < 2; isParentPacked++) {
+        for (size_t i = 0; i < sizeof(modes) / sizeof(modes[0]); i++) {
+            CAPTURE(isParentPacked);
+            CAPTURE((int)modes[i]);
+            TreeModel model;
+            const UModelIndex parent = add(model, "parent", UModelIndex());
+            model.setCompressed(parent, isParentPacked != 0);
+            const UModelIndex neighbor = add(model, "neighbor", parent);
+            model.setCompressed(neighbor, isParentPacked == 0);
+            const UModelIndex added = add(model, "added", neighbor, modes[i]);
+            REQUIRE(model.parent(added) == parent);
+            CHECK(model.compressed(added) == (isParentPacked != 0));
+            CHECK(model.compressed(neighbor) == (isParentPacked == 0));
+        }
+    }
+}
+
 TEST_CASE("Size getters return 0 for an invalid index")
 {
     const TreeModel model;

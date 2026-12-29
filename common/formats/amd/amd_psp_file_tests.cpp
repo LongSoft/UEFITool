@@ -85,6 +85,33 @@ TEST_CASE("A BIOS image the PSP decompresses keeps its destination, and a fixed 
     }
 }
 
+TEST_CASE("The firmware entry table right in front of a packed BIOS image isn't packed itself")
+{
+    std::string bytes = amdImageWithCompressedBios(0x9BFFFE0, false);
+    REQUIRE(!bytes.empty());
+    // With the directories in front of the table, the BIOS image is the next item behind it
+    const UINT32 imageAddress = 0xFFFC0000;
+    const UINT32 table = 0x20000;
+    bytes.replace(0x11000, 0x2000, bytes.substr(0x21000, 0x2000));
+    bytes.replace(0x21000, 0x2000, std::string(0x2000, '\xFF'));
+    put(bytes, table + offsetof(AMD_EMBEDDED_FIRMWARE, PSP_Directory), imageAddress + 0x11000, 4);
+    put(bytes, table + offsetof(AMD_EMBEDDED_FIRMWARE, BIOS1_Entry), imageAddress + 0x12000, 4);
+    const UByteArray image = toBytes(bytes);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+
+    const UModelIndex bios = firstItem(model, Types::PspFile);
+    REQUIRE(bios.isValid());
+    CHECK(model.base(bios) == 0x23000);
+    CHECK(model.holdsUnpackedData(bios));
+    const UModelIndex added = model.findByBase(table);
+    REQUIRE(added.isValid());
+    CHECK(model.subtype(added) == Subtypes::FirmwareEntryTable);
+    CHECK(!model.compressed(added));
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
 TEST_CASE("A signed PSP file ends with its signature, also when the size in its header leaves the signature out")
 {
     const struct {
