@@ -201,9 +201,12 @@ TEST_CASE("The keys of an AMD image are shown, and their signatures verified wit
 
     const std::string signer = "Certified by: 52525252525252525252525252525252\n";
     const std::string own = " 0h+240h own 240h+100h\n";
+    const std::string rootResult = "Signature: not verified\n  the hash of the key is in the processor\n"
+                                   "SHA-256 signature not verified 0h+240h\n";
     CHECK(infoAndRecords(model, 0x24000)
           == "\nKey ID: 52525252525252525252525252525252\nKey usage: 0h (AMD code)\nKey size: 2048 bits\n"
-             "Certified by: itself, a root key\n");
+             "Certified by: itself, a root key\n"
+              + rootResult);
     CHECK(infoAndRecords(model, 0x25000)
           == "\nKey ID: 53535353535353535353535353535353\nKey usage: 2h (AMD and BIOS code)\nKey size: 2048 bits\n"
               + signer
@@ -230,7 +233,7 @@ TEST_CASE("The keys of an AMD image are shown, and their signatures verified wit
           != std::string::npos);
 }
 
-TEST_CASE("A root key that names no certifier has no signature to verify")
+TEST_CASE("A root key that names no certifier has no signature to verify, and only the processor knows it")
 {
     std::string key = pspKey('R', 'R', 0);
     key.replace(offsetof(AMD_PSP_KEY_HEADER, CertifyingKeyId), 16, 16, '\0');
@@ -239,7 +242,9 @@ TEST_CASE("A root key that names no certifier has no signature to verify")
     REQUIRE(parser.parse(toBytes(amdImageWithFiles(std::vector<std::string>(1, key)))) == U_SUCCESS);
     CHECK(infoAndRecords(model, 0x24000)
           == "\nKey ID: 52525252525252525252525252525252\nKey usage: 0h (AMD code)\nKey size: 2048 bits\n"
-             "Certified by: none, a root key\n");
+             "Certified by: none, a root key\n"
+             "Signature: not verified\n  the hash of the key is in the processor\n"
+             "SHA-256 signature not verified 0h+240h\n");
 }
 
 // Makes LMS signatures of RFC 8554 with a tree of 32 leaves and W8. The key is made here from its name, and is

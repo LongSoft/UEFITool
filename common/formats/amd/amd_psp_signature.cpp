@@ -517,12 +517,16 @@ static void verifyPspKey(ParserContext & context, const UModelIndex & index, con
     else
         info.text("Key type", lmsKeyType(key));
     addCertifier(info, header);
+    PspResult result = missingKeyResult(context);
     if (isRootKey(header)) {
+        result = notVerifiedResult("the hash of the key is in the processor");
+        addResult(info, result);
         context.model->addInfoLine(index, info.lines());
+        result.part.covered.size = (UINT32)data.size();
+        recordResult(context, index, IntegrityMechanisms::PspKeySignature, result, header.ModulusBits / 8);
         return;
     }
 
-    PspResult result = missingKeyResult(context);
     const PspKeys::const_iterator signers = keys.find(keyIdOf(header.CertifyingKeyId));
     for (size_t i = 0; signers != keys.end() && i < signers->second.size(); i++) {
         std::vector<PspSignedData> parts;

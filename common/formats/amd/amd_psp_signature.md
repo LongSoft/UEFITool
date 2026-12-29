@@ -74,8 +74,8 @@ kind. What the signature covers there isn't known, so nothing is said about it.
   like any other. What the signature covers in the others isn't known, so there it is not verified.
 - **Headers without `$PS1`** have a signature too, in the firmware of some controllers. Other data can look like such
   a header, so the info speaks of a signature only when the image has the key it names.
-- **The root key isn't judged:** its hash is in the processor, not in the image. Newer ones name zeros instead of
-  themselves as the ID of the certifying key.
+- **The root key can't be judged:** its hash is in the processor, not in the image, so it is recorded as not
+  verified. Newer ones name zeros instead of themselves as the ID of the certifying key.
 - **Checking LMS signatures takes long,** as each needs thousands of hashes, so it counts as hashing half a megabyte.
 - **At most 2048 files of an image are verified,** as damaged data must not take forever. The others say "the image
   has too many PSP files".
