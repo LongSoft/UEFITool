@@ -94,7 +94,7 @@ The missing pages are FFh in the flash image, which says nothing about the flash
 |------------|-----|
 | Only the capsule for the chipset's flash is put together | the flash of a BMC has no format we know, but for its boot loader |
 | The flash image has a parser state of its own | the capsule can lie in the same flash, and the addresses, keys and hashed ranges of the two must not mix |
-| The size of the flash image counts for the limit of unpacked data | the header can state a flash of 256 MB with hardly any pages |
+| The size of the flash image counts for the limit of unpacked data, and all limits of the opened image go on in it | the header can state a flash of 256 MB with hardly any pages |
 | An image without the flash descriptor is parsed as data of any format | an update can leave the descriptor alone |
 | At most `MAX_PFR_UPDATE_PAGES` (10000h) pages | larger flash isn't used |
 

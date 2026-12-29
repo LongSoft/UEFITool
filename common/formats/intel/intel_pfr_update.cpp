@@ -180,25 +180,18 @@ static void markMissingParts(TreeModel* model, const UpdatedFlash & flash, const
 }
 
 // The update holds a second flash image next to the one it lies in, so a context of its own keeps the addresses,
-// keys and signed ranges of the two apart
+// keys and signed ranges of the two apart. The limits are those of the opened image
 static void parseUpdatedFlash(ParserContext & context, const UpdatedFlash & flash, const UModelIndex & pages)
 {
     TreeModel* model = context.model;
     context.setUnpackedData(pages, flash.data, COMPRESSION_ALGORITHM_CHUNKS);
     ParserContext flashContext(model);
     flashContext.reset(flash.data);
-    flashContext.hashingBudget = context.hashingBudget;
-    flashContext.unpackedBlocks = context.unpackedBlocks;
-    flashContext.unpackingBudget = context.unpackingBudget;
-    flashContext.rowBudget = context.rowBudget;
+    flashContext.takeLimitsOf(context);
     UModelIndex image;
     (void)parseImage(flashContext, flash.data, model->headerSize(pages), pages, image);
     nameBuiltModules(flashContext);
-    context.hashingBudget = flashContext.hashingBudget;
-    context.unpackedBlocks = flashContext.unpackedBlocks;
-    context.unpackingBudget = flashContext.unpackingBudget;
-    context.unpackingStopped = flashContext.unpackingStopped;
-    context.rowBudget = flashContext.rowBudget;
+    context.takeLimitsOf(flashContext);
 
     const std::vector<Message> messages = flashContext.getMessages();
     for (size_t i = 0; i < messages.size(); i++) {

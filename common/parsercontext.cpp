@@ -189,6 +189,25 @@ void ParserContext::parseUnpackedData(const UModelIndex & index, const UByteArra
         searchUnpackedData(index);
 }
 
+void ParserContext::takeLimitsOf(const ParserContext & other)
+{
+    maxItems = other.maxItems;
+    itemsStopped = other.itemsStopped;
+    hashingBudget = other.hashingBudget;
+    rangeHashingStopped = other.rangeHashingStopped;
+    unpackedBlocks = other.unpackedBlocks;
+    unpackingBudget = other.unpackingBudget;
+    unpackingStopped = other.unpackingStopped;
+    rowBudget = other.rowBudget;
+    pspProbeBudget = other.pspProbeBudget;
+    verifiedAcms = other.verifiedAcms;
+    verifiedSignatures = other.verifiedSignatures;
+    verifiedHashFiles = other.verifiedHashFiles;
+    verifiedVolumes = other.verifiedVolumes;
+    verifiedQualcommImages = other.verifiedQualcommImages;
+    verifiedManifests = other.verifiedManifests;
+}
+
 bool ParserContext::mayVerifySignature()
 {
     if (verifiedSignatures == MAX_VERIFIED_SIGNATURES)

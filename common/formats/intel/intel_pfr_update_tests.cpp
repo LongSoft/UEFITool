@@ -21,11 +21,15 @@
 #include "../../buildoutcome.h"
 #include "../../ffsbuilder.h"
 #include "../../ffsparser.h"
+#include "../../parsercontext.h"
 #include "../../parserinvariants.h"
+#include "../../rawarea.h"
 #include "../../treemodel.h"
 #include "../../types.h"
 #include "../../utility.h"
 #include "../uefi/uefi_file.h"
+#include "intel_fpt.h"
+#include "intel_me_manifest.h"
 #include "intel_pfr.h"
 
 namespace {
@@ -257,6 +261,41 @@ TEST_CASE("An update capsule whose flash is far larger than its pages isn't put 
           != std::string::npos);
     // That says nothing about other packed data of the image
     CHECK_FALSE(hasMessage(parser, "Packed data unpacks to too much"));
+}
+
+TEST_CASE("The flash image of an update capsule has the limits of the opened image")
+{
+    // The flash of the capsule holds an ME manifest, whose signature is verified
+    std::string flash = padTo(intelImage(true), 0x8000, '\xFF');
+    std::string region = meRegionFile(std::string(0x10, '\xFF'), 0x20).substr(0, 0x1000);
+    const size_t entry = ME_ROM_BYPASS_VECTOR_SIZE + sizeof(FPT_HEADER);
+    put(region, entry + offsetof(FPT_HEADER_ENTRY, Offset), 0x800, 4);
+    put(region, entry + offsetof(FPT_HEADER_ENTRY, Size), 0x800, 4);
+    std::string manifest = meManifest("FTPR", std::string());
+    put(manifest, offsetof(CPD_MANIFEST_HEADER, ModulusSize), 0x40, 4);
+    put(manifest, offsetof(CPD_MANIFEST_HEADER, ExponentSize), 1, 4);
+    manifest[sizeof(CPD_MANIFEST_HEADER)] = 1; // In the key
+    region.replace(0x800, manifest.size(), manifest);
+    flash.replace(0x1000, 0x1000, region);
+    const UByteArray image = toBytes(updateCapsule(pfrUpdatePages(flash, "wwwwwwww")));
+    const UINT32 limits[] = { 0, MAX_VERIFIED_ME_MANIFESTS };
+    UINT32 used[2];
+    size_t items[2];
+    for (int i = 0; i < 2; i++) {
+        CAPTURE(i);
+        TreeModel model;
+        ParserContext context(&model);
+        context.reset(image);
+        context.verifiedManifests = limits[i];
+        context.maxItems = i == 0 ? MAX_ITEMS : 12;
+        UModelIndex root;
+        REQUIRE(parseImage(context, image, 0, UModelIndex(), root) == U_SUCCESS);
+        used[i] = context.verifiedManifests;
+        items[i] = model.itemCount();
+    }
+    CHECK(used[0] > 0);
+    CHECK(used[1] == MAX_VERIFIED_ME_MANIFESTS);
+    CHECK(items[1] < items[0]);
 }
 
 TEST_CASE("Nothing in the flash image of an update capsule can be changed")
