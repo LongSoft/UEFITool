@@ -586,10 +586,12 @@ USTATUS parseCpdRegion(ParserContext & context, const UByteArray & region, const
         if (found != partitionsByName.end()) {
             const size_t j = found->second;
             // Found it, update its Length if needed
+            const bool isKnown = length != UINT32_MAX;
             if (partitions[j].ptEntry.Offset.HuffmanCompressed) {
-                partitions[j].length = length;
+                if (isKnown)
+                    partitions[j].length = length;
             }
-            else if (length != UINT32_MAX && partitions[j].length != length) {
+            else if (isKnown && partitions[j].length != length) {
                 context.msgError(
                     CpdMessages::SizeDiffersFromMetadata,
                     usprintf("Partition size mismatch between partition table (%Xh) and partition metadata "
@@ -598,7 +600,7 @@ USTATUS parseCpdRegion(ParserContext & context, const UByteArray & region, const
                     partitions[j].index);
                 partitions[j].length = length; // Believe metadata
             }
-            partitions[j].hasMetaData = true;
+            partitions[j].hasMetaData = isKnown;
             partitions[j].attributes = attributes;
         }
         else if (!attributes.isEmpty()) {

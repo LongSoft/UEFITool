@@ -803,6 +803,48 @@ static void parseRegion(ParserContext & context, const UByteArray & file)
     CHECK(parseCpdRegion(context, file, 0, area, table) == U_SUCCESS);
 }
 
+TEST_CASE("A packed module whose metadata is behind the limit counts as one without")
+{
+    const size_t metadataSize = sizeof(CPD_EXT_MODULE_ATTRIBUTES);
+    // So many entries for metadata of 800h bytes leave room for more, or don't
+    for (UINT32 others = 31; others <= 32; others++) {
+        CAPTURE(others);
+        std::string file = cpdFile(2, others + 4) + std::string(0x1000, '\xFF');
+        const auto putEntry = [&file](const UINT32 number, const char* name, const UINT32 offset,
+                                      const UINT32 length) {
+            std::string bytes(sizeof(CPD_ENTRY), '\0');
+            bytes.replace(0, strlen(name), name);
+            put(bytes, offsetof(CPD_ENTRY, Offset), offset, 4);
+            put(bytes, offsetof(CPD_ENTRY, Length), length, 4);
+            file.replace(sizeof(CPD_REV2_HEADER) + number * sizeof(CPD_ENTRY), bytes.size(), bytes);
+        };
+        putEntry(0, "TEST.man", 0x800, 0x80);
+        for (UINT32 number = 1; number <= others; number++)
+            putEntry(number, "x.met", 0x900, 0x800);
+        putEntry(others + 1, "ptt.met", 0x1100, (UINT32)metadataSize);
+        putEntry(others + 2, "ptt", 0x1200 | 1U << 25, 0x200);
+        putEntry(others + 3, "yyy", 0x1A00, 0x100);
+        file.replace(0x1100, metadataSize, std::string(metadataSize, '\0'));
+        put(file, 0x1100, CPD_EXT_TYPE_MODULE_ATTRIBUTES, 4);
+        put(file, 0x1100 + 4, metadataSize, 4);
+        put(file, 0x1100 + offsetof(CPD_EXT_MODULE_ATTRIBUTES, CompressedSize), 0x80, 4);
+        const UByteArray region = toBytes(file);
+        TreeModel model;
+        ParserContext context(&model);
+        context.reset(region);
+        parseRegion(context, region);
+        std::vector<std::string> modules;
+        const std::vector<UModelIndex> items = childrenOf(model, model.index(0, 0));
+        for (size_t i = 0; i < items.size(); i++) {
+            if (model.type(items[i]) == Types::CpdPartition
+                && model.subtype(items[i]) == Subtypes::CodeCpdPartition)
+                modules.push_back(str(model.name(items[i]) + usprintf(" %Xh", model.fullSize(items[i]))));
+        }
+        const std::string first = others == 31 ? "ptt 80h" : "ptt 200h";
+        CHECK(modules == std::vector<std::string>({ first, "yyy 100h" }));
+    }
+}
+
 TEST_CASE("An LZMA module that fails counts for the limit of unpacked data as well")
 {
     std::string packed = cseModule();
