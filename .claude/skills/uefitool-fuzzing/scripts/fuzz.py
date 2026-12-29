@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """libFuzzer campaigns for UEFITool: start, status, stop, wait, triage, verify and keep regressions.
 
-Run with python3 -I. Layout: ~/UEFITool-fuzz/{programs,corpus,seeds,artifacts<N>,logs} by default
+Run with python3 -I. Layout: ~/UEFILab/fuzz/{programs,corpus,seeds,artifacts<N>,logs} by default
 (UEFITOOL_FUZZ moves it), and <fuzz>/<target>/{corpus,seeds,artifacts<N>} for the wrapped targets.
   start N --hours H [--split image=4,nvram=2,me=2,fit=2,amd=2] [--as-built]   launch campaign N detached, with
                                copies of the fuzzers the harness built (build --only fuzz); without --split,
@@ -25,18 +25,16 @@ Run with python3 -I. Layout: ~/UEFITool-fuzz/{programs,corpus,seeds,artifacts<N>
 import argparse, hashlib, json, os, re, shutil, signal, subprocess, sys, tempfile, threading, time
 from collections import OrderedDict
 
-HOME = os.path.expanduser('~')
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..', '..'))
-F = os.environ.get('UEFITOOL_FUZZ', os.path.join(HOME, 'UEFITool-fuzz'))
 DICTS = os.path.join(REPO, 'tests', 'fuzz')
-BUILDS = os.environ.get('UEFITOOL_BUILDS', os.path.join(HOME, 'UEFITool-builds'))
-REGRESSIONS = os.path.join(os.environ.get('UEFITOOL_CORPUS', os.path.join(HOME, 'UEFITool-corpus')),
-                           'fuzz-regressions')
 HARNESS = os.path.join(REPO, '.claude', 'skills', 'uefitool-harness', 'scripts', 'harness.py')
 sys.path.insert(0, os.path.dirname(HARNESS))
-import buildstate, fitread, lint, steps  # noqa: E402
+import buildstate, fitread, lint, places, steps  # noqa: E402
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import reach  # noqa: E402
+
+F, BUILDS = places.fuzz(), places.builds()
+REGRESSIONS = os.path.join(places.corpus(), 'fuzz-regressions')
 
 # Where tests/fuzz/fuzz_common.h puts the input of the fit target
 FIT_VOLUME_SIZE, FIT_INPUT_OFFSET = 0x80000, 0x60

@@ -41,7 +41,7 @@ The sources and dictionaries are in `tests/fuzz/`.
 
 ## Fuzz data
 
-It is in `~/UEFITool-fuzz` (`UEFITOOL_FUZZ`). `corpus/` and `seeds/` belong to the image target,
+It is in `~/UEFILab/fuzz` (`UEFITOOL_FUZZ`). `corpus/` and `seeds/` belong to the image target,
 `<target>/{corpus,seeds}` to the others. Campaign N writes `logs/runN-<target>.log` and folders named `artifactsN`.
 `programs/` has the fuzzers of the last campaign: `start` copies them, so a new build disturbs no campaign.
 
@@ -102,16 +102,16 @@ A new target has to reach every step, or one of them leaves it out silently:
 ## AFL++
 
 The same targets build with AFL++, which changes inputs in other ways. `fuzz.py` drives libFuzzer only.
-- **Build:** `CC=afl-clang-fast CXX=afl-clang-fast++ cmake -S tests -B ~/UEFITool-builds/afl
+- **Build:** `CC=afl-clang-fast CXX=afl-clang-fast++ cmake -S tests -B ~/UEFILab/builds/afl
   -DUEFITOOL_TESTS_FUZZ=ON`, then `cmake --build`.
-- **Run for 45 seconds:** `afl-fuzz -V 45 -i SEEDS -o OUT -- ~/UEFITool-builds/afl/uefitool_treecheck_fuzzer`.
+- **Run for 45 seconds:** `afl-fuzz -V 45 -i SEEDS -o OUT -- ~/UEFILab/builds/afl/uefitool_treecheck_fuzzer`.
   macOS needs `AFL_SKIP_CPUFREQ=1 AFL_NO_AFFINITY=1 AFL_I_DONT_CARE_ABOUT_MISSING_CRASHES=1`; `AFL_NO_UI=1` gives a
   plain log.
 - **Findings:** triage `OUT/default/crashes` with the libFuzzer build of the same target (`--fuzzer`).
 
 ## Triage
 
-1. **Group:** `fuzz.py triage DIR... --build ~/UEFITool-builds/fuzz --images OUT` runs every artifact again, groups
+1. **Group:** `fuzz.py triage DIR... --build ~/UEFILab/builds/fuzz --images OUT` runs every artifact again, groups
    them by cause, and saves the image each one becomes. With `--build` it shows what still fails with your fix;
    without it, the programs of the last campaign show the original failure. `ended with N` is an input that nobody
    looked at: the fuzzer didn't start, such as after an update of LLVM, or stopped on its own.

@@ -6,7 +6,7 @@ and the crafted snapshot set (CTest crafted_<backend>) pins down how it parses.
 Builders to start from: volume(files) with ffs_file() and section() for FFS, fit_volume(items) for a volume at
 the top of 4 GB whose FIT points to the items, acm_v0_with_info_table() for ACMs. hashlib has sm3 through
 OpenSSL 3, for SM2 key hashes.
-Usage: python3 -I make_crafted.py [<corpus root>], by default UEFITOOL_CORPUS or ~/UEFITool-corpus
+Usage: python3 -I make_crafted.py [<corpus root>], by default UEFITOOL_CORPUS or ~/UEFILab/corpus
        python3 -I make_crafted.py --only NAME OUT   writes one crafted image to OUT, to look at before recording
        python3 -I make_crafted.py --try NAME [--brute-force]   prints the snapshot of one crafted image, made in
            a temporary folder and parsed with the plain build's snapshot tool, never written to the corpus
@@ -30,6 +30,7 @@ import zlib
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import elfimages  # noqa: E402
 import elfsigned  # noqa: E402
+import places  # noqa: E402
 
 FFS2_GUID = uuid.UUID('8C8CE578-8A3D-4F1C-9935-896185C32DD3').bytes_le
 NVAR_STORE_FILE_GUID = uuid.UUID('CEF5B9A3-476D-497F-9FDC-E98143E0422C').bytes_le
@@ -1752,8 +1753,7 @@ def bf_nested_ffs_runs():
 
 def try_image(name, build, brute_force):
     """The snapshot of one builder's image, made in a temporary folder"""
-    builds = os.path.expanduser(os.environ.get('UEFITOOL_BUILDS', '~/UEFITool-builds'))
-    tool = os.path.join(builds, 'plain', 'uefitool_snapshot')
+    tool = os.path.join(places.builds(), 'plain', 'uefitool_snapshot')
     if not os.path.exists(tool):
         sys.exit('no %s, run harness.py build --only plain first' % tool)
     with tempfile.TemporaryDirectory() as tmp:
@@ -1773,7 +1773,7 @@ def main():
         print(usage)
         return
     if sys.argv[1:2] == ['--try']:
-        images = builders(os.path.expanduser(os.environ.get('UEFITOOL_CORPUS', '~/UEFITool-corpus')))
+        images = builders(places.corpus())
         if len(sys.argv) not in (3, 4) or sys.argv[2] not in images or sys.argv[3:] not in ([], ['--brute-force']):
             sys.exit('usage: make_crafted.py --try NAME [--brute-force], names: ' + ', '.join(sorted(images)))
         return try_image(sys.argv[2], images[sys.argv[2]], sys.argv[3:] == ['--brute-force'])
@@ -1786,7 +1786,7 @@ def main():
         with open(sys.argv[3], 'wb') as f:
             f.write(WORST_CASES[sys.argv[2]]())
         return
-    corpus = os.path.expanduser(os.environ.get('UEFITOOL_CORPUS', '~/UEFITool-corpus'))
+    corpus = places.corpus()
     if sys.argv[1:2] == ['--only']:
         images = builders(corpus)
         if len(sys.argv) != 4 or sys.argv[2] not in images:

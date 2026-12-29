@@ -1,6 +1,6 @@
 ---
 name: firmware-samples
-description: Unpack firmware packages and dumps, find the images in them, check them against the parser and add the new ones to the local test corpus in ~/UEFITool-corpus. Use it whenever the user has firmware files or a vendor update package (.exe, .cab) to add, wants images added to, removed from or renamed in the corpus, or asks whether it holds a real sample of a format.
+description: Unpack firmware packages and dumps, find the images in them, check them against the parser and add the new ones to the local UEFITool test corpus. Use it whenever the user has firmware files or a vendor update package (.exe, .cab) to add, wants images added to, removed from or renamed in the corpus, or asks whether it holds a real sample of a format.
 ---
 
 # Firmware samples for the UEFITool corpus
@@ -16,8 +16,8 @@ that `unpack` knows.
   reported once and skipped, so install all of them first:
   - innoextract and 7zz;
   - unar, for RAR: Homebrew's 7zz lists such archives, but leaves an empty file for each entry;
-  - BIOSUtilities with a venv, in `~/UEFITool-corpus-tools` (`UEFITOOL_CORPUS_TOOLS`). When you run it by hand, its
-    `-o` folder must exist, or it writes elsewhere.
+  - BIOSUtilities with a venv, in `~/UEFILab/tools/corpus-tools` (`UEFITOOL_CORPUS_TOOLS`). When you run it by
+    hand, its `-o` folder must exist, or it writes elsewhere.
 
 ## Which images are wanted
 
@@ -29,7 +29,7 @@ that `unpack` knows.
 
 ## Steps
 
-The steps make `~/UEFITool-corpus` when it isn't there.
+The steps make the corpus, `~/UEFILab/corpus`, when it isn't there.
 
 1. **Set up:** put each sample into `ROOT/<source>-<number>-<label>/dl/`. Every later step takes the origin from
    this name. The source is a tag of lowercase letters from the corpus's `meta/projects.json`

@@ -25,21 +25,19 @@ import argparse, collections, gzip, hashlib, json, lzma, os, re, shutil, struct,
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
 
-HOME = os.path.expanduser('~')
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..', '..'))
-CORPUS = os.environ.get('UEFITOOL_CORPUS', os.path.join(HOME, 'UEFITool-corpus'))
-BUILDS = os.environ.get('UEFITOOL_BUILDS', os.path.join(HOME, 'UEFITool-builds'))
 SCRIPTS = os.path.dirname(os.path.abspath(__file__))
-TOOLS = os.environ.get('UEFITOOL_CORPUS_TOOLS', os.path.join(HOME, 'UEFITool-corpus-tools'))
-BU_DIR = os.path.join(TOOLS, 'BIOSUtilities')
-BU_PYTHON = os.path.join(TOOLS, 'venv', 'bin', 'python')
 HARNESS = os.path.join(REPO, '.claude', 'skills', 'uefitool-harness', 'scripts', 'harness.py')
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(HARNESS))
-import snapread  # noqa: E402  (the harness skill's snapshot reader)
+import places, snapread  # noqa: E402  (the harness skill's folders and snapshot reader)
 sys.path.insert(0, SCRIPTS)
 import surface_capsule  # noqa: E402
 import unpack  # noqa: E402
+
+CORPUS, BUILDS, TOOLS = places.corpus(), places.builds(), places.corpus_tools()
+BU_DIR = os.path.join(TOOLS, 'BIOSUtilities')
+BU_PYTHON = os.path.join(TOOLS, 'venv', 'bin', 'python')
 ARCHIVES = ('.zip', '.rar', '.7z', '.gz', '.tgz', '.tar', '.cab', '.bz2', '.xz')
 # Formats whose support waits for a first real image (AGENTS.md, real samples first), found by what the
 # parser writes about them today; check names each one an image holds, so the find reaches the user

@@ -35,7 +35,7 @@ Each format in `common/formats/` also has a document of its own next to the code
 ## Ground rules
 
 - **One tool:** every step is a command of `scripts/harness.py`, run with `python3 -I`. `--help` lists them all.
-- **The corpus is private:** `~/UEFITool-corpus` (`UEFITOOL_CORPUS`) holds vendor binaries. Nothing of it is
+- **The corpus is private:** `~/UEFILab/corpus` (`UEFITOOL_CORPUS`) holds vendor binaries. Nothing of it is
   uploaded, committed or named in the repository. Never print serial numbers, MAC addresses or product keys
   found in it. Nobody else has your corpus: without one, the crafted images still work (`make_crafted.py`), and
   the `firmware-samples` skill adds your own.
@@ -45,7 +45,7 @@ Each format in `common/formats/` also has a document of its own next to the code
 - **Keep the exit code and the whole output:** `harness.py check > LOG 2>&1; echo $?`, and read the file before you
   note a result or commit. Behind `| tail` or before another command, a run with findings ends with 0.
 - **Nothing checked is no pass:** look for `skipped`, `left out` and the number of images in the output.
-- **Builds** are in `~/UEFITool-builds` (`UEFITOOL_BUILDS`). A step refuses a build of other sources. Build again
+- **Builds** are in `~/UEFILab/builds` (`UEFITOOL_BUILDS`). A step refuses a build of other sources. Build again
   instead of passing `--as-built`, and join a build and its run with `&&`.
 - **Long steps:** start them in the background, and don't change or build sources while a run reads them. A program
   built again halfway mixes two versions in one result. Work on in one of two ways:
@@ -87,7 +87,7 @@ The order is format, build, unit tests, lint, check. The first failure ends the 
 4. **Check everything:** `harness.py build && harness.py check`. It ends with 0 also when images changed, unless
    you give `--strict`: read its lines. `passed before` is the stamp of an earlier run on the same sources, and
    `--again` makes a new one. The folders of a check that still runs hold only a part of the images.
-5. **Review every change:** `harness.py changes ~/UEFITool-builds/check-work/<set>-<backend>`.
+5. **Review every change:** `harness.py changes ~/UEFILab/builds/check-work/<set>-<backend>`.
    - An image that lost a volume or file is a regression, unless you can say why the old tree was wrong.
    - "Invalid" on an undamaged vendor image puts the parser under suspicion first, not the image.
    - Prove the rest with rules: `--expect 'REGEX=>REPLACEMENT'` for rewritten text, `--added` and `--removed`

@@ -5,7 +5,7 @@ Real firmware images, kept local because they are vendor binaries: never commit 
 ## Layout
 
 ```
-~/UEFITool-corpus/            (UEFITOOL_CORPUS)
+~/UEFILab/corpus/             (UEFITOOL_CORPUS)
   images/          the images the tests read, each once: hardlinks into extracted/ and downloads/
   corpus.json      one record per image: name, sha256, size, class_, signature hints, origin, archive chain
   exclude.json     sha256 -> reason, for files that pass the filters but aren't firmware (flashing tools)
@@ -17,7 +17,7 @@ Real firmware images, kept local because they are vendor binaries: never commit 
   crafted/         images/, snapshots/, README.md (which image pins down which fix) and base-images.json
                    (name -> sha256 of the images that crafted ones are made from)
   fuzz-regressions/  images/ and snapshots/ of former fuzzer findings
-~/UEFITool-corpus-tools/      (UEFITOOL_CORPUS_TOOLS)
+~/UEFILab/tools/corpus-tools/ (UEFITOOL_CORPUS_TOOLS)
   BIOSUtilities/   a clone of platomav/BIOSUtilities
   venv/            a Python venv (3.10 or newer) with its requirements
 ```

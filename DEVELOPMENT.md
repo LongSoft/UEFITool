@@ -87,7 +87,7 @@ is a parser bug.
 ## The harness
 
 `.claude/skills/uefitool-harness/scripts/harness.py` (run it with `python3 -I`, see `--help`) does all of the
-above in one place, with its builds in `~/UEFITool-builds` (`UEFITOOL_BUILDS`):
+above in one place, with its builds in `~/UEFILab/builds` (`UEFITOOL_BUILDS`):
 - `build` configures and builds the plain, Qt and sanitizer test builds, and on request the root, Meson, Qt 5,
   fuzzing and coverage builds;
 - `format` formats the lines changed since a base, and `lint` checks the code rules;

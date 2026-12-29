@@ -78,6 +78,19 @@ class Configure(unittest.TestCase):
             self.assertIsNone(harness.other_checkout(cache % os.path.join(folder, 'link', 'tests'), tests))
             self.assertIsNone(harness.other_checkout(self.CACHE, tests))
 
+    def test_a_build_folder_that_was_moved_is_found(self):
+        cache = 'CMAKE_CACHEFILE_DIR:INTERNAL=%s\n'
+        with tempfile.TemporaryDirectory() as folder:
+            old, new = os.path.join(folder, 'old'), os.path.join(folder, 'new')
+            os.makedirs(new)
+            self.assertEqual(harness.moved_from(cache % old, new), old)
+            # Qt's relative paths lead nowhere behind a link at the old place, so that doesn't make it whole
+            os.symlink(new, old)
+            self.assertEqual(harness.moved_from(cache % old, new), old)
+            self.assertIsNone(harness.moved_from(cache % new, new))
+            self.assertIsNone(harness.moved_from(cache % new, os.path.join(new, '')))
+            self.assertIsNone(harness.moved_from(self.CACHE, new))
+
 
 class Help(unittest.TestCase):
     def test_every_command_is_in_the_help(self):

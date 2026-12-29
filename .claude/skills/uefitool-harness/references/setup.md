@@ -4,10 +4,12 @@ Read this to set the harness up, when a build is missing, before adding a build,
 the machines for CI's jobs (Platforms).
 
 - **Tools to install:** `DEVELOPMENT.md` in the repository lists them.
-- **Corpus:** `~/UEFITool-corpus` (`UEFITOOL_CORPUS`). The `firmware-samples` skill adds images, and its
+- **Folders:** corpus, builds, fuzz data and the tools for vendors' packages lie in `~/UEFILab`.
+  `scripts/places.py` is the only script that names them, with the variable that moves each.
+- **Corpus:** `~/UEFILab/corpus` (`UEFITOOL_CORPUS`). The `firmware-samples` skill adds images, and its
   `references/corpus.md` has the layout. Without a corpus, `make_crafted.py` writes every crafted image but the few
   made from corpus images. Only the images of the corpus manifest are checked: a stray file is named and left out.
-- **Check work dirs:** `~/UEFITool-builds/check-work/<set>-<backend>/` holds `results.json` (each image's
+- **Check work dirs:** `~/UEFILab/builds/check-work/<set>-<backend>/` holds `results.json` (each image's
   status), `diffs/<name>.diff` and `new/<name>.snap` for the changed and new images.
 - **Snapshot sections** (`tests/snapshot/snapshot.cpp`): `## tree` (each item: its line, fields, records
   and info), `## messages`, `## brute force` (only in brute-force mode: the head line of each find),
@@ -18,7 +20,7 @@ the machines for CI's jobs (Platforms).
 
 ## Builds
 
-They are in `~/UEFITool-builds` (`UEFITOOL_BUILDS`), use Ninja when it is on PATH, and find Qt 6 the usual way
+They are in `~/UEFILab/builds` (`UEFITOOL_BUILDS`), use Ninja when it is on PATH, and find Qt 6 the usual way
 (`CMAKE_PREFIX_PATH` or PATH). `build --only KIND` makes one, and `--only all` leaves out `s390x`, `tsan` and
 `wasm`.
 

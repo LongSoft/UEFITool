@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """UEFITool regression harness steps: build, check, review changes, record, run the suites, commit.
 
-Run with python3 -I from anywhere. The repo is the checkout this script is in; corpus ~/UEFITool-corpus,
-builds ~/UEFITool-builds (UEFITOOL_CORPUS and UEFITOOL_BUILDS override them). CMake builds use Ninja when it
+Run with python3 -I from anywhere. The repo is the checkout this script is in; corpus ~/UEFILab/corpus,
+builds ~/UEFILab/builds (UEFITOOL_CORPUS and UEFITOOL_BUILDS override them). CMake builds use Ninja when it
 is on PATH, unless CMAKE_GENERATOR is set. Qt 5 is the first Qt 5 qmake among UEFITOOL_QMAKE5, qmake-qt5 and
 qmake on PATH, and Homebrew's qt@5. The fuzz build uses CC and CXX, Homebrew's LLVM, or clang on PATH.
   build   [--only plain,qt,san,fuzz|all] [--clean]   configure (first time) and build the test builds; also qt5
@@ -199,14 +199,13 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bigendian, boottest, buildertool, buildstate, commits, coverage, distill, elfread  # noqa: E402
 import extractcompare, gallery, guicheck  # noqa: E402
-import info_audit, layoutcheck, lint, passes, platforms, rebuildcheck, replacecheck, rewrap  # noqa: E402
+import info_audit, layoutcheck, lint, passes, places, platforms, rebuildcheck, replacecheck  # noqa: E402
+import rewrap  # noqa: E402
 import shape, snapread, steps, taskscheck, unitruns, usagewords, utefschema, uteftree, vendorcheck  # noqa: E402
 import verifier, verifycheck  # noqa: E402
 
-HOME = os.path.expanduser('~')
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..', '..'))
-CORPUS = os.environ.get('UEFITOOL_CORPUS', os.path.join(HOME, 'UEFITool-corpus'))
-BUILDS = os.environ.get('UEFITOOL_BUILDS', os.path.join(HOME, 'UEFITool-builds'))
+CORPUS, BUILDS = places.corpus(), places.builds()
 SNAPSHOTS_PY = os.path.join(REPO, 'tests', 'snapshot', 'snapshots.py')
 
 # Build kind -> extra CMake options. Qt 6 is found the usual way, through CMAKE_PREFIX_PATH or PATH.
@@ -493,6 +492,14 @@ def other_checkout(cache, source):
     return home.group(1)
 
 
+def moved_from(cache, bdir):
+    """Where the build folder of this CMake cache was made, if it was moved since. None if it wasn't"""
+    made = re.search(r'^CMAKE_CACHEFILE_DIR:INTERNAL=(.*)$', cache, re.M)
+    if not made or os.path.abspath(made.group(1)) == os.path.abspath(bdir):
+        return None
+    return made.group(1)
+
+
 def console_tool(build, name):
     """A program of the console in a build: CMake gives it a name in lower case, and Meson the one it has"""
     return os.path.join(BUILDS, build, name, name if build == 'meson' else name.lower())
@@ -516,6 +523,10 @@ def configure(kind, bdir):
     if other:
         sys.exit('%s builds the sources in %s: give this checkout a folder of its own with UEFITOOL_BUILDS'
                  % (bdir, other))
+    old = moved_from(cache, bdir)
+    if old:
+        sys.exit('%s was made as %s, and a build does not survive a move: delete the folder and build again'
+                 % (bdir, old))
     missing = missing_options(cache, BUILD_OPTIONS.get(kind, []))
     if missing:
         r = run(['cmake'] + missing + [bdir])
