@@ -9,7 +9,7 @@
  THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
  WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
- The file with the keys that Phoenix's firmware verifies updates with.
+ The file with the key that Phoenix's firmware verifies updates with.
  */
 
 #ifndef PHOENIX_KEY_FILE_H
@@ -45,7 +45,7 @@ typedef struct PHOENIX_KEY_HEADER_ {
 // Restore previous packing rules
 #pragma pack(pop)
 
-// Parses the body of the file. Adds nothing to the tree and fails if something in it is no key
+// Parses the body of the file. Adds nothing to the tree and fails if it isn't one key behind its header
 USTATUS parsePhoenixKeyFile(ParserContext & context, const UModelIndex & index);
 
 #endif // PHOENIX_KEY_FILE_H

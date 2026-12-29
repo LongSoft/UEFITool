@@ -61,7 +61,8 @@ typedef struct AMI_FIRMWARE_ID_ACPI_ {
     CHAR8 OemTableId[8];
 } AMI_FIRMWARE_ID_ACPI;
 
-// What Microsoft's MSDM ACPI table holds, a Windows product key. All bytes are FFh without one
+// What Microsoft's MSDM ACPI table holds, a Windows product key. All bytes behind the size are FFh
+// without one
 typedef struct AMI_FIRMWARE_ID_LICENSE_ {
     LE_UINT32 DataSize;
     UINT8 DataHeader[20];

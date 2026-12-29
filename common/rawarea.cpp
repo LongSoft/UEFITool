@@ -63,7 +63,8 @@ USTATUS parseImage(ParserContext & context, const UByteArray & buffer, const UIN
     // Try parsing as Intel image, once the image is in the tree its data can't be parsed as another image
     USTATUS result = parseIntelImage(context, buffer, localOffset, parent, index);
     if (U_SUCCESS != result && !index.isValid()) {
-        // Try parsing as AMD image, then as an ME region or update image, then as generic UEFI image or file
+        // Try parsing as AMD image, then as an ME region, an ME update image or a code partition file, then as
+        // generic UEFI image or file
         result = parseAMDImage(context, buffer, localOffset, parent, index);
         if (U_SUCCESS != result && !index.isValid() && isMeRegionFile(buffer))
             result = parseMeRegion(context, buffer, localOffset, parent, index);
@@ -549,7 +550,6 @@ static bool isVolumeHeaderRight(const UByteArray & data, const UINT32 offset)
     return volumeHeaderSum(data.mid((int)offset, header.HeaderLength), header.HeaderLength) == 0;
 }
 
-// Finds the next item at the start or behind it
 USTATUS findNextRawAreaItem(RawAreaSearch & search, const UINT32 start, RawAreaItem & item)
 {
     const UByteArray & data = search.data;
@@ -562,7 +562,7 @@ USTATUS findNextRawAreaItem(RawAreaSearch & search, const UINT32 start, RawAreaI
     item = RawAreaItem();
     UINT32 offset = start;
     for (; offset < dataSize - sizeof(UINT32); offset++) {
-        // The formats with a folder of their own go in front of the ones below
+        // The formats of the tables in formats.cpp go in front of the ones below
         if (rawAreaFormats.find(search, start, offset, item)
             || looseNvramFormats.find(search, start, offset, item)) {
             // Any bytes can stand in the zero vector of a volume, also the start of a picture. A template has the
@@ -631,7 +631,6 @@ USTATUS findNextRawAreaItem(RawAreaSearch & search, const UINT32 start, RawAreaI
     return U_SUCCESS;
 }
 
-// Adds a PE or TE image found outside of a section, which parseExecutableImage fills then
 UModelIndex addExecutableImage(ParserContext & context, const UByteArray & image, const UINT32 localOffset,
                                const UModelIndex & parent)
 {

@@ -616,7 +616,8 @@ UINT32 FfsBuilder::packOnceAround(const UModelIndex & volume, const UModelIndex 
         choice.hasLargestWindow = !widened.bytes.isEmpty() && widened.bytes.size() < usual.bytes.size();
         choice.attempt = choice.hasLargestWindow ? widened.bestAttempt : usual.bestAttempt;
         singlePackings[item.internalPointer()] = choice;
-        // Only LZMA has several, and none but the first is tried for a stream that has the room of the old one
+        // Only for LZMA they can be chosen, and none but the first are tried for a stream that has the room of the
+        // old one
         if (usual.window != 0 && usual.attempts.size() > 1)
             mostGain = std::max(mostGain, largestGain((UINT32)usual.bytes.size()));
     }
@@ -1492,7 +1493,8 @@ static UString fitState(UByteArray & file, const UINT8 emptyByte)
     return usprintf("State: %02Xh, was %02Xh", inUse, state);
 }
 
-// A new file or section with its sizes and checksums calculated, as they can't be known before
+// A new file or section with its sizes and checksums calculated, as they can't be known before. A microcode
+// update stays as it is
 UByteArray FfsBuilder::buildNewItem(const UModelIndex & index, const UModelIndex & holder, const size_t number)
 {
     UByteArray item = newItems[number]->bytes;

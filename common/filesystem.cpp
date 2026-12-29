@@ -1,4 +1,4 @@
-/* filesystem.c
+/* filesystem.cpp
 
 Copyright (c) 2023, Nikolaj Schlej. All rights reserved.
 This program and the accompanying materials
@@ -136,8 +136,8 @@ bool removeDirectory(const UString & dir)
 
 UString getAbsPath(const UString & path)
 {
+    // Without a buffer to write to, realpath allocates one
     char* abs = realpath(path.toLocal8Bit(), nullptr);
-    // Last is a non-standard extension for non-existent files
     UString new_path;
     if (abs)
         new_path = UString(abs);

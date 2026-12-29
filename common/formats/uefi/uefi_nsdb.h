@@ -72,9 +72,9 @@ USTATUS parseNsdbStore(ParserContext & context, const UByteArray & data, const U
 UINT32 settingsStoreSize(const ByteReader & reader, const UINT64 offset);
 // Parses the variable store at the start of an item's body and returns its item
 UModelIndex parseSettingsStore(ParserContext & context, const UModelIndex & settings);
-// A change to the byte at an offset of the store, with the variable it belongs to
 // The line below the changes that a list doesn't show, with a line break in front, or nothing
 UString restOfChanges(const RowLimit & rows);
+// A change to the byte at an offset of the store, with the variable it belongs to
 UString settingsChangeText(const TreeModel* model, const UModelIndex & store, const UINT32 offset,
                            const UINT32 value);
 

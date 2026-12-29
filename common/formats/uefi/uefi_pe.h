@@ -145,7 +145,7 @@ typedef struct {
 #define EFI_IMAGE_NUMBER_OF_DIRECTORY_ENTRIES 16
 
 //
-// EFI_IMAGE_NT_OPTIONAL_HDR32_MAGIC means PE32 and
+// EFI_IMAGE_PE_OPTIONAL_HDR32_MAGIC means PE32 and
 // EFI_IMAGE_OPTIONAL_HEADER32 must be used.
 // The data structures only vary after NT additional fields
 //
@@ -195,7 +195,7 @@ typedef struct {
 } EFI_IMAGE_OPTIONAL_HEADER32;
 
 //
-// EFI_IMAGE_NT_OPTIONAL_HDR64_MAGIC means PE32+ and
+// EFI_IMAGE_PE_OPTIONAL_HDR64_MAGIC means PE32+ and
 // EFI_IMAGE_OPTIONAL_HEADER64 must be used.
 // The data structures only vary after NT additional fields
 //

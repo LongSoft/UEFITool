@@ -269,7 +269,7 @@ static void findFit(ParserContext & context, const UModelIndex & index, FitTable
             }
             table.item = index;
             table.offset = (UINT32)offset;
-            // Other data that looks like a FIT has no such line. The message repeats the info on purpose, as it
+            // A FIT that no pointer leads to has no such line. The message repeats the info on purpose, as it
             // leads the user to the table
             context.model->addInfoLine(index, usprintf("FIT address: %08Xh", address));
             context.msgInfo(FitMessages::Found, usprintf("FIT found at address %08Xh", address), index);
@@ -755,7 +755,7 @@ static void followFit(ParserContext & context, FitTable & table)
 {
     // The CPU reads the FIT before it runs any code, and runs the startup ACM it names before the BIOS
     context.addRecoveryPath(table.item, RecoveryPathReasons::Fit);
-    // The parser followed the pointer to the FIT, which the builder updates when it moves the FIT
+    // The parser followed the pointer to the FIT, and with this reference the builder leaves the FIT in its place
     const ImageState & state = context.imageState;
     if (state.fitPointerSource.isValid()) {
         (void)context.addReference(state.fitPointerSource, state.fitPointerField, sizeof(state.fitPointer),

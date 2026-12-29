@@ -33,7 +33,6 @@
 #include "../uefi/uefi_file.h"
 #include "../uefi/uefi_section.h"
 
-// File with the end of the flash in HP's backup of the boot block
 extern const UByteArray HP_BOOT_BLOCK_BIOS_FILE_GUID // 6C2625BF-FCEF-4F5E-A3A0-7AB20086C4FB
     ("\xBF\x25\x26\x6C\xEF\xFC\x5E\x4F\xA3\xA0\x7A\xB2\x00\x86\xC4\xFB", 16);
 
@@ -222,8 +221,6 @@ void verifyHpBootBlocks(ParserContext & context)
                             IntegrityMechanisms::HpSignature, TCG_HASH_ALGORITHM_ID_SHA256);
 }
 
-// The packed sections of the files in HP's boot block backup hold areas of the flash instead of more sections.
-// Returns whether the section is such a one
 bool parseHpBootBlockSection(ParserContext & context, const UModelIndex & index)
 {
     TreeModel* model = context.model;

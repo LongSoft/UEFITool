@@ -9,7 +9,7 @@
  THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
  WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
- The parser of SMBIOS tables, called for the file that holds one.
+ The parser of SMBIOS tables, called for the section that holds one.
  */
 
 #include "smbios_table.h"

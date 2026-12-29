@@ -92,8 +92,7 @@ enum : UINT8 {
 };
 }
 
-// What the firmware or the platform reads on its way to a working system, so a builder keeps it intact; the
-// copy for Top Swap comes with its own record later
+// What the firmware or the platform reads on its way to a working system, so a builder keeps it intact
 namespace RecoveryPathReasons {
 enum : UINT8 {
     Descriptor = 1,
@@ -216,8 +215,8 @@ inline bool isSignatureMechanism(const UINT8 mechanism)
     return false;
 }
 
-// What verifying found. NotVerified stands for an algorithm, key or scheme the parser can't verify, which the
-// builder treats as valid, as it can't tell whether the platform accepts it
+// What verifying found. NotVerified stands for an algorithm, key or scheme the parser can't verify. The builder
+// asks about a change to what it covers, as it can't tell whether the platform accepts it
 namespace IntegrityResults {
 enum : UINT8 { Valid = 1, Invalid = 2, NotVerified = 3 };
 }

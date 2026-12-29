@@ -32,7 +32,6 @@
 #include "formats/uefi/uefi_file.h"
 #include "formats/uefi/uefi_section.h"
 
-// Returns bytes as string when all bytes are ascii visible, hex representation otherwise
 UString visibleAsciiOrHex(const UINT8* bytes, UINT32 length)
 {
     bool ascii = true;
@@ -223,7 +222,6 @@ UINT16 bigEndian16(const UINT8* bytes)
     return (UINT16)((UINT32)bytes[0] << 8 | bytes[1]);
 }
 
-// Returns unique name string based for tree item
 UString uniqueItemName(const UModelIndex & index)
 {
     // Sanity check
@@ -291,7 +289,6 @@ UString uniqueItemName(const UModelIndex & index)
 
 static const int MAX_FILE_NAME_LENGTH = 180; // Real images need about 130
 
-// Makes the name usable as a file name
 void fixFileName(UString & name, bool replaceSpaces)
 {
     // Replace some symbols with underscores for compatibility
@@ -350,7 +347,6 @@ UString inOneLine(const UString & text)
     return uFromUtf8(line);
 }
 
-// Returns text representation of error code
 UString errorCodeToUString(USTATUS errorCode)
 {
     switch (errorCode) {
@@ -462,7 +458,6 @@ static USTATUS lzmaDecompress(const UINT8* stream, const UINT32 size, LzmaData &
     return U_SUCCESS;
 }
 
-// Compression routines
 USTATUS decompress(const UByteArray & compressedData, const UINT8 compressionType, UINT8 & algorithm,
                    UINT32 & dictionarySize, UByteArray & decompressedData, const char** damage, UINT32* streamSize)
 {
@@ -570,7 +565,6 @@ USTATUS decompress(const UByteArray & compressedData, const UINT8 compressionTyp
     }
 }
 
-// 8bit sum calculation routine
 UINT8 calculateSum8(const UINT8* buffer, UINT32 bufferSize)
 {
     if (!buffer)
@@ -592,7 +586,6 @@ UByteArray withZeroedField(const UByteArray & data, const UINT32 offset, const U
     return zeroed;
 }
 
-// 8bit checksum calculation routine
 UINT8 calculateChecksum8(const UINT8* buffer, UINT32 bufferSize)
 {
     if (!buffer)
@@ -601,7 +594,6 @@ UINT8 calculateChecksum8(const UINT8* buffer, UINT32 bufferSize)
     return (UINT8)(0x100U - calculateSum8(buffer, bufferSize));
 }
 
-// 16bit checksum calculation routine
 UINT16 calculateChecksum16(const UINT16* buffer, UINT32 bufferSize)
 {
     if (!buffer)
@@ -619,7 +611,6 @@ UINT16 calculateChecksum16(const UINT16* buffer, UINT32 bufferSize)
     return (UINT16)(0x10000 - counter);
 }
 
-// 32bit checksum calculation routine
 UINT32 calculateChecksum32(const UINT32* buffer, UINT32 bufferSize)
 {
     if (!buffer)
@@ -637,7 +628,6 @@ UINT32 calculateChecksum32(const UINT32* buffer, UINT32 bufferSize)
     return (UINT32)(0x100000000ULL - counter);
 }
 
-// Returns 0x00..0xFF if an array is filled by a single repeated value, and 0xFFFFFFFF if not
 UINT32 uniformByte(const UByteArray & a, const UINT32 rcIfEmpty)
 {
     if (a.isEmpty())
@@ -648,7 +638,6 @@ UINT32 uniformByte(const UByteArray & a, const UINT32 rcIfEmpty)
     return UINT32_MAX;
 }
 
-// Returns true if an array is filled by a specified single repeated value or an array is empty
 UINT32 isUniformByte(const UByteArray & a, const UINT8 value)
 {
     return uniformByte(a, value) == value;
@@ -660,7 +649,6 @@ bool isEmptyPlace(const UByteArray & bytes)
     return byte == ERASED_BYTE || byte == (UINT8)~ERASED_BYTE;
 }
 
-// Get padding type for a given padding
 UINT8 getPaddingType(const UByteArray & padding)
 {
     switch (uniformByte(padding)) {
@@ -1131,8 +1119,7 @@ UString fourCC(const UINT32 value)
 }
 
 /*
- * Creates the OSI Fletcher checksum. See 8473-1, Appendix C, section C.3.
- * The checksum field of the passed PDU does not need to be reset to zero.
+ * Creates the Fletcher-32 checksum, over little-endian words of 16 bits.
  *
  * The "Fletcher Checksum" was proposed in a paper by John G. Fletcher of
  * Lawrence Livermore Labs.  The Fletcher Checksum was proposed as an
@@ -1251,8 +1238,6 @@ UByteArray rsaPublicKeyPem(const std::string & modulus, const UINT32 exponent)
     return publicKeyPem(std::string(rsaEncryption, sizeof(rsaEncryption) - 1), key);
 }
 
-// UEFI RSA2048/SHA256 certificates and AMI key files keep a 256-byte big-endian modulus and no exponent, which
-// is 65537. The parsers only compare such keys with the leaked ones: anyone can sign firmware with a leaked key
 UByteArray rsa2048PublicKeyPem(const UINT8* modulus)
 {
     const std::string bigEndian(reinterpret_cast<const char*>(modulus), 256);

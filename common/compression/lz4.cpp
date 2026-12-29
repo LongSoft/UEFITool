@@ -36,7 +36,8 @@ struct Output {
 
     bool hasRoomFor(const UINT64 size) const { return size <= maxSize - bytes.size(); }
     // Nothing that is written up to here may reach this place in the frame, which is read next. Only matches bring
-    // the two nearer to each other, and a text follows each, so the start of each text is all to look at
+    // the two nearer to each other, and a text follows each, so it is enough to look at the start of each text,
+    // and at the match in front of it, which can write more than its own bytes
     void keepApart(const UINT64 written, const UINT64 offset)
     {
         memorySize = std::max(memorySize, written + frameSize - offset);

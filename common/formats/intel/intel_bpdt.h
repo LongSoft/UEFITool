@@ -126,8 +126,7 @@ typedef struct BPDT_ENTRY_ {
 #define BPDT_ENTRY_TYPE_PMCS        55
 #define BPDT_ENTRY_TYPE_ACOD        56
 #define BPDT_ENTRY_TYPE_CNVI        57
-// OSSE partitions. No source names these types, so they take the names
-// of the CPD directories they hold
+// OSSE partitions, named after the CPD directories they hold
 // clang-format off
 #define BPDT_ENTRY_TYPE_OSSR        0x800
 #define BPDT_ENTRY_TYPE_OSKM        0x801
@@ -140,7 +139,8 @@ typedef struct BPDT_ENTRY_ {
 // The name of an entry type, or "Unknown" and its number
 UString bpdtEntryTypeToUString(const UINT16 type);
 
-// The size of a BPDT that the search found by its signature, or 0 if it only looks like one
+// The size of a BPDT that the search found by its signature, from the ends of its partitions, or 0 if it only
+// looks like one
 UINT32 bpdtStoreSize(RawAreaSearch & search, const UINT32 offset);
 
 // Leaves the parts of split partitions to a caller that passes a list for them, which joins them at its end

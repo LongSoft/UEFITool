@@ -129,8 +129,8 @@ typedef struct CBFS_HASH_ATTRIBUTE_ {
 typedef struct CBFS_HEADERS_HASH_ {
     UINT8 Signature[8];
     UINT8 Algorithm[4];
-    // The hash follows, over the header, name and attributes of each file that isn't empty, in their order. Behind
-    // it is one of the flash map, of the same kind
+    // The hash follows, over the header, name and attributes of each file that isn't empty or deleted, in their
+    // order. Behind it is one of the flash map, of the same kind
 } CBFS_HEADERS_HASH;
 
 #define CBFS_HEADERS_HASH_SIGNATURE "\xADMdtHsh\x15"

@@ -190,8 +190,7 @@ static void bruteForceSearch(ParserContext & context, BruteForceState & bruteFor
     TreeModel scannerModel;
     ParserContext scanner(&scannerModel);
 
-    // Each leaf is searched once, and the leaves of each find join the queue. Progress is in bytes of the leaves
-    // searched out of those queued so far, as finds add leaves while the search goes on
+    // Each leaf is searched once, and the leaves of each find join the queue
     std::vector<UModelIndex> leaves;
     bruteForceJoinCutAreas(context, root);
     collectBruteForceLeaves(context, bruteForceState, root, leaves);

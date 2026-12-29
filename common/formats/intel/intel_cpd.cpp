@@ -120,8 +120,8 @@ static void addSplitItemRest(ParserContext & context, const UModelIndex & index,
     model->addRecord(restIndex, restRecord);
 }
 
-// Adds the unpacked data of a compressed module to its item, and checks the image hash its metadata holds. Huffman
-// modules of newer partitions have no metadata. Returns false for a module left as it is, such as an encrypted one
+// Adds the unpacked data of a compressed module to its item, and checks the image hash its metadata holds. Some
+// Huffman modules have no metadata. Returns false for a module left as it is, such as an encrypted one
 static bool unpackCpdModule(ParserContext & context, const UModelIndex & index, CPD_PARTITION_INFO & partition,
                             const CPD_MANIFEST_HEADER & manifest)
 {
@@ -196,8 +196,6 @@ static bool unpackCpdModule(ParserContext & context, const UModelIndex & index, 
     return true;
 }
 
-// Adds the unpacked data of a module to its item, and checks the image hash, given in hash order. It covers the
-// packed or the unpacked data, and no field tells which. Returns false when it matches neither
 bool addUnpackedMeModule(ParserContext & context, const UModelIndex & index, const UByteArray & unpacked,
                          const UByteArray & hash)
 {
@@ -864,8 +862,6 @@ static bool parseSplitPartition(ParserContext & context, const SplitPartitionPar
     return true;
 }
 
-// Joins the parts of each partition that is split over two boot partitions, once all of them are in the tree: the
-// second part can come first in the image. Parts that don't make a whole are parsed on their own
 void parseSplitPartitions(ParserContext & context, const std::vector<SplitPartitionPart> & parts)
 {
     TreeModel* model = context.model;

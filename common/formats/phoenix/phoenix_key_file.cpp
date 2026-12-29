@@ -9,7 +9,7 @@
  THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
  WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
- The parser of the file with the keys that Phoenix's firmware verifies updates with.
+ The parser of the file with the key that Phoenix's firmware verifies updates with.
  */
 
 #include "phoenix_key_file.h"

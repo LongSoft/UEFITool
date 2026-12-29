@@ -24,8 +24,8 @@
 struct RawAreaSearch;
 struct RawAreaItem;
 
-// Adds the image the data holds, of whichever kind it is: an Intel or AMD flash image, an ME region or update, or
-// a UEFI image
+// Adds the image the data holds, of whichever kind it is: an Intel or AMD flash image, an ME region or update, a
+// code partition file, or a UEFI image
 USTATUS parseImage(ParserContext & context, const UByteArray & image, const UINT32 localOffset,
                    const UModelIndex & parent, UModelIndex & index);
 // Adds a UEFI image, a BIOS without a layout around it, and parses its body as data of any format, with addresses
@@ -58,7 +58,7 @@ void parseGap(ParserContext & context, const UModelIndex & index, const UINT32 a
 // Adds and parses a PE or TE image that isn't in a section
 void parseExecutable(ParserContext & context, const UByteArray & image, const UINT32 localOffset,
                      const UModelIndex & parent);
-// The same in two steps, for the brute-force search
+// The same in two steps, for callers that need the item before it is parsed
 UModelIndex addExecutableImage(ParserContext & context, const UByteArray & image, const UINT32 localOffset,
                                const UModelIndex & parent);
 void parseExecutableImage(ParserContext & context, const UModelIndex & index);

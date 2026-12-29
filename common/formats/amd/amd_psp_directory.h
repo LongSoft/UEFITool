@@ -47,7 +47,7 @@ typedef enum AMD_ADDR_MODE_ {
     AMD_ADDR_PHYSICAL = 0, // Physical address
     AMD_ADDR_REL_BIOS,     // Relative to beginning of image
     AMD_ADDR_REL_TABLE,    // Relative to table
-    AMD_ADDR_REL_SLOT,     // Relative to table entry
+    AMD_ADDR_REL_SLOT,     // Relative to the slot of an A/B recovery partition
 } AMD_ADDR_MODE;
 #define AMD_ADDRESS_MASK 0x3FFFFFFFFFFFFFFFULL // The two bits above it are the address mode
 

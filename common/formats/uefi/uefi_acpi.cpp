@@ -21,7 +21,6 @@
 #include "../../types.h"
 #include "../../utility.h"
 
-// Adds the ACPI table that fills a raw section or raw file as its child
 USTATUS parseAcpiTableBody(ParserContext & context, const UModelIndex & index)
 {
     TreeModel* model = context.model;
@@ -29,7 +28,6 @@ USTATUS parseAcpiTableBody(ParserContext & context, const UModelIndex & index)
     return parseAcpiTable(context, model->body(index), (UINT32)model->header(index).size(), index, tableIndex);
 }
 
-// Adds the ACPI table that fills the given bytes as a child of parent, at localOffset in its data
 USTATUS parseAcpiTable(ParserContext & context, const UByteArray & table, const UINT32 localOffset,
                        const UModelIndex & parent, UModelIndex & index)
 {

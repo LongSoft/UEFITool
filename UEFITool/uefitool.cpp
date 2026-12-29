@@ -1465,7 +1465,7 @@ void UEFITool::copyAllMessages()
 void UEFITool::clearMessages()
 {
     // The parser's messages are shown once, right after parsing, so clearing their list is enough. The next
-    // search or build shows the messages of the earlier ones again
+    // search shows the messages of the earlier ones again
     if (QListWidget* list = qobject_cast<QListWidget*>(messagesView))
         list->clear();
     if (messagesView == ui->finderMessagesListWidget && ffsFinder) // Search tab

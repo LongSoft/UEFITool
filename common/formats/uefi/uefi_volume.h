@@ -260,8 +260,7 @@ bool volumeFacts(ParserContext & context, const UModelIndex & index, VOLUME_RECO
 // Where the last file of a volume ends that has free space behind it, by its bytes alone. 0 if it has no files or
 // no free space, or if they can't be read
 UINT32 endOfVolumeFiles(const UByteArray & volume);
-// The size of an encrypted volume in the body of a file, or 0 when there is none. The signature behind the data is
-// two numbers, each with a type, a size and at most 33 bytes, in a sequence that has a type and a size too
+// The size of an encrypted volume in the body of a file, or 0 when there is none
 UINT32 encryptedDataSize(const ByteReader & reader, const UINT64 offset);
 void addVolumeSignatureRecord(ParserContext & context, const UModelIndex & index, const VolumeEntries & entries,
                               const UINT32 signedOffset, const UINT32 volumeSize);

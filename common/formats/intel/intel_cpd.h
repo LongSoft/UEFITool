@@ -29,7 +29,7 @@ struct ParserContext;
 
 #define CPD_SIGNATURE 0x44504324 //$CPD
 
-// The two versions of the directory's header, the second one with a checksum
+// The two versions of the directory's header, the first one with a checksum8 and the second one with a CRC32
 #define CPD_HEADER_VERSION_1 1
 #define CPD_HEADER_VERSION_2 2
 
@@ -112,10 +112,12 @@ UINT64 cpdContentsEnd(const UByteArray & partition);
 USTATUS parseCpdFile(ParserContext & context, const UByteArray & file, const UINT32 localOffset,
                      const UModelIndex & parent, UModelIndex & index);
 
-// Joins the parts of each partition that is split over two boot partitions, once all of them are in the tree
+// Joins the parts of each partition that is split over two boot partitions, once all of them are in the tree: the
+// second part can come first in the image. Parts that don't make a whole are parsed on their own
 void parseSplitPartitions(ParserContext & context, const std::vector<SplitPartitionPart> & parts);
 
-// Adds the unpacked data of a module to its item, and checks the image hash, given in hash order
+// Adds the unpacked data of a module to its item, and checks the image hash, given in hash order. It covers the
+// packed or the unpacked data, and no field tells which. Returns false when it matches neither
 bool addUnpackedMeModule(ParserContext & context, const UModelIndex & index, const UByteArray & unpacked,
                          const UByteArray & hash);
 

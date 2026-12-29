@@ -28,13 +28,11 @@
 #include "../uefi/uefi_file.h"
 #include "intel_me_manifest.h"
 
-// Calculate offset of region using its base
 UINT32 calculateRegionOffset(const UINT16 base)
 {
     return base * 0x1000;
 }
 
-//Calculate size of region using its base and limit
 UINT32 calculateRegionSize(const UINT16 base, const UINT16 limit)
 {
     if (limit)

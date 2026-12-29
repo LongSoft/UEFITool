@@ -25,7 +25,7 @@
 
 typedef struct AMD_APCB_HEADER_ {
     CHAR8 Signature[4];   // APCB
-    LE_UINT16 HeaderSize; // 20h, or 80h with an extension that is the same in all known blocks
+    LE_UINT16 HeaderSize; // 20h, or 80h with an extension of unknown meaning
     LE_UINT16 Version;    // 20h or 30h
     LE_UINT32 Size;       // Of the whole block
     LE_UINT32 UniqueInstance;

@@ -37,10 +37,10 @@ struct ParserContext;
 #define AMD_PSP_SIGNATURE_SIZE_RSA2048 0x100
 #define AMD_PSP_SIGNATURE_SIZE_RSA4096 0x200
 
-// The known fields of the header of a PSP file. The signed size counts from the end of the header
 // Some older files have another number in the field, and aren't encrypted
 #define AMD_PSP_FILE_ENCRYPTED 1
 
+// The known fields of the header of a PSP file. The signed size counts from the end of the header
 typedef struct AMD_PSP_FILE_HEADER_ {
     UINT8 Unknown[16];
     LE_UINT32 Signature;

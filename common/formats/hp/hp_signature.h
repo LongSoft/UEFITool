@@ -44,7 +44,7 @@ struct ParserContext;
 struct HpOpenedSignature {
     HpOpenedSignature() : algorithm(TCG_HASH_ALGORITHM_ID_NULL) { }
 
-    UINT16 algorithm; // SHA-1 in older firmware, SHA-256 in newer one
+    UINT16 algorithm; // Mostly SHA-1 in older firmware, SHA-256 in newer one
     UByteArray hash;  // Empty if no key opens the signature
     UString keyLine;  // For the Security tab, where the key is
     UModelIndex bootVolume;

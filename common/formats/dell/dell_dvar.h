@@ -43,7 +43,7 @@ typedef struct _DVAR_STORE_HEADER {
     LE_UINT32 Signature;
     LE_UINT32 StoreSizeC; // Of the store, with this header
     UINT8 StateC;
-    // DVAR_ENTRY Entries[];
+    // The entries follow, each with a DVAR_ENTRY_HEADER
 } DVAR_STORE_HEADER;
 
 // An image can have two stores: the active one, and an inactive one with an older copy

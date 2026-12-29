@@ -87,7 +87,7 @@ private slots:
     void populateUi(const QItemSelection & selected);
     void populateUi(const QModelIndex & current);
     void scrollTreeView(QListWidgetItem* item);  // For messages
-    void scrollTreeView(QTableWidgetItem* item); // For the finds of the brute-force mode
+    void scrollTreeView(QTableWidgetItem* item); // For the finds of the brute-force mode and the checks
 
     void openImageFile();
     void openImageFileInNewWindow();

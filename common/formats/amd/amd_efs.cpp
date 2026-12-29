@@ -130,7 +130,8 @@ USTATUS pspParseEFSDirectories(ParserContext & context, const UByteArray & amdIm
         return U_INVALID_FLASH_DESCRIPTOR;
 
     // The structure has directory and firmware pointers up to 40h and SPI settings after them. It is cut short
-    // by the end of the image, or by a directory table it points to that starts inside it.
+    // by the end of the image, by xHCI firmware behind its first 20h bytes, or by a directory table it points
+    // to that starts inside it.
     const UINT32 fetFullSize = sizeof(AMD_EMBEDDED_FIRMWARE);
     UINT32 fetSize = (UINT32)std::min((UINT64)fetFullSize, (UINT64)amdImage.size() - offset);
     fetSize &= ~(UINT32)(sizeof(UINT32) - 1);

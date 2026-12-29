@@ -117,9 +117,8 @@ static bool readRecords(const ByteReader & reader, const UINT32 offset, const UI
     return isFilledWith(reader, start + end, size - end, ERASED_BYTE);
 }
 
-// The size of the record headers of a store, which tells its layout. Records of the newest layout name it; the
-// older layouts have nothing that tells them apart, so a store is in the one of them that reads all of it. 0 if
-// none does, or more than one older layout
+// The size of the record headers of a store, which tells its layout. 0 if no layout reads all of the store, or
+// more than one older layout does
 static UINT8 recordLayout(const ByteReader & reader, const UINT32 offset, const UINT32 size,
                           std::vector<AmiDmiRecord> & records, UINT32 & end)
 {

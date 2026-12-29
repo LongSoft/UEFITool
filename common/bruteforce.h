@@ -63,7 +63,7 @@ struct BruteForceState {
 // of the image stay what the two passes found
 USTATUS performBruteForcePass(ParserContext & context, BruteForceState & bruteForceState,
                               const UModelIndex & root);
-// For each detector, its name and the most work it did in one leaf, in hundredths of the leaf's size
+// The work of each detector, with its name
 std::vector<std::pair<UString, UINT32>> bruteForceWorkByDetector(const BruteForceState & bruteForceState);
 
 #endif // BRUTEFORCE_H

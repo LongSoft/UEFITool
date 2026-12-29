@@ -96,7 +96,7 @@ UINT32 amdMicrocodeTagSize(const ByteReader & reader, const UINT64 offset);
 
 // Whether the header has the values of a microcode update
 bool amdMicrocodeHeaderValid(const AMD_MICROCODE_HEADER* ucodeHeader);
-// Adds the updates in the body of an image section of the AMD microcode file
+// Adds the updates in the body of an executable of the AMD microcode file
 USTATUS searchForAmdMicrocode(ParserContext & context, const UModelIndex & index);
 // Adds a microcode update, with the tag in front of it if it has one
 USTATUS parseAmdMicrocodeHeader(ParserContext & context, const UByteArray & microcode, const UINT32 localOffset,

@@ -96,7 +96,7 @@ typedef struct CPD_EXT_SIGNED_PACKAGE_INFO_ {
     UINT8 FwSubType;
     UINT8 NvmCompatibility;
     UINT8 Reserved[13];
-    // EXT_SIGNED_PACKAGE_INFO_MODULE Modules[];
+    // CPD_EXT_SIGNED_PACKAGE_INFO_MODULE Modules[];
 } CPD_EXT_SIGNED_PACKAGE_INFO;
 
 // Only the low two bits of NvmCompatibility are a value
@@ -376,7 +376,7 @@ typedef struct CPD_EXT_IMR_INFO_ {
     UINT8 Reserved[16];
 } CPD_EXT_IMR_INFO;
 
-// No source names the fields of an IMR Info entry
+// The fields of an IMR Info entry have no known names
 static const UINT32 CpdExtImrInfoEntrySize = 56;
 
 #define CPD_EXT_BOOT_POLICY_SHA256 2 // The only algorithm real policies have

@@ -51,7 +51,7 @@ typedef struct SPLIT_CODE_PIECE_ {
 typedef struct SPLIT_CODE_TABLE_ {
     LE_UINT32 Unknown;
     LE_UINT32 Reserved;
-    LE_UINT32 CodeOffset;     // The code without its 32-bit operands
+    LE_UINT32 CodeOffset;     // The code without its operands
     LE_UINT32 OperandsOffset; // These operands, up to the relocations
     LE_UINT32 JoinedCodeSize;
     LE_UINT32 Reserved2;

@@ -47,8 +47,7 @@ typedef struct CPD_MANIFEST_HEADER_ {
     UINT8 Reserved3[64];
     LE_UINT32 ModulusSize;
     LE_UINT32 ExponentSize;
-    //manifest_rsa_key_t public_key;
-    //manifest_signature_t signature;
+    // The modulus, the exponent and the signature follow
 } CPD_MANIFEST_HEADER;
 
 // The version behind the signature of an ME manifest, $MN2, or $MAN in older firmware

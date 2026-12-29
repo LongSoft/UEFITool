@@ -61,9 +61,8 @@ static UByteArray signedPart(const CPD_MANIFEST_HEADER & header, const UByteArra
         + manifest.mid((int)headerLength, (int)(manifestSize - headerLength));
 }
 
-// The signature covers the header up to the key and all from the end of the header to the manifest's size.
-// The version of the header alone tells the scheme and the hash. Manifests built without a signature keep
-// zeros in place of the key and the signature
+// The version of the header alone tells the scheme and the hash. Manifests built without a signature keep zeros in
+// place of the key and the signature
 static ManifestSignature verifyManifestSignature(ParserContext & context, const CPD_MANIFEST_HEADER & header,
                                                  const UByteArray & manifest)
 {

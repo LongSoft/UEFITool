@@ -9,7 +9,7 @@
  THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
  WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
- The ELF files that Qualcomm's boot loaders are kept in.
+ Reading the segment with the hashes of all others, and verifying the signatures over them.
  */
 
 #include "qualcomm_hash_segment.h"

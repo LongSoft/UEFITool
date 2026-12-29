@@ -69,12 +69,12 @@ typedef struct INTEL_PPAM_SOFTWARE_HEADER_ {
     EFI_GUID Identifier;
     LE_UINT64 PhysicalResources; // Bits of the kinds of resources it can report
     LE_UINT64 MetaResources;
-    EFI_GUID Vendor; // From spec version 1.1 on, as are the fields behind it
+    EFI_GUID Vendor; // In spec version 1.1 only, as are the fields behind it
     LE_UINT32 Unknown;
     LE_UINT32 Version; // The version its manifest gives
 } INTEL_PPAM_SOFTWARE_HEADER;
 
-// The spec version from which the header holds the vendor and the version of the module
+// The spec version whose header holds the vendor and the version of the module
 #define INTEL_PPAM_SPEC_VERSION_MAJOR 1
 #define INTEL_PPAM_SPEC_VERSION_MINOR 1
 

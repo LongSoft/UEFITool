@@ -71,7 +71,7 @@ public:
         if (arguments().length() > 1)
             tool->openImageFile(arguments().at(1));
 
-        // A workaround for several Qt bugs that either prevent the wingow geometry from restoring (macOS)
+        // A workaround for several Qt bugs that either prevent the window geometry from restoring (macOS)
         // or crash the app on startup (Void Linux)
 #if defined Q_OS_MACOS
         // Reverse the usual order of calls here to ensure that the window geometry is properly restored in macOS

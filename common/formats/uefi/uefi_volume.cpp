@@ -38,7 +38,6 @@
 #include "uefi_file.h"
 #include "../../parsercontext.h"
 
-// Intel's microcode volumes have a file system GUID of zeros
 static const UByteArray ZERO_GUID // 00000000-0000-0000-0000-000000000000
     ("\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00", 16);
 
@@ -98,8 +97,6 @@ bool volumeFacts(ParserContext & context, const UModelIndex & index, VOLUME_RECO
     return false;
 }
 
-// The signature behind encrypted data is a DER sequence of two integers, each with a tag and a length in front,
-// and the first of at most 33 bytes
 static bool isEncryptedDataSignature(const std::vector<UINT8> & signature)
 {
     const UINT8 firstLength = signature[ENCRYPTED_DATA_DER_HEADER_SIZE + 1];
@@ -117,8 +114,7 @@ static bool isEncryptedDataSignature(const std::vector<UINT8> & signature)
         && signature[1] <= ENCRYPTED_DATA_SIGNATURE_SIZE - ENCRYPTED_DATA_DER_HEADER_SIZE;
 }
 
-// The size of an encrypted volume in the body of a file, or 0 when there is none. The data comes in whole blocks,
-// with the signature behind it
+// The data comes in whole blocks, with the signature behind it
 UINT32 encryptedDataSize(const ByteReader & reader, const UINT64 offset)
 {
     const UINT32 overhead = sizeof(ENCRYPTED_DATA_HEADER) + ENCRYPTED_DATA_SIGNATURE_SIZE;
@@ -435,7 +431,6 @@ USTATUS parseVolumeHeader(ParserContext & context, const UByteArray & volume, co
         facts.unknownRevision = true;
     }
 
-    // Some firmware keeps an Apple CRC32 of the body and the used space of the volume in the zero vector
     const UINT32 volumeSize = (UINT32)volume.size();
     const UINT32 zeroVector = offsetof(EFI_FIRMWARE_VOLUME_HEADER, ZeroVector);
     UINT32 appleCrc32 = 0;

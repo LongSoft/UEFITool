@@ -31,7 +31,7 @@ struct ParserContext;
 
 // Flash descriptor header
 typedef struct FLASH_DESCRIPTOR_HEADER_ {
-    UINT8 ReservedVector[16]; // Reserved for ARM ResetVector, 0xFFs on x86/x86-64 machines
+    UINT8 ReservedVector[16]; // Reserved for ARM ResetVector, the EC region pointer from Skylake on
     LE_UINT32 Signature;      // 0x0FF0A55A
 } FLASH_DESCRIPTOR_HEADER;
 

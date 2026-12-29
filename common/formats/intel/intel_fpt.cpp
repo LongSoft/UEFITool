@@ -194,8 +194,8 @@ static bool nestsInPrevious(const UByteArray & region, const FptPartitionInfo & 
     return partition.ptEntry.Offset >= nestedEnd && fptPartitionHasCpd(region, partition.ptEntry) && !copy;
 }
 
-// Adds an FPT partition, and what its first ownSize bytes hold: the CPD or BPDT of a code partition, or a backup
-// of the partition table
+// Adds an FPT partition, and what its first ownSize bytes hold: the CPD, the modules of ME 6 to 10 or the BPDT of
+// a code partition, a CSE file system, or a backup of the partition table
 static UModelIndex addFptPartition(ParserContext & context, const UByteArray & region,
                                    const FPT_HEADER_ENTRY & entry, const UINT32 ownSize, const UINT32 offset,
                                    const UModelIndex & parent, UString & meVersion, const bool unlisted)

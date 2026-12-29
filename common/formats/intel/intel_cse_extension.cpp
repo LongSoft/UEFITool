@@ -24,7 +24,6 @@
 #include "../../types.h"
 #include "../../utility.h"
 
-// An empty name means the type is unknown
 UString cpdExtensionTypeToUstring(const UINT32 type, const bool inMetadata)
 {
     if (type == CPD_EXT_TYPE_IV_METADATA) {

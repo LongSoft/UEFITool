@@ -133,8 +133,6 @@ static UINT32 bpdtChecksum(const UByteArray & region, const BPDT_HEADER & header
     return (UINT32)crc32(0, reinterpret_cast<const UINT8*>(covered.constData()), (UINT32)covered.size());
 }
 
-// The size of a BPDT that the search found by its signature, from the ends of its partitions, or 0 if it only
-// looks like one
 UINT32 bpdtStoreSize(RawAreaSearch & search, const UINT32 offset)
 {
     const ByteReader & reader = search.reader;

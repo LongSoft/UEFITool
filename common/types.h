@@ -552,7 +552,7 @@ enum IntelAcmSubtypes {
     BootGuardAcm,
 };
 
-// The vendor of the controller or of its firmware. The last four are for firmware of unknown vendors, and for the
+// The vendor of the controller or of its firmware. The last five are for firmware of unknown vendors, and for the
 // pieces that some vendors keep next to the firmware
 enum ControllerFirmwareSubtypes {
     SmscControllerFirmware = 20,

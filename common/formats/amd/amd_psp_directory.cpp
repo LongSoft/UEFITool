@@ -37,7 +37,6 @@
 
 static const char UNKNOWN_FILE_NAME[] = "unknown";
 
-// Whether a dword is the cookie of a PSP, BIOS or combo directory table, which image slot headers don't have
 bool isAmdDirectoryCookie(const UINT32 cookie)
 {
     switch (cookie) {
@@ -78,7 +77,6 @@ static bool endsInStartupJump(const UByteArray & data, const UINT32 offset, cons
         || vector[jump] == X86_JMP_SHORT_OPCODE;
 }
 
-// A directory table at offset with a known cookie and a valid checksum, which proves one no pointer names
 bool pspDirectoryChecksumValid(const UByteArray & amdImage, const UINT32 offset)
 {
     const ByteReader reader(amdImage);
@@ -316,7 +314,7 @@ UINT32 pspDirectoryOffset(ParserContext & context, const UByteArray & amdImage, 
 // Resolves the location of a directory entry: the mode of its directory applies, unless it is relative to the
 // directory or slot, then the entry's does. A flash offset of FF000000h or more is physical. Physical addresses
 // are masked to the ROM size, or to 16 MB above FF000000h in a 32 MB ROM, in the half that holds the directory. A
-// slot starts at the PSP directory of an A/B recovery partition, the AMD tool takes 0 outside of one.
+// slot starts at the PSP directory of an A/B recovery partition, and at 0 outside of one.
 UINT32 pspFileOffset(ParserContext & context, const UByteArray & amdImage, const UINT32 dirOffset,
                      const UINT32 slotBase, const UINT8 dirMode, const UINT32 size,
                      const AMD_ADDRESS_ADDRESSMODE & location)

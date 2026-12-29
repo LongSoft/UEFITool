@@ -23,7 +23,7 @@
 
 // Extended header entry
 // The extended header entries follow each other and are
-// terminated by ExtHeaderType EFI_FV_EXT_TYPE_END
+// terminated by ExtEntryType EFI_FV_EXT_TYPE_END
 #define EFI_FV_EXT_TYPE_END 0x0000
 typedef struct EFI_FIRMWARE_VOLUME_EXT_ENTRY_ {
     LE_UINT16 ExtEntrySize;

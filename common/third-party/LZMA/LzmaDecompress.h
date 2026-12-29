@@ -25,30 +25,16 @@ extern "C" {
 #define LZMA_HEADER_SIZE (LZMA_PROPS_SIZE + 8)
 
     /*
-      Given a Lzma compressed source buffer, this function retrieves the size of
-      the uncompressed buffer and the size of the scratch buffer required
-      to decompress the compressed source buffer.
+      Tells the size of the data in a LZMA stream, which its first LZMA_HEADER_SIZE bytes hold. The stream itself
+      isn't checked.
 
-      Retrieves the size of the uncompressed buffer and the temporary scratch buffer
-      required to decompress the buffer specified by Source and SourceSize.
-      The size of the uncompressed buffer is returned DestinationSize,
-      the size of the scratch buffer is returned ScratchSize, and RETURN_SUCCESS is returned.
-      This function does not have scratch buffer available to perform a thorough
-      checking of the validity of the source data. It just retrieves the "Original Size"
-      field from the LZMA_HEADER_SIZE beginning bytes of the source data and output it as DestinationSize.
-      And ScratchSize is specific to the decompression implementation.
+      @param  Source          The buffer with the stream.
+      @param  SourceSize      The size of the buffer in bytes.
+      @param  DestinationSize Gets the size of the unpacked data in bytes.
 
-      If SourceSize is less than LZMA_HEADER_SIZE, then ASSERT().
-
-      @param  Source          The source buffer containing the compressed data.
-      @param  SourceSize      The size, bytes, of the source buffer.
-      @param  DestinationSize A pointer to the size, bytes, of the uncompressed buffer
-      that will be generated when the compressed buffer specified
-      by Source and SourceSize is decompressed.
-
-      @retval  EFI_SUCCESS The size of the uncompressed data was returned
-      DestinationSize and the size of the scratch
-      buffer was returned ScratchSize.
+      @retval  U_SUCCESS           The size was returned.
+      @retval  U_BUFFER_TOO_SMALL  The buffer has no more than the header.
+      @retval  U_INVALID_PARAMETER The size doesn't fit in 32 bits.
 
       */
     USTATUS

@@ -31,7 +31,7 @@ struct RawAreaSearch;
 #define HP_FLASH_LOG_RECORD_START 0xAA
 #define HP_FLASH_LOG_RECORD_END   0xEE
 
-// The types of records that are known
+// The types of records that the info shows
 #define HP_FLASH_LOG_UPDATE_END 0x1001 // With an HP_FLASH_LOG_TIME
 #define HP_FLASH_LOG_FILE       0x1084 // The name of the new BIOS
 #define HP_FLASH_LOG_BIOS       0x1085 // The old and the new version

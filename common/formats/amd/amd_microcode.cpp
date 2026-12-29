@@ -198,7 +198,7 @@ USTATUS searchForAmdMicrocode(ParserContext & context, const UModelIndex & index
         return U_INVALID_PARAMETER;
     }
 
-    // Patches become children of the image section, bytes between them become padding
+    // Patches become children of the executable, bytes between them become padding
     const UINT32 headerSize = model->headerSize(index);
     UINT32 paddingOffset = 0;
     const ByteReader reader(body);
@@ -257,7 +257,7 @@ USTATUS parseAmdMicrocodeHeader(ParserContext & context, const UByteArray & micr
         return U_INVALID_MICROCODE;
     }
 
-    // We have enough data to fit the whole TotalSize, and the microcode isn't smaller than its own header
+    // We have enough data to fit the whole update, and it isn't smaller than its own header
     UINT32 microcodeSize = amdMicrocodeGetSize(&ucodeHeader);
     if (microcodeSize < sizeof(AMD_MICROCODE_HEADER)
         || (UINT64)microcode.size() < (UINT64)tagSize + microcodeSize) {

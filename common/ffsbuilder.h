@@ -44,15 +44,16 @@ namespace BuildResults {
 enum : UINT8 {
     Changed = 1,
     NotPacked = 2, // Unpacked data that was built differently, with its packed bytes as they were
-    Copied = 3,    // An item that can't be built from the items in it, or a header that can't be made right, or
-                   // an item whose checksum can't follow a change in it, as a hash or signature covers it
+    Copied = 3,    // An item that can't be built from the items in it, a header that can't be made right, a file
+                   // whose state isn't valid, or an item whose checksum can't follow a change in it, as a hash or
+                   // signature covers it
     Kept = 4,      // Calculated differently, but a hash or signature covers the bytes
     RightNow = 5,  // A wrong checksum that a change to the bytes it covers made right
     Replaced = 6,  // An item that got other bytes
     Packed = 7,    // Unpacked data with a change in it, packed into the place of the old data
-    Moved = 8,     // A file that gave room to another one
+    Moved = 8,     // A file or microcode update that has another place now
     Grown = 9,     // A volume that got more blocks, a file or section that got more room for its microcode, or a
-                   // compressed BIOS binary that took some of the empty bytes behind it
+                   // compressed BIOS binary or FIT that took some of the empty bytes behind it
     Linked = 10,   // Code that runs in place and moved, linked for its new address
     Inserted = 11,
     Removed = 12,
@@ -63,8 +64,8 @@ enum : UINT8 {
                       // new file, the volume stands for it
     Reordered = 17,   // A volume whose drivers got another order
     Widened = 18,     // Data packed with a larger LZMA window than before
-    Shrunk = 19,      // A compressed BIOS binary that left more empty bytes behind it, or a CBFS that has another
-                      // empty file
+    Shrunk = 19,      // A compressed BIOS binary or FIT that left more empty bytes behind it, or a CBFS that has
+                      // another empty file
     OtherHeader = 20, // A section or file with a longer or shorter header than before, or the filler in front of
                       // one, which has other bytes for that
     NewVersion = 21,  // A volume that is one of version 3 of the file system now
@@ -89,20 +90,21 @@ struct ItemReplacement {
     bool isBody;
 };
 
-// Where a new file or section goes
+// Where a new file, section or microcode update goes
 namespace InsertPlaces {
 enum : UINT8 {
     Before = 1,
     Behind = 2,
-    Into = 3 // Behind the last section, or in front of the free space or the last large room of a volume
+    Into = 3 // Behind the last section, or in front of the free space of a volume. Without any, behind its largest
+             // pad file
 };
 }
 
-// A file or section that the tree doesn't have
+// A file, section or microcode update that the tree doesn't have
 struct ItemInsertion {
     UModelIndex index;
     UINT8 place;
-    UByteArray bytes; // All of it. Its sizes and checksums are calculated anew
+    UByteArray bytes; // All of it. Only a microcode update keeps its sizes and checksums
 };
 
 // What one build changes. All indexes are those of the tree as it is
@@ -127,7 +129,8 @@ enum : UINT8 {
     NoRoom = 6,          // A volume above has too little room, and can't grow
     SizeTooLarge = 7,    // The size of an item above doesn't fit into its header
     PlacesChange = 8,    // Items move anew each time the code in them is linked for its new place
-    NotPlaceable = 9,    // Only files of a volume and sections can be inserted and removed, and only whole ones
+    NotPlaceable = 9,    // Only files of a volume, sections and Intel's microcode updates can be inserted and
+                         // removed, and only whole ones
     HasToStay = 10,      // An item would move in its file, or with it, and something counts on its place
     LinkedTwoWays = 11,  // The code of a volume is linked in more than one way, and nothing tells which one new
                          // code needs. The item in the way is code linked in another way than most
@@ -240,7 +243,7 @@ private:
         UByteArray bytes;
         UModelIndex changed;
         UINT32 usedSpace;      // Of a volume whose files were placed anew, 0 for any other item
-        UINT32 unpackedSize;   // Of a section whose data got another size, 0 for any other item
+        UINT32 unpackedSize;   // Of unpacked data that got another size, 0 for any other item
         UINT64 unpackerMemory; // That a section has to state now, 0 for any other item
         UINT32 tailSize;       // Of the bytes behind the body, such as those up to the next file of a CBFS
         UByteArray header;     // Of a payload with segments of other sizes, and of a FIT with other entries

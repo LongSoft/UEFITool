@@ -31,7 +31,7 @@ enum : UINT8 {
     Recovery = 3,       // Something firmware needs to start or to recover changes
     MovedTarget = 4,    // An address leads to something else
     WrongChecksum = 5,  // A checksum that the builder doesn't correct is wrong now
-    OwnFile = 6,        // The parser warns about new data
+    OwnFile = 6,        // The parser warns about new data, or its code is for another processor
     StartOrder = 7,     // Firmware starts drivers in another order
     VolumeVersion = 8,  // A volume becomes one of version 3 of the file system
     LargerWindow = 9,   // An unpacker has to look further back in its data than before

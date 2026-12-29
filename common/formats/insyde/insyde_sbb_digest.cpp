@@ -68,7 +68,7 @@ static const char* const SMBIOS_AREA = "\xDC\xFE\x64\x89\xE7\x6F\x1E\x4E\xA5\x5E
 // 201D65E5-BE23-4875-80F8-B1D4795E7E08, areas without a name, of which only small ones can be blank
 static const char* const UNNAMED_AREA = "\xE5\x65\x1D\x20\x23\xBE\x75\x48\x80\xF8\xB1\xD4\x79\x5E\x7E\x08";
 static const UINT32 SMALL_AREA_SIZE = 0x1000;
-// 3E2DA81C-E401-4B6B-B8A4-5095DA690DDD, an area without a name. Blank ones follow it, up to the main firmware
+// 3E2DA81C-E401-4B6B-B8A4-5095DA690DDD, Lenovo's EEPROM. Blank areas follow it, up to the main firmware
 static const char* const SECOND_RUN_AREA = "\x1C\xA8\x2D\x3E\x01\xE4\x6B\x4B\xB8\xA4\x50\x95\xDA\x69\x0D\xDD";
 // B5E8E758-A7E6-4C8B-AB85-FF2A959B99BA, firmware
 static const char* const FIRMWARE_AREA = "\x58\xE7\xE8\xB5\xE6\xA7\x8B\x4C\xAB\x85\xFF\x2A\x95\x9B\x99\xBA";

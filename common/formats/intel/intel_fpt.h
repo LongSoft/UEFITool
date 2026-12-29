@@ -36,11 +36,11 @@ typedef struct FPT_HEADER_ {
     UINT8 HeaderVersion; // 0x10 or 0x20
     UINT8 EntryVersion;
     UINT8 HeaderLength;
-    UINT8 HeaderChecksum;      // One bit for Redundant
-    LE_UINT16 FlashCycleLife;  // Maybe also TicksToAdd
-    LE_UINT16 FlashCycleLimit; // Maybe also TokensToAdd
-    LE_UINT32 UmaSize;         // Maybe also Flags
-    LE_UINT32 Flags;           // Maybe also FlashLayout
+    UINT8 HeaderChecksum;
+    LE_UINT16 FlashCycleLife;
+    LE_UINT16 FlashCycleLimit;
+    LE_UINT32 UmaSize;
+    LE_UINT32 Flags; // Maybe also FlashLayout
     LE_UINT16 FitcMajor;
     LE_UINT16 FitcMinor;
     LE_UINT16 FitcHotfix;
@@ -106,9 +106,9 @@ typedef struct FPT_HEADER_ENTRY_ {
 #pragma pack(pop)
 
 // An FPT and its partitions, laid out as in an ME region, at localOffset of parent: the table at the start or
-// behind the ROM bypass vector, the partitions where its entries put them. meVersion gets the version of the FTPR
-// or RBEP partition, checksumValid whether the header has a checksum the parser can check, and it matches, and
-// hasBackup asks for the backup of the table at FPT_BACKUP_DISTANCE
+// behind the ROM bypass vector, the partitions where its entries put them. meVersion gets the version of the FTPR,
+// RBEP or CODE partition, checksumValid whether the header has a checksum the parser can check, and it matches,
+// and hasBackup asks for the backup of the table at FPT_BACKUP_DISTANCE
 USTATUS parseFptRegion(ParserContext & context, const UByteArray & region, const UModelIndex & parent,
                        UModelIndex & index, UString & meVersion, const UINT32 localOffset = 0,
                        bool* checksumValid = NULL, const bool hasBackup = false);

@@ -28,7 +28,7 @@ struct ParserContext;
 struct Pkcs7Signature {
     UINT8 result;            // One of IntegrityResults
     UINT16 hashAlgorithm;    // The TCG ID of the signer's hash, 0 for one the parser doesn't know
-    UString signer;          // The common name in the signer's certificate, empty when it has none
+    UString signer;          // The name in the signer's certificate, empty when it has none
     const char* notVerified; // Why the signature isn't verified, NULL when it is
 
     // The certificates in the signature that vouch for the signer's

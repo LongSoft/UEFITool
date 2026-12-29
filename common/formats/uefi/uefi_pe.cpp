@@ -66,14 +66,14 @@ static bool isScrambledPeImage(const UByteArray & body)
     return peHeader.Signature == EFI_IMAGE_PE_SIGNATURE;
 }
 
-// The file an image section belongs to says whether it is SEC code, and only x86 SEC code needs a VTF. Coreboot
-// images start from a boot block, and the SEC code in their files is that of an FSP
 // Whether an image runs in the firmware. Firmware also carries programs that it hands to an operating system
 static bool isEfiSubsystem(const UINT16 subsystem)
 {
     return subsystem >= EFI_IMAGE_SUBSYSTEM_EFI_APPLICATION && subsystem <= EFI_IMAGE_SUBSYSTEM_SAL_RUNTIME_DRIVER;
 }
 
+// The file an image section belongs to says whether it is SEC code, and only x86 SEC code needs a VTF. Coreboot
+// images start from a boot block, and the SEC code in their files is that of an FSP
 static void noteSecCoreMachine(ParserContext & context, const UModelIndex & index, const UINT16 machine)
 {
     if (machine != EFI_IMAGE_FILE_MACHINE_I386 && machine != EFI_IMAGE_FILE_MACHINE_AMD64)

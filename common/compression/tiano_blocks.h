@@ -32,8 +32,8 @@ using LzSymbols::Symbol;
 const UINT32 LONGEST_MATCH = 256;
 const UINT32 SYMBOL_COUNT = MATCH_SYMBOLS + LONGEST_MATCH - SHORTEST_MATCH + 1;
 
-// The code lengths of the symbols are packed with a code of their own. Its values from LENGTH_VALUES on are the
-// lengths from 1 on, the ones before it are runs of symbols that aren't used.
+// The code lengths of the symbols are packed with a code of their own. Its values above LENGTH_VALUES are the
+// lengths from 1 on, the others are runs of symbols that aren't used.
 const UINT32 LENGTH_VALUE_COUNT = 19;
 const UINT32 UNUSED_ONE = 0;
 const UINT32 UNUSED_SHORT_RUN = 1;

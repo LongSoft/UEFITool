@@ -58,7 +58,6 @@
 #include "resumemodules.h"
 #include "wantedsamples.h"
 
-// Constructor
 FfsParser::FfsParser(TreeModel* treeModel)
     : context(treeModel),
       progressCallback(NULL),
@@ -70,7 +69,6 @@ FfsParser::FfsParser(TreeModel* treeModel)
     context.firstPassProgressOwner = this;
 }
 
-// Obtain security info
 UString FfsParser::getSecurityInfo() const
 {
     return context.securityInfo;
@@ -196,8 +194,7 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
     return result;
 }
 
-// A callback that returns false in the brute-force phase stops the search, which then returns at the next point
-// where the tree is whole. The other phases always finish
+// A search that the callback stops returns at the next point where the tree is whole
 bool FfsParser::reportProgress(const UINT8 phase, const UINT64 done, const UINT64 total)
 {
     if (progressCallback == NULL)

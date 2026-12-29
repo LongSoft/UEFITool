@@ -34,8 +34,7 @@ struct ParserContext;
 // The offset of the early structure of AM5 ROMs, which counts only at the start of a 16 MB page
 #define AMD_EARLY_EFS_OFFSET 0x1000
 
-// The embedded firmware structure, where the PSP starts. The SPI settings of each processor family lie in its
-// reserved fields, from AMD_EFS_SPI_SETTINGS_OFFSET on
+// The embedded firmware structure, where the PSP starts
 typedef struct AMD_EMBEDDED_FIRMWARE_ {
     LE_UINT32 Signature;        // 0x55AA55AA
     LE_UINT32 IMC_Firmware;     // Pointer to IMC blob
@@ -72,7 +71,7 @@ typedef struct AMD_EMBEDDED_FIRMWARE_ {
 // Restore previous packing rules
 #pragma pack(pop)
 
-// The SPI settings of the processor families follow the pointers
+// The SPI settings of each processor family follow the pointers, in the reserved fields
 #define AMD_EFS_SPI_SETTINGS_OFFSET 0x40
 
 // AMD embedded firmware structure, to add to the tree once the files of its directories are added

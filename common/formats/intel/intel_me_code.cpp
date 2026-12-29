@@ -29,7 +29,6 @@
 #include "intel_cpd.h"
 #include "intel_me_manifest.h"
 
-// The manifest an ME 6 to 10 code partition starts with, all of it in the data, and its partition name
 bool meManifestAt(const UByteArray & data, const UINT64 offset, CPD_MANIFEST_HEADER & header, UByteArray & name)
 {
     if (!ByteReader(data).read(offset, header)
@@ -505,8 +504,6 @@ static void addMeHuffmanParts(const UByteArray & partition, const MeGlueTable & 
     parts.push_back(part);
 }
 
-// The contents of an ME 6 to 10 or TXE 1 and 2 code partition: the manifest, the modules it lists, and in front of
-// them the chunk table and the data that all Huffman modules share
 void parseMeCodePartition(ParserContext & context, const UByteArray & partition, const UModelIndex & index,
                           const MeGlueTable & glue)
 {
@@ -726,8 +723,8 @@ static void leaveModulePacked(ParserContext & context, const UModelIndex & index
                  context.model->base(index), context.model->bodySize(index));
 }
 
-// Adds a module that isn't a Huffman one, with its unpacked data below it, and checks its hash, which covers the
-// unpacked data. Returns false for a damaged or erased one. The hash of the partition can prove that it isn't
+// Adds a module that isn't a Huffman one, with its unpacked data in its item, and checks its hash, which covers
+// the unpacked data. Returns false for a damaged or erased one. The hash of the partition can prove that it isn't
 static bool addMeModule(ParserContext & context, const UByteArray & module, const MeCodePart & part,
                         const bool isTxe, const bool isProven, const UModelIndex & parent)
 {

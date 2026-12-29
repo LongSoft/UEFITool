@@ -64,7 +64,7 @@ struct ControllerFirmwareInfo {
     UString keys;
     UINT32 headerSize;
     UINT32 tailSize;
-    std::string publicKey; // An RSA key that HP's signed ranges may need
+    std::string publicKey; // An RSA key that HP's signed tables may need
     std::vector<MessageText> errors;
     std::vector<ItemProtection> protections;
 };

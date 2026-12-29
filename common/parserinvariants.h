@@ -34,16 +34,17 @@
 //    R2 and R4 leave out items marked for removal and the items below them: brute-force mode keeps the
 //    normal parse of a body it parses again as an image, and the image covers the body instead.
 // R5 An item holds at most one record of each kind, as records are never changed: a fact recorded twice
-//    means two parses disagree on it. The pad file GUIDs of a volume are the one list, one record per GUID,
-//    an item may have several pins, but no two alike, several references, but one per field, several
-//    recovery paths, but one per reason, and several integrity records and signature blocks, but no two alike.
+//    means two parses disagree on it. It may have several only of these: pad file GUIDs of a volume, one per
+//    GUID, copies of a volume, one per place, references, one per field, recovery paths, one per reason, root
+//    certificates, one per signer, pins, integrity records and signature blocks, no two alike, and stored hashes.
 // R6 Only items with fixed addresses have pins: those in the image, and in data the PSP decompresses before the
 //    x86 side starts. Data decompressed later goes wherever memory is free, so nothing in it can be pinned.
 // R7 A reference field lies within its item's bytes, and the reference is marked not found exactly when it
 //    leads to no item, so the builder knows which references it must update.
-// R8 Integrity records cover bytes of the image; only the OBB hash, whose range the policy doesn't name, has a
-//    record of size 0, at offset 0. A signature block lies in the bytes of its item, after the integrity records
+// R8 Integrity records cover bytes of the image. One of size 0, at offset 0, is for a hash whose place isn't
+//    known, and is never valid. A signature block lies in the bytes of its item, after the integrity records
 //    of the signature it belongs to. A stored hash lies in the bytes of its item.
+// R9 The data of a split item start with its body and go on with the bytes of the image at its second place.
 struct InvariantViolation {
     UString rule;
     UModelIndex index; // invalid for R1-roots

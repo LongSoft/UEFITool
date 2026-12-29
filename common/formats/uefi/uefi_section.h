@@ -47,7 +47,7 @@ typedef struct EFI_COMMON_SECTION_HEADER2_ {
 #define EFI_SECTION2_IS_USED 0xFFFFFF
 
 // File section types
-#define EFI_SECTION_ALL 0x00 // Impossible attribute for file in the FS
+#define EFI_SECTION_ALL 0x00 // No section has this type
 
 // Encapsulation section types
 #define EFI_SECTION_COMPRESSION  0x01
@@ -184,7 +184,7 @@ struct RawAreaItem;
 struct RawAreaSearch;
 struct VolumeEntries;
 
-// An AMI firmware key file holds the modulus of an RSA2048 key alone, big-endian
+// The size of the modulus in AMI's firmware key file
 #define AMI_FIRMWARE_KEY_SIZE 256
 
 // The name of a section type

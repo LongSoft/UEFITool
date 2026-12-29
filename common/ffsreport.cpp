@@ -1,4 +1,4 @@
-/* fssreport.cpp
+/* ffsreport.cpp
 
  Copyright (c) 2016, Nikolaj Schlej. All rights reserved.
  This program and the accompanying materials

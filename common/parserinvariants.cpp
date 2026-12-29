@@ -136,10 +136,7 @@ void ParserInvariants::checkItem(const UModelIndex & index, const bool removed)
         }
     }
 
-    // R5: each kind of record once, each pad file GUID once, no two pins, recovery paths or integrity records
-    // alike, one reference per field and one copy of a volume per place; R6: pins only on items with fixed
-    // addresses; R7: reference fields in the item, found when they resolve; R8: integrity records of bytes of the
-    // image, and signature blocks in the bytes of the item with the signature
+    // R5 to R8, the rules for records
     const std::vector<ItemRecord> records = it->records();
     std::map<UINT16, UINT32> kindCounts;
     std::set<std::string> padFileGuids;

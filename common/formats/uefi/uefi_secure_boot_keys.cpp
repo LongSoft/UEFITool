@@ -186,7 +186,7 @@ static UINT32 readCertificate(const UByteArray & der, UString & name, ItemInfo &
     return certificate.end;
 }
 
-// A list with one certificate, as all known ones are, has the certificate as its body
+// A list with a single certificate has it as its body
 static void addSignatureList(ParserContext & context, const UByteArray & data, const SignatureList & list,
                              const UINT32 localOffset, const UModelIndex & parent)
 {

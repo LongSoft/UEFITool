@@ -35,8 +35,7 @@ static UINT32 imdCrc32(const UByteArray & region, const IMD_HEADER & header)
     return (UINT32)crc;
 }
 
-// Region 2 holds an $IMD image directory instead of ME firmware on server flash without a PCH. The directory's
-// CRC-32 tells it from data that only starts with the signature
+// The CRC-32 tells a directory from data that only starts with the signature
 bool isImdRegion(const UByteArray & region)
 {
     IMD_HEADER header;

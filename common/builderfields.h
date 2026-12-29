@@ -39,7 +39,7 @@ struct FieldFacts {
     bool hasUsedSpace;     // In the zero vector too
     UINT32 usedSpace;      // Where the free space of the volume begins
     bool hasOtherSize;     // Than the item in the tree, so fields that nothing else corrects follow it
-    UINT32 unpackedSize;   // Of the data of a compressed section
+    UINT32 unpackedSize;   // Of the data of a compressed section or CBFS file
     UINT64 unpackerMemory; // That a Brotli section has to state now, 0 when what it states is enough
 };
 

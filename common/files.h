@@ -20,8 +20,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
 #include "ubytearray.h"
 
-// Files for programs that change images. All names are UTF-8, also on Windows, where the system has another code
-// page for them
+// Files for all programs. All names are UTF-8, also on Windows, where the system has another code page for them
 
 // Reads all of a file. False if it can't be read, or is too large for a byte array
 bool readFile(const std::string & name, UByteArray & bytes);
@@ -61,8 +60,8 @@ struct NewFile {
 };
 
 // Writes files under other names first and then gives them their own, so that nobody finds a part of one. If one
-// can't be written, none is, and all files that had the names stay as they were. A new one gets the rights of the
-// file it replaces, and a link stays one: the file that it leads to is replaced
+// can't be written, none is, and all files that had the names stay as they were. Except on Windows, a new one gets
+// the rights of the file it replaces, and a link stays one: the file that it leads to is replaced
 bool writeFiles(const std::vector<NewFile> & files);
 
 struct FileRename {

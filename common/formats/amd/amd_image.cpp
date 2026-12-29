@@ -93,7 +93,6 @@ USTATUS findByRange(ParserContext & context, const UINT32 base, const UINT32 siz
     if (model->holdsUnpackedData(index))
         return U_ITEM_NOT_FOUND;
 
-    // Sort by inserting
     for (int i = 0; i < model->rowCount(index); i++) {
         UModelIndex current = model->index(i, 0, index);
         UINT32 currentSize = model->fullSize(current);
@@ -228,7 +227,6 @@ USTATUS insertByRange(ParserContext & context, const UINT32 offset, const AmdIte
     if (static_cast<TreeItem*>(parent.internalPointer()) != parentItem)
         itemInfo += parentInfo;
 
-    // Add directory file tree item
     const UINT32 hdrOffset = imageBase - model->base(containerIndex);
     const UINT32 bodyOffset = hdrOffset + realHdrSize;
     const UByteArray containerImage = model->full(containerIndex);

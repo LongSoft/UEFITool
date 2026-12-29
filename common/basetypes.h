@@ -19,7 +19,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include <stddef.h>
 #include "bounds_safety.h"
 
-// Status codes of the parsers and tools. The tools exit with them, so a code keeps its number when others
+// Status codes of the parsers and tools. UEFIExtract exits with them, so a code keeps its number when others
 // go, and every code has a text in errorCodeToUString
 typedef size_t USTATUS;
 #define U_SUCCESS                         0

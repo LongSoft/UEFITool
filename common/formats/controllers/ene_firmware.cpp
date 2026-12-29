@@ -128,7 +128,7 @@ static std::vector<std::string> msiKeys(const UByteArray & image)
     return keys;
 }
 
-// The key the signature fits, or an empty one. Both have the highest byte first, unlike those in other firmware
+// The key the signature fits, or an empty one. Both have the highest byte first, so they are turned around here
 static std::string keyOfSignature(const std::vector<std::string> & keys, const std::string & signature,
                                   const UByteArray & data)
 {

@@ -24,7 +24,7 @@
 #include "../uefi/uefi_secure_boot_keys.h"
 #include "../uefi/uefi_vss.h"
 
-// What the parts of a time can be, where a date before UEFI is none
+// What the parts of a time can be, as EFI_TIME has them
 #define FIRST_YEAR 1900
 #define LAST_YEAR  9999
 #define MONTHS     12

@@ -21,7 +21,7 @@
 #include "../../parsercontext.h"
 #include "../../utility.h"
 
-// Language codes have 3 letters, such as "eng". A longer text is no language code
+// Language codes have 3 letters, such as "eng". A text longer than this is no language code
 static const UINT32 MAX_LANGUAGE_CHARACTERS = 8;
 
 // The language code at the offset in the pack: printable characters that end in the pack

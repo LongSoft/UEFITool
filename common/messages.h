@@ -104,9 +104,9 @@ enum MessageFormat {
 };
 }
 
-// The numbers of the messages of the parser's core and of the formats that have no folder of their own in
-// common/formats yet. Every place in the code that adds a message has a number of its own, which messages.md
-// lists too; the formats with a folder keep theirs in their headers
+// The numbers of the messages of the parser's core and of some formats. The other formats keep theirs in their
+// headers. Every place in the code that adds a message has a number of its own, which messages.md or the document
+// of the format lists too
 
 // The image as a whole, and limits of the parser
 namespace ImageMessages {

@@ -23,8 +23,8 @@ struct ParserContext;
 struct RawAreaSearch;
 
 // The signature stands in front of the version block, which ends the volume. It covers all of the volume, with its
-// own bytes and the checksum of the block as FFh. That is only certain for a volume that begins at this boundary,
-// as others can have a signature of something else
+// own bytes as FFh. That is only certain for a volume that begins at this boundary, as others can have a signature
+// of something else
 #define HP_SIGNED_VOLUME_BOUNDARY 0x10000
 
 // The size of the signature at the offset, or 0 if there is none

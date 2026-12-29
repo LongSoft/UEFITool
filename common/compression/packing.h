@@ -60,8 +60,8 @@ bool canPack(const UINT8 algorithm);
 
 // Packs data the way an old stream was packed. Less packed data is filled up, so that nothing behind the stream
 // has to move. GZip and Zlib streams get empty blocks, as firmware can read the size of the data from the end of a
-// GZip one. The others get zeros behind their end, where unpackers stop. The result is unpacked again, as a stream
-// that gives other data would be worse than none.
+// GZip one. The others get zeros behind their end, where all unpackers but that of Zstandard stop. The result is
+// unpacked again, as a stream that gives other data would be worse than none.
 // Brotli sections state how much memory their unpacker gets, and a stream that gets along with it goes first.
 // Without that size it is as much as the old one needed
 PackedData packLike(const UByteArray & data, const UINT8 algorithm, const UByteArray & oldStream,

@@ -270,8 +270,8 @@ void ParserContext::addPin(const UModelIndex & index, const UINT8 reason, const 
     model->addRecord(index, pinRecord);
 }
 
-// Image parsers run inside files and sections only in brute-force mode, so an item below an image below one of
-// them lies in an image that mode found
+// An image below a file or section is one that brute-force mode found there, or the end of the flash in HP's
+// backup of the boot block
 static bool inImageInFile(const TreeModel* model, const UModelIndex & index)
 {
     bool imageSeen = false;
@@ -287,7 +287,7 @@ static bool inImageInFile(const TreeModel* model, const UModelIndex & index)
 
 void ParserContext::addRecoveryPath(const UModelIndex & index, const UINT8 reason)
 {
-    // An image brute-force mode found in a file is not the platform's layout, so nothing in it is on the path
+    // An image in a file or section is not the platform's layout, so nothing in it is on the path
     if (!index.isValid() || inImageInFile(model, index))
         return;
     const std::vector<ItemRecord> recoveryPaths = model->records(index, RecordKinds::RecoveryPath);
