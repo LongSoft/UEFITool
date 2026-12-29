@@ -3710,6 +3710,17 @@ def cmd_analyze(a):
         sys.exit('the compiler failed on %d files: %s' % (len(failed), ', '.join(sorted(failed)[:5])))
 
 
+def repeated_options(parser, arguments):
+    """The options given more than once although only the last one counts, which argparse takes without a word"""
+    commands = next(a for a in parser._actions if isinstance(a, argparse._SubParsersAction)).choices
+    command = commands[arguments[0]]
+    single = {name for action in command._actions if isinstance(action, argparse._StoreAction)
+              for name in action.option_strings}
+    own = arguments[:arguments.index('--')] if '--' in arguments else arguments
+    counts = collections.Counter(word.split('=', 1)[0] for word in own)
+    return sorted(name for name in single if counts[name] > 1)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest='cmd', required=True)
@@ -3973,6 +3984,9 @@ def main():
     s = sub.add_parser('analyze'); s.add_argument('--jobs', type=int, default=2)
     s.add_argument('--only', default='clang,spell')
     a = p.parse_args()
+    repeated = repeated_options(p, sys.argv[1:])
+    if repeated:
+        sys.exit('given twice, and only the last one would count: ' + ', '.join(repeated))
     globals()['cmd_' + a.cmd.replace('-', '_')](a)
 
 

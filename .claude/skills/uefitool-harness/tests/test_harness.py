@@ -1996,6 +1996,26 @@ class NothingChecked(unittest.TestCase):
             harness.cmd_vendor_check(argparse.Namespace())
 
 
+class RepeatedOptions(unittest.TestCase):
+    def repeated(self, *arguments):
+        parser = argparse.ArgumentParser()
+        sub = parser.add_subparsers(dest='cmd')
+        check = sub.add_parser('check')
+        check.add_argument('--sets')
+        check.add_argument('--add', action='append')
+        return harness.repeated_options(parser, list(arguments))
+
+    def test_only_the_last_of_two_would_count(self):
+        self.assertEqual(self.repeated('check', '--sets', 'a', '--sets', 'b'), ['--sets'])
+        self.assertEqual(self.repeated('check', '--sets=a', '--sets', 'b'), ['--sets'])
+
+    def test_an_option_that_collects_can_be_given_often(self):
+        self.assertEqual(self.repeated('check', '--add', 'a', '--add', 'b', '--sets', 'a'), [])
+
+    def test_what_stands_behind_two_dashes_is_for_another_program(self):
+        self.assertEqual(self.repeated('check', '--', '--sets', '--sets'), [])
+
+
 class PlatformsWithoutAJob(unittest.TestCase):
     def ends(self, *statuses):
         results = [argparse.Namespace(status=status) for status in statuses]
