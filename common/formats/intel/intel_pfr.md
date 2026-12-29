@@ -190,7 +190,7 @@ The content hashes are verified while parsing, the others once the whole image i
 | PFR-006 | error | Flash range ... in the Intel PFR block has an invalid hash | the flash isn't what the manifest says |
 | PFR-007 | error | Definition of type ... in the Intel PFR manifest can't be read | its type is new, or it doesn't fit |
 | PFR-008 | error | Intel PFR attestation manifest can't be read | its layout is new, or it doesn't fit |
-| PFR-009 | warning | Flash ranges of the Intel PFR manifests are not verified | the image doesn't hold them, or the start of the flash isn't known |
+| PFR-009 | warning | Flash ranges of the Intel PFR manifests are not verified | the image doesn't hold them, the start of the flash isn't known, or there is too much to hash |
 | PFR-010 | error | Pages of the Intel PFR update capsule can't be read | their layout is new, or they don't fit |
 
 The three "can't be read" messages ask for a report with the image, because it can show something new. A single

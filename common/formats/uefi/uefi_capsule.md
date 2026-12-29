@@ -8,7 +8,7 @@ vendors made their own on the same pattern: Toshiba with other fields, AMI with 
   an [FMP capsule](uefi_fmp_capsule.md) and the signature of an [Aptio capsule](../ami/ami_capsule_header.md) are
   formats of their own.
 - **Items:** one for the capsule, with the image below it. The image is parsed like any other, as an Intel or AMD
-  flash image, an ME region or update, or a UEFI image.
+  flash image, an ME region or update, a code partition file, or a UEFI image.
 
 | Item type | Subtype | Shown as |
 |-----------|---------|----------|

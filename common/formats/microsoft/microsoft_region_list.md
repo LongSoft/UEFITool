@@ -74,4 +74,5 @@ What version 1 calls its regions, and what all names of version 2 stand for.
 
 ## For the image builder
 
-Capsules aren't modified.
+The signature of the [capsule](../uefi/uefi_fmp_capsule.md) covers the list and the regions, so a change in them
+needs a new one.

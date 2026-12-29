@@ -10,6 +10,7 @@ controllers is [Microchip's](microchip_firmware.md). Older controllers have [a f
 | Item type | Subtype | Shown as |
 |-----------|---------|----------|
 | `EmbeddedControllerFirmware` | `SmscControllerFirmware` | Embedded controller firmware, SMSC |
+| `SuperIoFirmware` | `SmscControllerFirmware` | Super I/O firmware, SMSC |
 
 ## Where it is
 

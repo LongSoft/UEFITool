@@ -65,6 +65,9 @@ copy has nothing farther away from its end, so any other area is the one in the 
 | FDM-003 | warning | Insyde Flash Device Map candidate with unknown revision ... | the map stays in the padding around it |
 | FDM-004 | error | FlashDeviceMap store checksum is invalid | the header was changed. The map is shown and used all the same |
 
+The areas can have RANGE-001 when one lies outside of the image, and RANGE-016 when one was changed after its hash
+was made.
+
 A map whose entries don't fit in it stays in the padding around it, without a message.
 
 ## For the image builder

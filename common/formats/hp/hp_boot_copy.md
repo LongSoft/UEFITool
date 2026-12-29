@@ -10,7 +10,7 @@ A signed copy of the boot block in older firmware of HP. The firmware repairs or
 
 | Item type | Subtype | Shown as |
 |-----------|---------|----------|
-| `HpBootCopyMark` |  | HP boot block copy, already used |
+| `HpBootCopyMark` |  | HP boot block copy mark |
 
 ## Where it is
 

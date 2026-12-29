@@ -4,7 +4,8 @@ Files with names, one behind the other (tag `CBAR`). Coreboot images keep the pi
 
 - **Code:** `coreboot_archive.h` has the structures with all their fields, `coreboot_archive.cpp` the parser,
   `coreboot_archive_tests.cpp` the tests.
-- **Items:** an archive with an item for each file. What is found in a file, such as a picture, is below it.
+- **Items:** an archive with an item for each file that has data. What is found in a file, such as a picture, is
+  below it.
 
 | Item type | Subtype | Shown as |
 |-----------|---------|----------|

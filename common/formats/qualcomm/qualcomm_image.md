@@ -9,10 +9,10 @@ An ELF file with a boot loader for Qualcomm's processors. One of its segments ha
 
 | Item type | Subtype | Shown as |
 |-----------|---------|----------|
-| `QualcommImage` |  | Qualcomm image, or ELF file for one without hashes |
+| `QualcommImage` |  | Qualcomm image, with the name ELF file for one without hashes |
 | `ElfHeaders` |  | ELF headers |
-| `ElfSegment` |  | Segment 1, or Segments 4 and 5 where two overlap |
-| `QualcommHashSegment` |  | Segment 1 |
+| `ElfSegment` |  | ELF segment, with the name Segment 1, or Segments 4 and 5 where two overlap |
+| `QualcommHashSegment` |  | Hash segment, with the name Segment 1 |
 
 ## Where it is
 

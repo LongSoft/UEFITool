@@ -20,8 +20,8 @@ The GUI shows the level and the number, and a double click leads to the item.
 
 - A new message gets the next number of its format. Numbers aren't moved to bring them into an order.
 - From version 1.0.0 on, the number of a message that was removed isn't used again, and its line stays in the list.
-- The numbers are constants in the header of the format, and in `messages.h` for the formats that have no folder
-  in `common/formats` yet. Their letters are in `messages.cpp`.
+- The numbers are constants in the header of the format. Those of the parser's core and of some formats are in
+  `messages.h`. Their letters are in `messages.cpp`.
 - Every number is used in one place of the code and listed in one table: here, or in the document of its format.
 
 | Letters | Format | Listed |
@@ -59,12 +59,12 @@ The GUI shows the level and the number, and a double click leads to the item.
 | FPT | The partition table of ME regions | [intel_fpt.md](formats/intel/intel_fpt.md) |
 | IFWI | IFWI layouts of ME regions | [intel_ifwi.md](formats/intel/intel_ifwi.md) |
 | BPDT | Boot partition descriptor tables | [intel_bpdt.md](formats/intel/intel_bpdt.md) |
-| CPD | Code partition directories | [intel_cpd.md](formats/intel/intel_cpd.md) |
+| CPD | Code partition directories | [intel_cpd.md](formats/intel/intel_cpd.md), [intel_cpd_hashes.md](formats/intel/intel_cpd_hashes.md) |
 | MECODE | Code partitions of ME 6 to 10 | [intel_me_code.md](formats/intel/intel_me_code.md) |
 | AMD | AMD images and their embedded firmware structure | below |
 | PSP | AMD PSP and BIOS directories | below |
 | AMI | AMI's keys and hash files | below |
-| NVAR | AMI's NVAR stores | [formats/ami/ami_nvar.md](formats/ami/ami_nvar.md) |
+| NVAR | AMI's NVAR stores | [ami_nvar.md](formats/ami/ami_nvar.md) |
 | INS | Insyde's smaller formats | below |
 | FDC | Insyde FDC stores | [insyde_fdc.md](formats/insyde/insyde_fdc.md) |
 | FDM | Insyde flash device maps | [insyde_flash_device_map.md](formats/insyde/insyde_flash_device_map.md) |

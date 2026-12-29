@@ -63,9 +63,9 @@ says. The volume header and the extended header, which holds the signature, aren
 
 - **Key:** stored with its highest byte first. The exponent isn't stored; it is 65537.
 - **Signature:** stored with its lowest byte first, PKCS#1 v1.5 with the hash of the certificate's type.
-- **Results:** valid; invalid, when the signature opens with the key but holds the hash of other data; not verified,
-  when the key or the kind of certificate is unknown, the volume is cut short, or the image has more than 32 signed
-  volumes.
+- **Results:** valid; invalid, when the signature opens with the key but holds the hash of other data; not
+  verified, when the key isn't set, the kind of certificate is unknown, the volume is cut short, or the image has
+  more than 32 signed volumes.
 - **Signed in another way:** update capsules can keep a volume with this entry whose key is stored the other way round
   and whose signature covers other data. Its signature doesn't open with the key read as above, so it is "not
   verified, how it is signed isn't known", never invalid.

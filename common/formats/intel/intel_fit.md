@@ -143,7 +143,7 @@ they differ. Never add a rule that takes the first or the last one.
 | FIT-006 | error | Invalid FIT header type | |
 | FIT-007 | error | The FIT lists ... Key Manifests where one is allowed | see above |
 | FIT-008 | error | The FIT lists ... Boot Policies where one is allowed | see above |
-| FIT-009 | error | Second FIT header found, the table is damaged | no entry is followed |
+| FIT-009 | error | Second FIT header found, the table is damaged | the entries behind it aren't followed |
 | FIT-010 | error | FIT entry #... not found in the image | no item is at its address, such as in packed data |
 | FIT-011 | error | FIT entry #... of type ... points to ..., outside of the opened image | a part of the flash is missing, or the entry is wrong. Not for an empty entry. A warning in a capsule, which can hold the parts of the flash in another order |
 | FIT-012 | info | FIT table candidate found, too small to contain real FIT | |

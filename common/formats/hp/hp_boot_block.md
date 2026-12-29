@@ -77,8 +77,8 @@ The signature, over one of these ranges:
 
 ## Decisions
 
-- **The end of an AMD flash is the one image that is parsed inside of a file**, because the directories in it can't
-  be reached in another way.
+- **The end of an AMD flash is parsed as an image inside of its file**, because the directories in it can't be
+  reached in another way.
 - **At most 16 boot blocks of an image are verified,** as damaged data must not take forever. The others say "the
   image has too many HP boot blocks".
 

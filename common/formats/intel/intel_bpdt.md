@@ -1,8 +1,8 @@
 # BPDT
 
-From IFWI 2.0 on, the boot partitions of an ME region, and the BIOS region of some images, list their partitions
-in a boot partition descriptor table (BPDT). Each entry gives a partition's type, offset and size, and most
-partitions hold a [code partition directory](intel_cpd.md).
+The boot partitions of an ME region with an [IFWI layout](intel_ifwi.md), and the BIOS region of some images, list
+their partitions in a boot partition descriptor table (BPDT). Each entry gives a partition's type, offset and size,
+and most partitions hold a [code partition directory](intel_cpd.md).
 
 - **Code:** `intel_bpdt.h` has the layouts, `intel_bpdt.cpp` the parser, `intel_bpdt_tests.cpp` the tests.
 - **Items:** one for the table, with an item for each of its entries, and one for each partition an entry leads

@@ -52,7 +52,7 @@ The header is `MICROCHIP_FIRMWARE_HEADER`, and the version and the offset of the
 | 3 | 140h or 180h | 80h bytes | SHA-384 | ECDSA on the curve P-384, with the key at 50h |
 
 The hash of the header covers the bytes in front of it. The hash of the code also covers what stands between the code and
-the hash, which is a public key when the code is encrypted.
+the hash, which is a public key in version 1 and when the code is encrypted.
 
 ## How it is found
 
@@ -72,7 +72,8 @@ CTRL-004 to CTRL-008, listed in `messages.md`.
 - **Zeros in the place of the key mean that the firmware isn't signed.** The place stays there, so the size is the same.
 - **Firmware of version 0 with a wrong hash of its header and encrypted code has signatures there instead.** Nothing else
   tells the two apart, so a damaged header of such firmware isn't reported.
-- **Its two signatures count as one for the limit of all signatures** of an image, `MAX_VERIFIED_SIGNATURES` (128).
+- **The two signatures of version 3 count as one for the limit of all signatures** of an image,
+  `MAX_VERIFIED_SIGNATURES` (128).
 
 ## Not done yet
 

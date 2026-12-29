@@ -59,8 +59,8 @@ its start. The second is the area of the processor's microcode updates in images
 space in those for AMD processors, and has no size in many newer images.
 
 `$RDATE` is followed by the date of the release, year, month and day, 3 bytes. Most tables keep it in BCD. Older
-ones keep it as binary numbers, whose year bytes, 0Dh and later, aren't BCD: a date that isn't BCD is read as
-binary.
+ones keep it as binary numbers, so a date that isn't BCD is read as binary. All binary dates up to 2015 are told
+that way, as their year bytes, up to 0Fh, aren't BCD. A later one is only told when one of its bytes isn't.
 
 ## How it is found
 

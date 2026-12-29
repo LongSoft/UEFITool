@@ -16,8 +16,8 @@ The FIT leads to all three.
 
 ## Keys
 
-The first public key of each part is kept as a PEM text, for the export of keys. An image has one key for each part, while
-a damaged FIT can lead to a part thousands of times.
+The first public key of each part is kept as a PEM text, for the export of keys. An image has one key for each
+part, while a damaged FIT can lead to a part hundreds of times.
 
 Each of these keys is looked up in the list of leaked keys. Anyone can sign with such a key, so Boot Guard lets any BIOS
 start then. The item and the Security tab say what the key is.

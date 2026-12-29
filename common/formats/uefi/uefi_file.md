@@ -6,8 +6,8 @@ which for most types is a run of [sections](uefi_section.md).
 - **Code:** `uefi_file.h` has the structures, GUIDs and message numbers, `uefi_file.cpp` the parser,
   `uefi_file_tests.cpp` the tests. The names of the file types are in `uefi_file.cpp`. The [volume](uefi_volume.md)
   parser finds the files.
-- **Items:** one for each file. Its subtype is the file's type, its name the GUID, and its text the name a section
-  inside gives it, or what the parser recognized in a raw file.
+- **Items:** one for each file. Its subtype is the file's type, its name the GUID, or "Padding file" for a pad
+  file, and its text the name a section inside gives it, or what the parser recognized in a raw file.
 
 | Item type | Subtype | Shown as |
 |-----------|---------|----------|
@@ -115,10 +115,10 @@ FILE-001 to FILE-006 come from the volume parser, which reads the files.
 
 - **Files that aren't valid are parsed like the others,** and the line of their state says what they are. Firmware
   that keeps its NVRAM in two copies gives them different states as it writes to them.
-- **Raw files** hold what their GUID says: AMI's ROM holes, NVAR stores and their defaults, Phoenix hash files and
-  CMOS maps, HP's ROM layout table. Other raw files are parsed as sections when they hold sections, and otherwise
-  as an NVAR store, a PE32 or TE image or an ACPI table, before their data is searched as a raw area. The image
-  is an item in the file ([PE32 and TE images](uefi_pe.md)).
+- **Raw files** hold what their GUID says: AMI's ROM holes, NVAR stores and their defaults, Phoenix hash files,
+  CMOS maps and key files, Insyde's key files, HP's ROM layout table. Other raw files are parsed as sections when
+  they hold sections, and otherwise as an NVAR store, a PE32 or TE image, an ACPI table or a certificate, before
+  their data is searched as a raw area. The image is an item in the file ([PE32 and TE images](uefi_pe.md)).
 - **Files of other types** should hold sections. One whose data doesn't start with a section, such as a freeform
   file with nothing but an ACM or an NVAR store, is parsed like a raw file. If nothing known is found in it, its
   data is non-UEFI data.

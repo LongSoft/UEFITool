@@ -54,6 +54,7 @@ The info has one of these results:
 - **not verified, the signed data isn't known:** it is another one, and the volume begins elsewhere. On a board
   whose volume follows a table of AMD at such a place, the signature covers something else.
 - **not verified, the image doesn't hold the key:** no key opens the signature.
+- **not verified, it isn't at the end of a volume:** what it covers isn't known, and no range is recorded.
 
 ## Messages
 

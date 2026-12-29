@@ -48,7 +48,7 @@ An entry starts with `DVAR_ENTRY_HEADER`. These fields come behind it, each only
 The GUID, the characters of the name and the data aren't inverted.
 
 The type has two bits for the length of each of these fields, from the lowest ones on: data size, name or name ID, namespace ID and
-attributes. A 0 stands for one byte and a 1 for two. Only the five types that were seen are read, all with 0 for the
+attributes. A 0 stands for one byte and a 1 for two. Only four types are read, all with 0 for the
 last two: 0 and 1 with a string for the name, and 0, 4 and 5 with a name ID.
 The attributes are those of UEFI variables.
 

@@ -97,9 +97,9 @@ IFWI 1.7:
 - **Header size:** 40h is the usual size; 48h adds the error log, which is also the ELOG partition of the data
   partition and gets no item of its own.
 - **Flags:** bit 0 of IFWI 1.7 says the partition tables stand twice, the copy 1000h bytes behind the first.
-- **Backup header:** many IFWI 1.7 layouts whose first partition begins at 2000h have a copy of the header at 1000h,
-  with bit 0 of the flags or without it. Some with a header size of 58h have it at FFAh, 6 bytes early.
-- **Unused entries:** a boot partition or temp page with an offset of 0 or FFFFFFFFh is unused.
+- **Backup header:** many IFWI 1.7 layouts whose first partition begins at 2000h have a copy of the header at
+  1000h, with bit 0 of the flags or without it. Some with a header size of 48h have it at FFAh, 6 bytes early.
+- **Unused entries:** a boot partition or temp page with an offset of 0 or FFFFFFFFh, or a size of 0, is unused.
 
 ## Messages
 

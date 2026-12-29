@@ -54,7 +54,7 @@ Lowest supported version: 1h (1)
 | Structure | What |
 |-----------|------|
 | `UEFI_FMP_CAPSULE_HEADER` | number of drivers and payloads, then the offset of each as a UINT64 |
-| `UEFI_FMP_IMAGE_HEADER` | the image type, its sizes, and from version 3 on which of the next two parts there are |
+| `UEFI_FMP_IMAGE_HEADER` | the image type, its sizes, and in version 3 whether there are an authentication and dependencies |
 | `UEFI_FMP_AUTHENTICATION` | a count that only goes up, and a certificate with the signature |
 | `UEFI_FMP_VERSION_HEADER` | the tag `MSS1`, the version of the firmware, and the lowest one that accepts the update |
 | the image | |
@@ -67,8 +67,7 @@ the version header too.
 
 A PKCS#7 signature, which [PKCS#7 signatures](uefi_pkcs7.md) describes, covers the image behind the certificate up to
 the size in the image header, and then the monotonic count in front of the certificate, 8 bytes with the lowest first.
-The version header behind the certificate is part of the signed image. The info names the signer by the common name in
-its certificate.
+The version header behind the certificate is part of the signed image.
 
 ## Decisions
 

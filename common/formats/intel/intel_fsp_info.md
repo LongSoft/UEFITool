@@ -1,7 +1,7 @@
 # FSP info header
 
 Intel's firmware support package (FSP) is code that sets up the processor, the memory and the chipset. It comes as one
-to four components, each a few volumes. The info header describes a component and says where its functions are.
+or several components, each a few volumes. The info header describes a component and says where its functions are.
 
 - **Code:** `intel_fsp_info.h` has the structures, `intel_fsp_info.cpp` the parser, `intel_fsp_info_tests.cpp` the
   tests.

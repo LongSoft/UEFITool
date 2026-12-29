@@ -54,7 +54,7 @@ A policy is a header and a chain of elements. The last one has the signature `__
 | below 20h | `INTEL_BOOT_POLICY_V1_HEADER` | `INTEL_BOOT_POLICY_V1_ELEMENT_HEADER`, without a size | up to the `__PMSG__` element |
 | 20h and more | `INTEL_BOOT_POLICY_V2_HEADER`, with the offset of the key signature | `INTEL_BOOT_POLICY_V2_ELEMENT_HEADER`, with its size | up to the key signature, with the `__PMSG__` element |
 
-In version 1 only what is in an element tells where it ends, so an unknown element there ends the parsing.
+In version 1 only what is in an element tells where it ends, so a policy with an unknown element there isn't read.
 
 | Element | What |
 |---------|------|
@@ -75,7 +75,8 @@ The platform configuration data has parts in it, each with `INTEL_BOOT_POLICY_PC
 - **Segments:** all segments with the flags 0 are hashed together, in the order of the list.
 - **Several IBBs:** a policy of version 2 can have more than one IBB element, each with its number, its segments and its
   hashes.
-- **Post-IBB hash:** of the part that the IBB verifies itself. The policy doesn't say which range that is.
+- **Post-IBB hash:** of the part that the IBB verifies itself. The policy doesn't say which range that is, so the
+  parser takes the outermost volume with the DXE core.
 - **OBB hash:** of the BIOS behind the IBB, version 2 only. The policy doesn't say which range that is.
 
 ### The policy of a second boot block
@@ -92,6 +93,7 @@ The policy's info says what came out:
 | `IBB hash after a top swap: invalid` | a volume is where the backup belongs, but the hash is that of other bytes |
 | `IBB hash after a top swap: not verified`, `no backup at ...` | erased bytes or other data are there |
 | `IBB hash after a top swap: not verified`, `the segment at ... isn't whole in the image` | the place is outside of the image, or the swap would take the segment apart |
+| `IBB hash after a top swap: not verified`, `there is too much to hash` | the segments are larger than any image needs |
 
 ### The ranges of the manufacturer
 
@@ -127,8 +129,8 @@ Those about its signature and its key are in [intel_boot_guard.md](intel_boot_gu
 
 ## Decisions
 
-- **Only the policy that the FIT lists counts.** If it lists several that differ, none is checked, because nothing in the
-  image says which one the processor takes.
+- **Only the policy that the FIT lists counts.** If it lists several that differ, none is checked, see
+  [FIT](intel_fit.md).
 - **A missing backup is no fault.** Many images have the second boot block and its policy, but not the volumes that belong
   to them. An update can write them later. So only a volume in their place with another hash gets a message.
 - **The hash of no data** as a Post-IBB hash means that there is no such range.

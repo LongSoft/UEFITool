@@ -85,7 +85,7 @@ names what it measures. What the hash covers depends on the type of the event:
 ## How it is found
 
 By its signature. The size of the manifest follows from the place and the size of its signature, and has to fit in the
-data.
+data. One that is the body of a raw file outside of a volume stays with that file.
 
 ## What is verified
 
@@ -100,8 +100,8 @@ of an event that fits none is listed without a range.
 The signature: a PKCS#7 SignedData over the manifest up to `SignatureOffset`. The info names the signer and says
 whether the signature is valid, or why it isn't verified.
 
-At most 16 manifests of an image are verified, as damaged data must not take forever. The others say "the image has
-too many FASR manifests".
+The volumes of at most 16 manifests of an image are verified, as damaged data must not take forever. The others say
+"the image has too many FASR manifests".
 
 ## Messages
 
@@ -119,6 +119,7 @@ too many FASR manifests".
 ## Not done yet
 
 The hash of `EV_S_CRTM_CONTENTS` isn't verified. It is a value that the ACM computes, not one of bytes in the image.
+The hashes of `EV_S_CRTM_VERSION` and `EV_SEPARATOR` aren't compared with those of their data.
 
 ## For the image builder
 

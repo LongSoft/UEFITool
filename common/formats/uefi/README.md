@@ -5,8 +5,8 @@ and sections hold volumes, executables, dependency expressions and the other for
 hold a VSS2 store, and an FMP capsule can hold a PKCS#7 signature.
 
 Each format's header has its structures and GUIDs. UEFI's certificates, which signed sections, capsules and
-volume entries hold, are in `uefi_section.h`, with the names of the section types; the names of the file types
-and the reset vector at the end of the volume top file are in `uefi_file.h`. The GUID helpers and 24-bit sizes
+volume entries hold, are in `uefi_section.h`, with the section types; the file types and the reset vector at the
+end of the volume top file are in `uefi_file.h`. The GUID helpers and 24-bit sizes
 are in `common/utility.h`.
 
 ## Formats

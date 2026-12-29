@@ -60,7 +60,7 @@ The public keys are in files of the image, which can be in an unpacked volume:
 ## How it is found
 
 By the signatures at any offset of a raw area, with the zeros behind them. The data behind the files of a volume is
-searched as a raw area when it begins with a block that is known.
+searched as a raw area too. When it begins with a block that is known, no padding is around the blocks.
 
 ## What is verified
 

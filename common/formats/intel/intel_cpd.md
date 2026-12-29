@@ -18,6 +18,7 @@ packed with LZMA or Huffman codes, or as they are.
 | `CpdPartition` | `MetadataCpdPartition` | CPD partition, Metadata |
 | `CpdPartition` | `CodeCpdPartition` | CPD partition, Code |
 | `CpdVersion` | | CPD version, "Version information" |
+| `MePartition` | `CodeFptPartition` | ME partition, Code, for a file that holds one partition |
 
 ## Where it is
 
@@ -27,12 +28,13 @@ packed with LZMA or Huffman codes, or as they are.
 - Split over two boot partitions of a BPDT, the first part with the directory, the second one with the rest of the
   code (see "Split partitions").
 - In a module that is a directory of its own, such as the `oem.key` of a Bring Up partition.
+- In the brute-force mode, wherever a directory with a partition is found.
 
 ## Example
 
 ```
 Name                   Type            Subtype    Text
-ROM Boot Extensions    BPDT partition             ROM Boot Extensions
+ROM Boot Extensions    BPDT partition
   CPD partition table  CPD store
     RBEP.man           CPD entry
     rbe.met            CPD entry
@@ -60,8 +62,8 @@ Huffman compressed: No
 
 ## Layout
 
-The directory starts with a header of version 1 (10h bytes) or 2 (14h bytes, with a checksum), then 18h bytes
-for each entry:
+The directory starts with a header of version 1 (10h bytes) or 2 (14h bytes, with a CRC32), then 18h bytes for
+each entry:
 
 | Offset | Size | Field | Meaning |
 |--------|------|-------|---------|
@@ -178,11 +180,10 @@ partition's own manifest is ME-002 in [messages.md](../../messages.md). CPD-021 
 - An entry for the very same bytes as the one before it is a second name for them: it is shown in the table and
   gets no item and no message.
 - A module that is a directory of its own is parsed as one, within the nesting limit.
-
 - What the version information repeats isn't compared with the manifest: a few partitions as they are released
   differ in it.
-- The metadata of all modules are read up to `MAX_METADATA_READS` (8) times the size of the partition, as the entries of a
-  damaged table can all name the same bytes. A module behind that counts as one without metadata.
+- The metadata of all modules are read up to `MAX_METADATA_READS` (8) times the size of the partition, as the
+  entries of a damaged table can all name the same bytes. A module behind that counts as one without metadata.
 
 ## Not known
 

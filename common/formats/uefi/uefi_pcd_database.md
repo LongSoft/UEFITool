@@ -68,7 +68,7 @@ with the number of tokens of the PEI database:
 - When two different numbers of PEI databases do, or none does, the info says so and lists no tokens.
 - A database is the one for PEI in a PEI module, or in a file with the GUID of EDK2's PEI module, which can be a raw file
   with a copy.
-- Some DXE databases have numbers that fit only from 1 on, so they need no PEI database.
+- Some DXE databases have numbers that fit in only one way, so they need no PEI database.
 
 A long list of tokens ends with "and N more", as other long lists do.
 

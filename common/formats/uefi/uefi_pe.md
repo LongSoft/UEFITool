@@ -63,7 +63,7 @@ A PE32 image:
 | 0 | DOS header, 40h bytes | the signature `MZ` (5A4Dh), and at 3Ch the offset of the PE signature |
 | that offset | PE signature, 4 bytes | `PE\0\0` (00004550h) |
 | +4 | file header, 14h bytes | the machine, the number of sections, the size of the optional header, the characteristics |
-| +18h | optional header | its signature, 10Bh for PE32 and 20Bh for PE32+, which sets its layout; the subsystem, the entry point, the base of code, the image base, and the data directories of relocations and debug entries |
+| +18h | optional header | its signature, 10Bh for PE32 and 20Bh for PE32+, which sets its layout; the subsystem, the entry point, the base of code, the image base, and the data directories of certificates, relocations and debug entries |
 
 A TE image begins with its header of 28h bytes: the signature `VZ` (5A56h), the machine, the number of sections,
 the subsystem, the number of bytes the header replaced (the stripped size), the entry point, the base of code,
@@ -90,7 +90,7 @@ the data, or an image has no sections to tell it, the raw section or file itself
 
 - **Build path:** the path of the debug file in the image's debug entries ([build paths](uefi_build_path.md)).
 - **SEC core:** an x86 or x86-64 image in the file of the SEC core marks the image as x86 firmware, which starts
-  from a volume top file: an image without one gets an error then.
+  from a volume top file: an image without one gets an error then. The files of a coreboot image don't count.
 - **Trusted keys:** the hashes of keys the image accepts for signatures
   ([trusted key hashes](uefi_trusted_key_hash.md)).
 - **AMD microcode** kept in the image ([AMD microcode](../amd/amd_microcode.md)).
@@ -142,7 +142,7 @@ Nothing.
 - **TE images:** the image base and the adjusted image base are a record of that item, and the relocations another.
   A relocation directory with an address and no size means that the image has none to apply and runs anywhere. One
   without an address means that they were stripped, so the image runs only where it was linked.
-- An image that runs from the flash at the address it was linked for is pinned there, once the second pass knows
-  where the image lies.
+- An image in a PE32 or TE section that runs from the flash at the address it was linked for is pinned there, once
+  the second pass knows where the image lies.
 - A scrambled image gets no records: its relocations don't apply to the bytes it has.
 - **An image in a raw section or file** takes no change of its own: the data of the section or file is replaced.

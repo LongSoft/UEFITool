@@ -53,7 +53,8 @@ The tag `$UCODEVS`, where it is there, stands right in front of the header.
 
 - **The size comes from the processor family** when the header doesn't give one: the header of most updates has
   no size, and the size of each family's updates is known.
-- **The dates of three known updates are corrected**, as their headers hold a day or month that can't be.
+- **The dates of three known updates are corrected**, as their headers hold a wrong year, a month that
+  can't be, or the day and the month swapped.
 - **A header is taken only if all its fields have values updates have:** a date in BCD from 2001 to 2029, the
   loader ID, the vendor IDs, the API revision, the load control and the reserved bytes. Program code can look like
   the rest of a header by chance.

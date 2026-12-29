@@ -67,7 +67,7 @@ The Security tab has the manifest's fields again, with its hashes.
 | Structure | What |
 |-----------|------|
 | `INTEL_PPAM_HARDWARE_HEADER` | at the start of the module: what the processor needs to start it, such as its entry point, stack and page tables, as offsets in the module. Zeros fill it up to 800h |
-| `INTEL_PPAM_SOFTWARE_HEADER` | at 800h: the spec version, the size of the module, the memory it needs, its identifier, the kinds of resources it can report, and from spec version 1.1 on the vendor and version of the module |
+| `INTEL_PPAM_SOFTWARE_HEADER` | at 800h: the spec version, the size of the module, the memory it needs, its identifier, the kinds of resources it can report, and in spec version 1.1 the vendor and version of the module |
 | `INTEL_PPAM_SIGNED_MANIFEST_HEADER` | at the start of a signed manifest: version 1, then the offset and size of the signature behind it |
 | `INTEL_PPAM_MANIFEST_HEADER` | the name `PPAM_MANIFEST`, the version of the structure, the vendor, the ID, version and SVN of the module, and flags |
 | `INTEL_PPAM_MANIFEST_HASHES` | the SHA-1, SHA-256, SHA-384 and SM3 hashes of the whole module, of which those that are zero aren't set, and 64 reserved bytes |

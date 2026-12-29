@@ -27,10 +27,11 @@ flash descriptor's hash in descriptors of 16 KB.
 ## Example
 
 ```
-Name           Type            Subtype    Text
-FTPR           CPD store
-  RBEP.man     CPD partition   Manifest
-    Signed Package Info   CPD extension
+Name                     Type            Subtype    Text
+ROM Boot Extensions      BPDT partition
+  CPD partition table    CPD store
+  RBEP.man               CPD partition   Manifest
+    Signed Package Info  CPD extension
 ```
 
 The info of the manifest lists the fields of its header, and the result of verifying its signature:
@@ -92,7 +93,6 @@ The RSA signature, with the key in the header, shown as "RSA signature": valid, 
 signature are zeros, or not verified with the reason, such as a header version whose scheme isn't known. Header version
 41002h adds "XMSS signature", verified when the RSA signature is. The RSA public key is also looked up among the keys
 known to be leaked.
-
 
 ## Messages
 

@@ -127,6 +127,9 @@ all modules are mixed in the data. A chunk that comes more than once is stored o
   symbols for each codeword, one for code and one for data.
 - **Last chunk:** it is packed as a whole and cut at the code size of the module.
 - **Hash:** the one in the module entry covers the chunks put together this way.
+
+### Update images
+
 - **Update images of ME 6:** the update partition's manifest has a `$UDC` extension for each code partition, with
   its name, offset, size and byte-reversed SHA-256, and a `$GLT` extension that places the glue partition.
 - **Update images of ME 7:** the partitions follow each other at 1000h boundaries, each a manifest and the code
@@ -164,13 +167,15 @@ all modules are mixed in the data. A chunk that comes more than once is stored o
   warning. One that starts behind the end means that this is no update image.
 - In an update image, places in the glue table count from the start of an ME region that isn't there. The chunk table of
   another partition tells where that partition would be, and all keep their distances.
-- LZMA modules are unpacked below their item. The hash of a module covers its unpacked data, so it is checked for
-  modules that aren't packed and for LZMA ones.
+- An LZMA module holds its unpacked data. The hash of a module covers that data, so it is checked for modules of
+  every kind: LZMA ones, Huffman ones and those that aren't packed.
 - TXE 2.0.5 and later have a module, PAVP, whose entry says LZMA, but whose data has no LZMA header and no pattern
   at all. What it is instead, nothing in the image tells. The valid `$MCP` hash over it shows that it was built
   like this, so it gets an info and stays packed. Without that proof, or with an LZMA header, a module that can't
   be unpacked is damaged.
 - A manifest whose partitions can't be found makes no update image.
+- Partitions of the names LOCL and WCOD come once for each language or chip. One with a single module has the name
+  of that module as its Text and in its info.
 - The result of each hash is recorded at the manifest entry that holds it, with the bytes it covers. The hash of a
   module that is erased or can't be unpacked is not verified.
 - The record of a Huffman module's hash covers all Huffman data of the partition, as the chunks of its modules are mixed.

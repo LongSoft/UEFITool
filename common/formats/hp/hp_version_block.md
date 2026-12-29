@@ -42,8 +42,8 @@ Checksum: 8B9810B1h, valid
 ## How it is found
 
 By the signature at any offset of a raw area. The version has to have its dot and all its characters, and the zeros
-have to be there. The data behind the files of a volume is searched as a raw area when it begins with this block or
-with the signature in front of it.
+have to be there. The data behind the files of a volume is searched as a raw area too. When it begins with this
+block or with the signature in front of it, no padding is around them.
 
 ## What is verified
 

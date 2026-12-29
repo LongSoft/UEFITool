@@ -7,8 +7,8 @@ none.
 
 - **Code:** `intel_image.h` has the structures of the GbE region and `parseIntelImage`, `intel_image.cpp` places
   the regions, adds the paddings between them and the region items, and hands each region to its parser,
-  `intel_image_tests.cpp` has the tests. The FFS parser calls `parseIntelImage` for every whole image and capsule
-  body, and `parseMeRegion` for an ME region in a file of its own.
+  `intel_image_tests.cpp` has the tests. `parseImage` in `rawarea.cpp` tries `parseIntelImage` first on every whole
+  image, capsule body and payload of an update, and `parseMeRegion` on an ME region in a file of its own.
 - **Items:** the image, a region item for each region, and the data outside of every region.
 
 | Item type | Subtype | Shown as |

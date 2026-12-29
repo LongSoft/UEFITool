@@ -16,7 +16,7 @@ AMI's stores of UEFI variables. A store is a file in a volume, so it has no head
 
 ## Where they are
 
-- In the files of these GUIDs, where one that isn't a store has a message:
+- In the files of these GUIDs. One with default settings that isn't a store has a message:
 
 | File | What it holds |
 |------|---------------|

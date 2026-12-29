@@ -5,7 +5,7 @@ mode. The one for a display controller is called video BIOS.
 
 - **Code:** `uefi_option_rom.h` has the structures, `uefi_option_rom.cpp` the parser, `uefi_option_rom_tests.cpp` the
   tests.
-- **Items:** one item for the ROM, without children.
+- **Items:** one item for each image of a ROM, without children.
 
 | Item type | Subtype | Shown as |
 |-----------|---------|----------|

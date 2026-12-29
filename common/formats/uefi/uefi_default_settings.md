@@ -9,7 +9,7 @@ of the file has all settings as variables. Each other section has only the chang
 
 | Item type | Subtype | Shown as |
 |-----------|---------|----------|
-| `DefaultSettings` | | the first board and default it is for |
+| `DefaultSettings` | | Default settings, named after the first board and default they are for |
 
 ## Where it is
 

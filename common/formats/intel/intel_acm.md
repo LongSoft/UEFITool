@@ -104,10 +104,10 @@ ACM-006 and ACM-007 are about any module of the image, the others about the one 
 - **A list that doesn't fit is left out,** and the others are shown.
 - **The bytes of the XMSS signature aren't shown,** only its index. They would take some 80 lines.
 
-- **The signatures of every module are verified,** with the keys in its header. The version of the header alone tells the scheme
-  and the hash: trying out others would only make a wrong signature look like one of another kind.
-- **"Valid" says that the module is unchanged** since it was signed with the key in it. Whether that key is Intel's, only the
-  platform can tell.
+- **The signatures of every module are verified,** with the keys in its header. The version of the header alone
+  tells the scheme and the hash: trying out others would only make a wrong signature look like one of another kind.
+- **"Valid" says that the module is unchanged** since it was signed with the key in it. Whether that key is
+  Intel's, only the platform can tell.
 
 - **Only the first 32 modules of an image are verified,** the ones shown for the FIT included. Real images have up to 8
   modules, while a damaged one could be full of small ones, each of which takes some milliseconds.
@@ -127,4 +127,4 @@ information table.
 A module is never changed, only replaced as a whole. The two parts that its signature covers are integrity records of its
 item, in one group, and once more in a group of their own for the XMSS signature. The bytes between them are a signature
 block record for each signature: the keys, the signatures and the scratch space, whose content the processor never uses.
-With these the item counts as covered in full. The entry of the FIT has to lead to the new place of a replaced module.
+With these the item counts as covered in full. The entry of the FIT leads to the module, so it stays in its place.

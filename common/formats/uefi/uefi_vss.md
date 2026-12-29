@@ -52,7 +52,7 @@ The header of a variable doesn't say which kind it is. These are tried in this o
 | Structure | Subtype | What tells it |
 |-----------|---------|---------------|
 | `VSS_INTEL_VARIABLE_HEADER` | Intel | state FCh or F8h, only in VSS stores |
-| `VSS_AUTH_VARIABLE_HEADER` | Auth | an attribute for authenticated writes, or sizes that can't be ones |
+| `VSS_AUTH_VARIABLE_HEADER` | Auth | an attribute for authenticated or append writes, or sizes that can't be ones |
 | `VSS_APPLE_VARIABLE_HEADER` | Apple | attribute `NVRAM_VSS_VARIABLE_APPLE_DATA_CHECKSUM`, only in VSS stores |
 | `VSS_VARIABLE_HEADER` | Standard | everything else |
 

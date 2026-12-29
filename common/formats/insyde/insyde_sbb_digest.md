@@ -45,8 +45,9 @@ Newer Lenovo firmware takes two runs of neighbouring areas as FFh bytes instead,
 | 1 | the variables | the end of the factory copy of their defaults |
 | 2 | the area 3E2DA81C-E401-4B6B-B8A4-5095DA690DDD | the start of the main firmware, the last area B5E8E758 |
 
-Either run can start earlier: at the small area 201D65E5 in front of it, or at the first of all such areas and the
-one of the embedded controller that lie in front of it without a gap. Small ones have less than 10000h bytes.
+Either run can start earlier: at the small area 201D65E5 or the one of the embedded controller right in front of
+it, or at the first of all such areas that lie in front of it without a gap. Small ones have less than 10000h
+bytes.
 
 Older firmware hashes the main firmware alone, and nothing in it is taken as FFh.
 

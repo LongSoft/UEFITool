@@ -86,6 +86,7 @@ What the first list of hashes is for, and who verifies it.
 
 ## For the image builder
 
-FSP-T can't change or move without a new manifest, which needs the key, and the other two can't change. A packed component
-has no integrity record, as only bytes of the image can have one. The message about its hash stops such a build. An integrity record covers the signed part of the
-manifest, and a signature block record the key and the signature behind it.
+FSP-T can't change or move without a new manifest, which needs the key, and the other two can't change. A packed
+component has no integrity record, as only bytes of the image can have one. The message about its hash stops such a
+build. An integrity record covers the signed part of the manifest, and a signature block record the key and the
+signature behind it.

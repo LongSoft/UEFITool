@@ -6,8 +6,9 @@ The compression of Zlib and GZip streams. `common/third-party/zlib` unpacks it a
 - **Code:** `deflate_tight.*` has the codes and blocks, `cheapest_way.*` the search for the shortest ones, which
   the tight packer of [EFI 1.1 and Tiano](tiano.md) uses too, `deflate_tight_tests.cpp` the tests with a reader
   of their own.
-- **Used by:** GUID-defined sections with Zlib and GZip data, and
-  [AMD's compressed BIOS binary](../formats/amd/amd_psp_file.md).
+- **Used by:** GUID-defined sections with Zlib and GZip data, and [AMD's compressed BIOS
+  binary](../formats/amd/amd_psp_file.md). Other packed files of the PSP are only unpacked, to verify their
+  signatures.
 
 ## Codes
 

@@ -75,7 +75,7 @@ None.
 - **One item, with a line for each finished update in its info.** The records have no other use than to tell what
   happened to this machine.
 - **An update without its end isn't listed.** It wasn't finished, and is logged again when it is tried again.
-- **Records of an unknown type are only counted.** Some hold numbers that may belong to one machine.
+- **Records of other types are only counted.** Some hold numbers that may belong to one machine.
 
 ## Not done yet
 

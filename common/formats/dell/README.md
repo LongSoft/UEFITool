@@ -22,7 +22,7 @@ stores of its own.
 | [Dell hash table](dell_hash_table.md) | flash ranges with their hashes, and the codes that find the damage in a page |
 | [Dell volume hash table](dell_volume_hash_table.md) | the hashes of whole volumes, without their addresses |
 | [Dell SIST block](dell_sist_block.md) | signed block whose content is not known |
-| [Dell signatures](dell_signature.md) | signature in front of the two above |
+| [Dell signatures](dell_signature.md) | signature in front of the hash tables and the SIST blocks |
 | [Dell DVAR store](dell_dvar.md) | variables with inverted numbers |
 | [Dell component list](dell_component_list.md) | the firmware components of the machine, with their versions |
 | [Dell WLAN firmware](dell_wlan_firmware.md) | Wi-Fi firmware packed with XZ |

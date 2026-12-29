@@ -67,13 +67,12 @@ the metadata by the names of the modules, or by the full name of the metadata, s
   partition is, and not verified otherwise. What was parsed of a partition can end before its length does: at another
   partition inside of it, or at the last item of one that brute-force search found. The rest is read from the image
   then, and the hash is not verified when the image has no such bytes.
-
 - **The modules with the BIOS** against the hashes in the boot policy. A hash of the `OBB` that matches none of the
   above is not verified, because the modules it covers can hold variables, which change while the platform runs.
 
-Each result is recorded at the item that holds the hash, as `MeModuleHash`, `MePartitionHash` or `CseBootPolicyHash`,
-with the bytes the hash covers. A hash of a split partition can have ranges in both parts. Hashes in decompressed data are verified and not
-recorded, because records are about bytes of the image.
+Each result is recorded at the item that holds the hash, as `MeModuleHash`, `MePartitionHash` or
+`CseBootPolicyHash`, with the bytes the hash covers. A hash of a split partition can have ranges in both parts.
+Hashes in decompressed data are verified and not recorded, because records are about bytes of the image.
 
 ## Messages
 

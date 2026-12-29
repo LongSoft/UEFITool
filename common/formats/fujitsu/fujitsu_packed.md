@@ -24,7 +24,7 @@ Fujitsu packed data   Fujitsu packed data
     <volumes>         Volume                FFSv2
 ```
 
-Its info:
+The info of a block with settings:
 
 ```
 Contents: Insyde flash tool settings

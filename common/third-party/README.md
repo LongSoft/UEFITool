@@ -1,9 +1,9 @@
 # Third-party code
 
 This folder holds the code of other projects that the engine and the GUI need. Every library is a copy of a
-release, so that UEFITool builds without anything else installed. Two more stand where they are used: the hex view in
-`UEFITool/QHexView`, and the framework of the unit tests in `tests/third_party/doctest`. The licenses are in `THIRD-PARTY-LICENSES.txt` at
-the top of the repository.
+release, or of a later commit, so that UEFITool builds without anything else installed. Two more stand where they
+are used: the hex view in `UEFITool/QHexView`, and the framework of the unit tests in `tests/third_party/doctest`.
+The licenses are in `THIRD-PARTY-LICENSES.txt` at the top of the repository.
 
 The code here keeps the style of its project: it is neither formatted nor checked by the repository's own rules.
 
@@ -25,9 +25,10 @@ The code here keeps the style of its project: it is neither formatted nor checke
 ## How changes are marked
 
 A change of ours to a copied file has a comment that begins with `UEFITool:` and says why it is needed, so that a
-search for `UEFITool:` finds them. The changes are also listed below. Two kinds have no marks in the code:
+search for `UEFITool:` finds them. The changes are also listed below. Three kinds have no marks in the code:
 - the include paths of Brotli, because the same change is made at every place;
-- `LZMA/*.c` and `LZMA/*.h`, which are adapted as a whole.
+- `LZMA/*.c` and `LZMA/*.h`, which are adapted as a whole;
+- lines that are only gone, and `Q_OS_MACOS` in QHexView.
 
 ## Updating a library
 
@@ -101,7 +102,7 @@ BaseTools' `LzmaCompress`, and differ from them in this:
 - **Memory:** the decoder allocates what it needs, so there is no scratch buffer to pass in.
 - **Sizes:** a stream no longer than its header is refused, and so is an unpacked size above 4 GB. The decoder gives
   back how much it unpacked and from how many bytes, as a stream can end before the size in its header.
-- **Bounds:** the parameters say how large their buffers are (`common/bounds_safety.h`).
+- **Bounds:** the decoder's parameters say how large the stream is (`common/bounds_safety.h`).
 - **Dictionary size:** the caller of `LzmaCompress` chooses it.
 
 ## xz

@@ -1,7 +1,7 @@
 # Formats of AMI
 
-Formats of AMI's firmware, Aptio. All of them describe parts of the image. Only the Aptio capsule header copy leads to
-another one: its map of the signed areas is an AMI ROM layout, or a hashed ROM layout in newer images.
+Formats of AMI's firmware, Aptio. Only the Aptio capsule header copy leads to another one: its map of the signed
+areas is an AMI ROM layout, or a hashed ROM layout in newer images.
 
 ## Formats
 

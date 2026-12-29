@@ -49,8 +49,9 @@ Unknown: 1Dh
 
 ## How it is found
 
-By the names of the first two areas, `_IBB` and `_DXE`, at any offset of a raw area. The offsets have to be multiples
-of 1000h, the data of the areas have to stand behind the table in order, and the table needs its end.
+By the names of the first two areas, `_IBB` and `_DXE`, at any offset of a raw area. The offsets in the flash have
+to be multiples of 1000h, the data of the areas have to stand behind the table in order, and the table needs its
+end.
 
 ## What is verified
 

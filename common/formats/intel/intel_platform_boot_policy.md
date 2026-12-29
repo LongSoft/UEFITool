@@ -66,4 +66,4 @@ item there.
 
 ## For the image builder
 
-The FIT has the address of the policy, so it can only move together with its entry there.
+The entry of the FIT has the address of the policy, so the policy stays in its place.

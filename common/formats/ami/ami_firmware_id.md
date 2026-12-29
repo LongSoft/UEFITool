@@ -67,7 +67,7 @@ size:
 - **ACPI IDs:** the number of a sign-on string, which is always FFFFh, the ID of the OEM in 6 characters, and the OEM's ID of
   the tables in 8.
 - **License:** the size of the data in 4 bytes, always 49, and the data of Microsoft's MSDM table, which end with a
-  Windows product key of 29 characters. Without a key, all bytes are FFh.
+  Windows product key of 29 characters. Without a key, all bytes behind the size are FFh.
 
 ## How it is found
 

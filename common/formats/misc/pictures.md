@@ -143,7 +143,7 @@ Compression: lossy
 - **WebP:** by `RIFF` at any offset, with `WEBP` behind the size. The chunks have to fill the size exactly, the
   first one has to be one of the three with the dimensions, and there have to be pixels.
 
-What was read of a JPEG, GIF or WebP picture without an end isn't read again for another one in it.
+What was read of a JPEG, PNG, GIF or WebP picture without an end isn't read again for another one in it.
 
 ## What is verified
 

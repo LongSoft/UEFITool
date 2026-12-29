@@ -1,7 +1,7 @@
 # HP signatures
 
-The RSA signatures of HP's business PCs, which other blocks of the flash hold. They share the key and the way they
-are verified:
+The RSA signatures of HP's PCs, which other blocks of the flash hold. They share the way they are verified, and
+all but the last ones share the key:
 
 - in newer firmware, the [signature page](hp_signature_page.md) of the main volume and the [boot
   block](hp_boot_block.md);

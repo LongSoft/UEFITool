@@ -116,6 +116,6 @@ the data of the section. The section then has a message that the size in its hea
 ## Splitting it again
 
 Changed data is split like the container it was joined from: into pieces of the same kinds and sizes, with the same
-table of opcodes. Only the two streams of each piece of code have other sizes when other instructions stand in it.
-The sum of both is the size of the piece, so the container keeps its size. Data that has another size, or whose last
-instruction goes on behind the end of a piece, can't be split.
+table of opcodes. Only the two streams of the code have other sizes when other instructions stand in it. The sum of
+both is the size of the joined code, so the container keeps its size. Data that has another size, or whose last
+instruction goes on behind the end of the code, can't be split.

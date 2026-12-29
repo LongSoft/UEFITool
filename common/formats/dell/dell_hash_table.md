@@ -80,6 +80,8 @@ of the ME, which the record names.
 | DELL-002 | the image has other data in a range of the ME than the table was made for |
 | DELL-003 | the data of a range of the BIOS changed |
 
+DELL-001 is about its [signature](dell_signature.md).
+
 ## Decisions
 
 - **A wrong hash of an ME range is only a warning**, because an image can have another version of the ME. These ranges

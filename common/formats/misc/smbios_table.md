@@ -76,7 +76,7 @@ None.
 
 ## Not done yet
 
-The fields of the structures aren't shown.
+Nothing.
 
 ## Not known
 

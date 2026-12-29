@@ -48,5 +48,5 @@ Nothing.
 
 ## Changing it
 
-Nothing covers the keys but the checksum of the file. With another key, the firmware takes updates signed with that one
-and refuses the vendor's, unless something else in the image protects the file.
+Nothing covers the key but the checksum of the file. With another one, the firmware takes updates signed with that
+one and refuses the vendor's, unless something else in the image protects the file.

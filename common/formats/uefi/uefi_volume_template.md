@@ -24,7 +24,7 @@ Raw section              Section            Raw
   NVRAM volume template  Volume template
 ```
 
-Its info, after the zero vector:
+Its info, without the zero vector behind the volume size:
 
 ```
 Volume size: 160000h (1441792)

@@ -91,6 +91,7 @@ The RSA signatures come in these forms:
 | first | 2048 bits | PKCS #1 v1.5 | SHA-256 | `controllerSignatureValid` |
 | first | 3072 bits | PSS | SHA-384 | `controllerSignatureValid` |
 | last | 2048 or 3072 bits | PSS | SHA-256 | `controllerPssSignatureValid` |
+| last | 2048 bits | PKCS #1 v1.5 | SHA-256 | `controllerSignatureValid`, with key and signature turned around |
 
 ## Messages
 
@@ -103,7 +104,7 @@ The formats share the letters CTRL. `messages.md` lists the numbers.
 - **The item records what its hashes and signatures cover,** with their own place, through `addHash` and `addSignature`.
   Bytes that none of them covers, such as a type in front of the key, leave the item covered in part. ITE firmware has
   no such record, because what its signature covers isn't known.
-- **The public keys are kept for HP's range tables**, which are signed with the key of the controller.
+- **The public keys are kept for HP's range and hash tables**, which are signed with the key of the controller.
 
 ## Not done yet
 

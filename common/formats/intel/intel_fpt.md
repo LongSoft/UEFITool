@@ -19,8 +19,8 @@ as MFS, and others. It also starts the data partition of IFWI layouts, and newer
 ## Where it is
 
 - At the start of an ME region without an IFWI layout, and of the update images of ME 8 and later.
-- At the start of the data partition of an IFWI 1.6 or 1.7 layout. With the redundancy flag of IFWI 1.7, a
-  backup of the table follows it.
+- At the start of the data partition of an IFWI 1.6 or 1.7 layout, and of some boot partitions of IFWI 1.7. With
+  the redundancy flag of IFWI 1.7, a backup of the table follows it.
 - In the brute-force mode, wherever a table that checks out is found.
 
 ## Example

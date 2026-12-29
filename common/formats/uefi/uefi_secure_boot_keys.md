@@ -5,8 +5,8 @@ as files and writes them when Secure Boot is set up, and an image read from a bo
 
 - **Code:** `uefi_secure_boot_keys.h` has the structures and constants, `uefi_secure_boot_keys.cpp` the parser,
   `uefi_secure_boot_keys_tests.cpp` the tests. The test signature is made with a key that was thrown away.
-- **Items:** one item for a file with keys and one for each signature list. A certificate alone in a raw section is an
-  item too.
+- **Items:** one item for a file with keys and one for each signature list. A certificate alone in a raw section
+  or a raw file is an item too.
 
 | Item type | Subtype | Shown as |
 |-----------|---------|----------|

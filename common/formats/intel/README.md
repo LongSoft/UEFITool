@@ -6,7 +6,8 @@ Formats of Intel's platforms.
 
 - An [Intel image](intel_image.md) starts with a [flash descriptor](intel_flash_descriptor.md), which places its
   regions. The BIOS region holds the volumes, and the ME region the firmware of the ME.
-- The [FIT](intel_fit.md) leads to the microcode, the startup ACM, the manifests of Boot Guard and the FSP boot manifest.
+- The [FIT](intel_fit.md) leads to the [microcode](intel_microcode.md), with an entry for each update, the startup
+  ACM, the manifests of Boot Guard and the FSP boot manifest.
 - The [FSP boot manifest](intel_fsp.md) covers what the ranges of a Boot Policy leave out, and ends with a [key
   signature](intel_key_signature.md), as the manifests of Boot Guard do.
 - The [BIOS info table](intel_bios_info.md) says where the manifests of Boot Guard and the microcode are, as the
@@ -18,7 +19,6 @@ Formats of Intel's platforms.
   [key manifest](intel_key_manifest.md) is its next part, and can have the hash of the root key of PFR too. The [boot
   policy](intel_boot_policy.md) ends it. Platforms without a chipset read the hash that starts the chain from a
   [Platform Boot Policy](intel_platform_boot_policy.md) instead of fuses.
-- [Microcode](intel_microcode.md) is found by the FIT, which has an entry for each update.
 - A video BIOS, which is an [option ROM](../uefi/uefi_option_rom.md), holds a [video BIOS table](intel_vbt.md) too.
 - An ME region starts with a [partition table](intel_fpt.md) or an [IFWI layout](intel_ifwi.md), whose data
   partition starts with a partition table and whose boot partitions with a [BPDT](intel_bpdt.md). The partitions of

@@ -5,10 +5,10 @@ the flash chips, and say which master (BIOS, ME, GbE, EC and others) may read an
 that follow set up the chipset and the processor before they start, and the VSCC table lists the flash chips the
 board can have.
 
-- **Code:** `intel_flash_descriptor.h` has the structures, `intel_flash_descriptor.cpp` reads the descriptor
-  and builds the info of the descriptor region and the counts in the image's info, and
-  `intel_flash_descriptor_tests.cpp` has the tests. The parser of [Intel images](intel_image.md) places the
-  regions by the descriptor and adds the items.
+- **Code:** `intel_flash_descriptor.h` has the structures, `intel_flash_descriptor.cpp` reads the descriptor,
+  builds the info of the descriptor region and the counts in the image's info, and adds the parts of the 16 KB
+  layout, and `intel_flash_descriptor_tests.cpp` has the tests. The parser of [Intel images](intel_image.md)
+  places the regions by the descriptor and adds their items.
 - **Items:** the descriptor region, region 0 of the image. In the 16 KB layout of Meteor Lake and later, it holds
   the descriptor, two backup slots and spare space as items of their own.
 

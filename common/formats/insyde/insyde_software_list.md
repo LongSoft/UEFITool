@@ -34,6 +34,8 @@ uSWID version: 3
 Compression algorithm: LZMA
 ```
 
+The sizes of the dictionary and of the unpacked list follow, if it can be unpacked.
+
 ## Layout
 
 | Offset | Structure | What |

@@ -6,7 +6,7 @@ settings they need.
 - **Code:** `coreboot_cbfs.h` has the structures with all their fields, `coreboot_cbfs.cpp` the parser,
   `coreboot_cbfs_tests.cpp` the tests.
 - **Items:** a file system with an item for each file. What is found in the data of a file is below it, unpacked first if
-  need be. A payload has an item for each of its segments.
+  need be. A payload has an item for each of its segments that has data.
 
 | Item type | Subtype | Shown as |
 |-----------|---------|----------|

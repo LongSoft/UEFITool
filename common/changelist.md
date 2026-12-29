@@ -29,9 +29,9 @@ same. A list that begins with `{` is read as one.
 |---|---|
 | `replace` item file | Replaces all of the item, with its header |
 | `replace` item `body` file | Replaces only what is behind the header |
-| `insert before` item file, `insert after` item file | Puts a new file or section next to the item, where it stays when files get another order for lack of room, or a microcode update next to another one |
-| `insert into` item file | Puts a new file into a volume, or a new section behind the last one of a file |
-| `remove` item | Removes a file, a section or a microcode update |
+| `insert before` item file, `insert after` item file | Puts a new file or section next to the item, where it stays when files get another order for lack of room, or a microcode update of Intel next to another one |
+| `insert into` item file | Puts a new file into a volume, or a new section behind the last one of a file or section |
+| `remove` item | Removes a file, a section or a microcode update of Intel |
 | `keep` item | Keeps the item in its place, whatever moves around it |
 | `image` SHA-256 | Says which image the list is for. It changes no other one |
 | GUID type patches | Changes bytes of a section |
@@ -47,10 +47,11 @@ same. A list that begins with `{` is read as one.
 
 ## Saved lists
 
-A saved list names the files its changes were made from. New data that no such file holds any more, such as that of a
-patched section or of a file that was changed since, goes into a file of its own beside the list. For `changes.txt`
-these are `changes.txt.1.bin`, `changes.txt.2.bin` and so on. They are parts of the list, so they have to be kept, and
-moved, together with it. A file that is there already stays as it is, and the next number is taken.
+A saved list names the files its changes were made from. New data that no such file holds any more, such as that of
+a patched section or of a file that was changed since, goes into a file of its own beside the list. For
+`changes.txt` these are `changes.txt.1.bin`, `changes.txt.2.bin` and so on. They are parts of the list, so they
+have to be kept, and moved, together with it. A file that is there already stays as it is: with the same data it is
+used, and otherwise the next number is taken.
 
 ## Items
 

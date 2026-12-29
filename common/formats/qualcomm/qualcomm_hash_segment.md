@@ -98,7 +98,7 @@ header as it is.
 - **A last certificate that another one issued** counts as valid, as the device takes the last one for the root. The info says that the
   root certificate isn't in the file, and calls the hash the one of the last certificate.
 - **The record of a signature** is invalid too if only the certificates are, also when the signature itself can't be verified.
-- **At most 64 files** of an image are verified, as each takes several signatures.
+- **The signatures of at most 64 files** of an image are verified, as each has several.
 - **Serial numbers** can bind an image to single devices. The info says how many there are, but doesn't show them.
 
 ## Not known

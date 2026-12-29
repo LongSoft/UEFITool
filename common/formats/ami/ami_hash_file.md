@@ -65,7 +65,7 @@ second address is 0 or above the first.
 
 The hash of each range of the first `MAX_VERIFIED_HASH_FILES` (64) hash files of an image, those of Phoenix included,
 once the addresses of the image are known. The ranges of version 3 are hashed together. A range
-whose address and size are 0 or FFFFFFFFh isn't used.
+with the size 0 or FFFFFFFFh, or with the address FFFFFFFFh, isn't used.
 
 A range of version 1 or 2 that lies only partly in the image is not verified, and the part that is there is marked as
 such. If no part of it is there, the hash is listed without a range.
@@ -96,7 +96,7 @@ The numbers are listed in `../../messages.md`, as all formats with protected ran
   that is longer than its volume, and it isn't known what was hashed. A valid hash over such a range counts.
 - **A hash of version 2 that only a signed [hashed ROM layout](ami_hashed_rom_layout.md) in its range makes wrong is no
   error.** The layout went into the range after the hash was made, and its own hashes prove all the rest of the range. The
-  info of the hash file says so, and the hash gets no record.
+  info of the hash file says so, and the hash counts as not verified.
 - **A wrong hash of version 1 says where the files of the volume end**, if that isn't the end of the range. Such a volume was
   changed after the hash was made.
 

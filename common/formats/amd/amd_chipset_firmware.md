@@ -20,7 +20,7 @@ They share nothing but the place they come from.
 
 ## Where it is
 
-- **IMC:** in AMD images at a multiple of 1000h. The embedded firmware table has its address.
+- **IMC:** in AMD images at a multiple of 1000h. The embedded firmware structure has its address.
 - **xHCI:** in AMD images, in the ROM hole files of AMI firmware, and in compressed sections.
 - **Promontory:** in AMD images, and in the file of a PSP directory for the chipset's firmware.
 
@@ -54,7 +54,8 @@ Checksum: 00B891DCh, valid
 `AMD_XHCI_CODE_OFFSET` (10h) bytes behind the start of the signature. Some chipsets have another part in front, of
 `AMD_XHCI_FIRST_PART_SIZE` (8000h) bytes.
 
-**Promontory** firmware is `AMD_PROMONTORY_HEADER` and the code:
+**Promontory** firmware starts with `AMD_PROMONTORY_HEADER`. The code begins at 0Ch, behind the checksum, so the
+other fields of the header lie in it. The larger form has 40h more bytes behind the code:
 
 | Size | Size of the code |
 |------|------------------|
@@ -90,5 +91,5 @@ Whether the xHCI firmware has a checksum, and what its first part does.
 
 ## For the image builder
 
-Changed IMC or Promontory firmware needs a new checksum. The embedded firmware table has the addresses of the firmware for
-older chipsets, so it can't move without it.
+Changed IMC or Promontory firmware needs a new checksum. The embedded firmware structure has the addresses of the
+firmware for older chipsets, so it can't move without it.

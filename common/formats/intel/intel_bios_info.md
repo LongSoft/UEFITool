@@ -69,8 +69,9 @@ the BIOS itself all have type 7, and the attributes tell them apart:
 | 10h | `BIOS_INFO_MICROCODE_WHOLE_REGION` | for type 1: all microcode updates together, not a single one |
 | 20h | `BIOS_INFO_NON_IBB` | a part that doesn't belong to the IBB, such as an ACM |
 
-Without any of these bits, a part of type 7 belongs to the IBB. With only the last one it is "Unknown". An entry with zeros only is unused, and its info
-says "Type: 00h (unused)". One without an address is a part that this BIOS doesn't have.
+Without any of these bits, a part of type 7 belongs to the IBB. With only the last one it is "Unknown". An entry
+with zeros only is unused, and its info says "Type: 00h (unused)". One without an address is a part that this BIOS
+doesn't have.
 
 ## How it is found
 
@@ -89,8 +90,9 @@ None.
 
 ## Decisions
 
-- **Split only here:** no other parser looks for data in the code of an executable. This one does, because the
-  signature together with the layout leaves no doubt. The parts of the executable around the table are paddings.
+- **Split in few cases only:** besides this table, only the FIT and AMD microcode are looked for in an executable.
+  The signature together with the layout leaves no doubt. The parts of the executable around the table are
+  paddings.
 - **The FIT next to it:** in some images the FIT lies in the same executable. It becomes an item there too, whether
   or not the FIT pointer leads to it.
 - **No message for an address outside of the image:** a file with a part of the flash is enough for that.
@@ -105,6 +107,7 @@ Nothing.
 
 ## For the image builder
 
-- The address of every entry is a reference (`REFERENCE_RECORD`), so a part that moves changes its entry.
-- The size of an entry changes with its part too.
+- The address of every entry that has one is a reference (`REFERENCE_RECORD`), so the part it leads to stays in its
+  place.
+- The builder doesn't change the size in an entry when its part gets another size.
 - The table lies inside of an executable, so a changed entry changes the hashes over the volume of that module.

@@ -67,8 +67,7 @@ Every record begins with its index, its type and its size. An empty record ends 
 
 The record with the key isn't a part of the block. Most images have it in the freeform file
 B35EB1FD-8A32-4EDA-887E-08EBC94C5C00, others in another file, or 200h bytes behind the start of the block of the kind
-`BBLK`. The key seems to belong to
-the model, and not to the version of its firmware.
+`BBLK`. The key seems to belong to the model, and not to the version of its firmware.
 
 ## How it is found
 
@@ -86,9 +85,10 @@ the size that belongs to it.
   gives the SHA-1 of these bytes behind zeros. All numbers are big-endian. The key is looked for in the whole image by
   the bytes around it, and all that are found are tried.
 
-A hash that fits nothing is "not verified" and listed without a range, and it gets no message. Only a wrong hash of the
-version is "invalid". So is a signature that opens to the hash of other data. One that no key in the image opens is "not
-verified", as some images hold a key that opens none of their signatures.
+A hash that fits nothing is "not verified" and gets no message. The one of a range is then listed without a range,
+and the one of a microcode update isn't listed. Only a wrong hash of the version is "invalid". So is a signature
+that opens to the hash of other data. One that no key in the image opens is "not verified", as some images hold a
+key that opens none of their signatures.
 
 ## Messages
 
