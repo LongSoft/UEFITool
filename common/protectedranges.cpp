@@ -517,6 +517,33 @@ USTATUS checkProtectedRanges(ParserContext & context, const UModelIndex & index)
     return U_SUCCESS;
 }
 
+// The mechanism of a range that is given by address, or 0
+static UINT8 mechanismOf(const UINT8 type)
+{
+    switch (type) {
+        case PROTECTED_RANGE_INTEL_BOOT_GUARD_IBB:       return IntegrityMechanisms::BootGuardIbb;
+        case PROTECTED_RANGE_INTEL_BOOT_GUARD_POST_IBB:  return IntegrityMechanisms::BootGuardPostIbb;
+        case PROTECTED_RANGE_INTEL_BOOT_GUARD_BSIS:      return IntegrityMechanisms::BootGuardBsis;
+        case PROTECTED_RANGE_VENDOR_HASH_MICROSOFT_PMDA: return IntegrityMechanisms::MicrosoftPmda;
+        case PROTECTED_RANGE_VENDOR_HASH_INSYDE:         return IntegrityMechanisms::Insyde;
+    }
+    return hashFileMechanism(type);
+}
+
+// Records ranges without a place as hashes that don't say what they cover, one for all segments of an IBB set. The
+// hash of the OBB, which has no range, was recorded with its policy
+static void keepUnplacedRanges(ParserContext & context, const std::vector<PROTECTED_RANGE> & ranges)
+{
+    std::set<std::pair<const void*, UINT8>> ibbSets;
+    for (size_t i = 0; i < ranges.size(); i++) {
+        const std::pair<const void*, UINT8> ibbSet(ranges[i].Source.internalPointer(), ranges[i].IbbSet);
+        const UINT8 mechanism = mechanismOf(ranges[i].Type);
+        if (mechanism == 0 || (mechanism == IntegrityMechanisms::BootGuardIbb && !ibbSets.insert(ibbSet).second))
+            continue;
+        keepUnplacedHash(context, ranges[i], mechanism);
+    }
+}
+
 // Without an uncompressed volume top file, only the banks of an AMD image are mapped, and ranges given by address
 // anywhere else can't be found. Those of Phoenix count from the start of their flash image, and the AMI v1 one is
 // the DXE volume, so they need no addresses
@@ -524,19 +551,23 @@ void checkUnmappedProtectedRanges(ParserContext & context, const UModelIndex & i
 {
     std::vector<PROTECTED_RANGE> & protectedRanges = context.protectedRanges;
     std::vector<PROTECTED_RANGE> found;
+    std::vector<PROTECTED_RANGE> others;
     for (size_t i = 0; i < protectedRanges.size(); i++) {
         const UINT8 type = protectedRanges[i].Type;
         if (type == PROTECTED_RANGE_VENDOR_HASH_PHOENIX
             || type == PROTECTED_RANGE_VENDOR_HASH_AMI_V1
             || rangeAddressDiff(context, protectedRanges[i]) < ADDRESS_SPACE_SIZE)
             found.push_back(protectedRanges[i]);
+        else
+            others.push_back(protectedRanges[i]);
     }
-    if (found.size() != protectedRanges.size())
+    keepUnplacedRanges(context, others);
+    if (!others.empty())
         context.msgWarning(
             ProtectedRangeMessages::WithoutVolumeTopFile,
             usprintf("Protected ranges given by address (%u) can't be verified, as no volume top file maps the "
                      "image",
-                     (UINT32)(protectedRanges.size() - found.size())),
+                     (UINT32)others.size()),
             index);
     protectedRanges.swap(found);
     checkProtectedRanges(context, index);

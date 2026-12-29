@@ -451,12 +451,15 @@ TEST_CASE(
         CHECK(hasMessage(parser, "Protected ranges given by address (2) can't be verified") == (amd == 0));
         const UModelIndex hashFile = model.index(1, 0, firstItem(model, Types::Volume));
         const std::vector<INTEGRITY_RECORD> integrity = integrityOf(model, model.index(0, 0, hashFile));
-        const int integrityCount = amd ? 2 : 0;
-        REQUIRE(integrity.size() == integrityCount);
+        REQUIRE(integrity.size() == 2);
         if (amd) {
             CHECK(integrity[0].offset == 0x30060);
             CHECK(integrity[0].result == IntegrityResults::Valid);
             CHECK(integrity[1].result == IntegrityResults::Invalid);
+        }
+        for (size_t i = 0; amd == 0 && i < 2; i++) {
+            CHECK(integrity[i].size == 0);
+            CHECK(integrity[i].result == IntegrityResults::NotVerified);
         }
         CHECK(ParserInvariants(&model).verify(image).empty());
     }

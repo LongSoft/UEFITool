@@ -79,6 +79,65 @@ TEST_CASE("Ranges that are too large to be joined are said to be too much to has
     CHECK(context.getMessages()[0].number == ProtectedRangeMessages::TooMuchToHash);
 }
 
+TEST_CASE("Ranges of an image without addresses are recorded as hashes that don't say what they cover")
+{
+    TreeModel model;
+    ParserContext context(&model);
+    const UByteArray image(0x1000, '\x5A');
+    context.reset(image);
+    context.openedImage = image;
+    const UModelIndex root = model.addItem(0, Types::Image, Subtypes::UefiImage, UString("image"), UString(),
+                                           UString(), UByteArray(), image, UByteArray(), UModelIndex());
+    const struct {
+        UINT8 type;
+        UINT8 set;
+        UINT16 algorithm;
+        UINT8 mechanism; // Of its record, or 0 if it shares one or got it before
+    } ranges[] = {
+        { PROTECTED_RANGE_INTEL_BOOT_GUARD_IBB, 0, TCG_HASH_ALGORITHM_ID_SHA256,
+          IntegrityMechanisms::BootGuardIbb },
+        { PROTECTED_RANGE_INTEL_BOOT_GUARD_IBB, 0, TCG_HASH_ALGORITHM_ID_SHA256, 0 },
+        { PROTECTED_RANGE_INTEL_BOOT_GUARD_IBB, 1, TCG_HASH_ALGORITHM_ID_SHA256,
+          IntegrityMechanisms::BootGuardIbb },
+        { PROTECTED_RANGE_INTEL_BOOT_GUARD_POST_IBB, 0, TCG_HASH_ALGORITHM_ID_SHA384,
+          IntegrityMechanisms::BootGuardPostIbb },
+        { PROTECTED_RANGE_INTEL_BOOT_GUARD_OBB, 0, TCG_HASH_ALGORITHM_ID_SHA256, 0 },
+        { PROTECTED_RANGE_INTEL_BOOT_GUARD_BSIS, 0, TCG_HASH_ALGORITHM_ID_SHA256,
+          IntegrityMechanisms::BootGuardBsis },
+        { PROTECTED_RANGE_VENDOR_HASH_MICROSOFT_PMDA, 0, TCG_HASH_ALGORITHM_ID_SHA256,
+          IntegrityMechanisms::MicrosoftPmda },
+        { PROTECTED_RANGE_VENDOR_HASH_INSYDE, 0, TCG_HASH_ALGORITHM_ID_SHA256, IntegrityMechanisms::Insyde },
+        { PROTECTED_RANGE_VENDOR_HASH_AMI_V2, 0, TCG_HASH_ALGORITHM_ID_SHA256, IntegrityMechanisms::AmiV2 },
+        { PROTECTED_RANGE_VENDOR_HASH_AMI_V3, 0, TCG_HASH_ALGORITHM_ID_SHA256, IntegrityMechanisms::AmiV3 },
+    };
+    const size_t count = sizeof(ranges) / sizeof(ranges[0]);
+    std::vector<UINT8> expected;
+    for (size_t i = 0; i < count; i++) {
+        PROTECTED_RANGE range = { };
+        range.Type = ranges[i].type;
+        range.IbbSet = ranges[i].set;
+        range.AlgorithmId = ranges[i].algorithm;
+        range.Source = root;
+        range.Offset = 0xFFFFF000;
+        range.Size = 0x100;
+        context.protectedRanges.push_back(range);
+        if (ranges[i].mechanism != 0)
+            expected.push_back(ranges[i].mechanism);
+    }
+    checkUnmappedProtectedRanges(context, root);
+    const std::vector<INTEGRITY_RECORD> records = integrityOf(model, root);
+    REQUIRE(records.size() == expected.size());
+    for (size_t i = 0; i < records.size(); i++) {
+        CAPTURE(i);
+        CHECK(records[i].mechanism == expected[i]);
+        CHECK(records[i].result == IntegrityResults::NotVerified);
+        CHECK(records[i].size == 0);
+        CHECK(records[i].group == records[0].group + i);
+    }
+    CHECK(records[2].algorithm == TCG_HASH_ALGORITHM_ID_SHA384);
+    CHECK(model.coverage(root) == ItemCoverage::None);
+}
+
 TEST_CASE("A protected range outside of the image is named by its addresses")
 {
     const struct {
