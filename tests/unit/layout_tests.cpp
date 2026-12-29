@@ -258,6 +258,39 @@ TEST_CASE("Items that may pass and still don't fit say what is missing at the en
     CHECK(layout.missingAtEnd == 0x148);
 }
 
+TEST_CASE("Thousands of items with room between them are placed without trying every way to do it")
+{
+    // Each has room for a pad file of another size behind it, and the first one gets larger by half of all room
+    std::vector<LayoutItem> items;
+    UINT32 offset = 0x48;
+    UINT32 room = 0;
+    for (UINT32 i = 0; i < 6000; i++) {
+        const UINT32 size = 32 + 8 * (i % 3);
+        items.push_back(itemAt(offset, size));
+        const UINT32 gap = 24 + 8 * (i % 5);
+        offset += size + gap;
+        room += gap;
+    }
+    const LayoutRules rules = { 0x48, offset, 8, 24 };
+    items[0].size += room / 2 / 8 * 8;
+    const std::vector<UINT32> places = placesOf(items, rules);
+    REQUIRE(places.size() == items.size());
+    size_t moved = 0;
+    for (size_t i = 1; i < places.size(); i++) {
+        const UINT32 end = places[i - 1] + items[i - 1].size;
+        if (places[i] < end || (places[i] != end && places[i] < end + 24))
+            FAIL_CHECK("no room in front of item " << i);
+        moved += places[i] != items[i].offset;
+    }
+    CHECK(moved == 2999);
+
+    // All room is needed
+    items[0].size = 32 + room;
+    CHECK(placesOf(items, rules).size() == items.size());
+    items[0].size += 8;
+    CHECK(placeItems(items, rules).offsets.empty());
+}
+
 TEST_CASE("Too many items for the search are placed like without passing")
 {
     std::vector<LayoutItem> items;

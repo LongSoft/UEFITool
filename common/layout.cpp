@@ -105,6 +105,9 @@ static bool isBetter(const Placement & left, const Placement & right)
     return left.moved != right.moved ? left.moved < right.moved : left.position < right.position;
 }
 
+// How many ways to place the items up to one of them are kept. In real volumes there are fewer
+static const size_t MOST_PLACEMENTS = 256;
+
 // Leaves out a placement when another one moves no more items and leaves all the room that this one does: it
 // ends at the same position, or so far in front of it that a pad file fits between them
 static void keepBest(Placements & placements, const LayoutRules & rules)
@@ -119,6 +122,11 @@ static void keepBest(Placements & placements, const LayoutRules & rules)
         if (!isWorse)
             best.push_back(placements[i]);
     }
+    // A later item can do without the ones in the middle most easily: the first ones move the fewest items, and
+    // the last ones leave the most room
+    if (best.size() > MOST_PLACEMENTS)
+        best.erase(best.begin() + (std::ptrdiff_t)MOST_PLACEMENTS / 2,
+                   best.end() - (std::ptrdiff_t)MOST_PLACEMENTS / 2);
     placements.swap(best);
 }
 
