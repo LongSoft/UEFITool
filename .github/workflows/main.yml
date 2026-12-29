@@ -652,14 +652,14 @@ jobs:
       JOB_TYPE: COVERITY
     needs: check_coverity_quota
     if: needs.check_coverity_quota.outputs.permitted == 'true'
-    name: Coverity Static Analysis (shared Qt 6.5.0)
+    name: Coverity Static Analysis (shared Qt 6.12.1)
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6
       - name: Install Qt
         uses: jurplel/install-qt-action@v4.3.1
         with:
-          version: '6.5.0'
+          version: '6.12.1'
           host: 'linux'
           target: 'desktop'
       - name: Create build directory
