@@ -250,7 +250,7 @@ struct ParserContext : public MessageSource {
     size_t messageCount() const { return messagesVector.size(); }
     void dropMessagesAfter(const size_t count) { messagesVector.resize(count); }
     // Takes over a message of another context for the same tree
-    void addMessage(const Message & message) { messagesVector.push_back(message); }
+    using MessageSource::addMessage;
 
     // Tells the caller of the parse how far into the image the first pass has got, at an item it reached. The
     // class that runs the parse sets the hook; a context without one, such as a scratch one, reports nothing

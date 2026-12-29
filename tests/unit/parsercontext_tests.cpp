@@ -307,4 +307,29 @@ TEST_CASE("The brute-force search finds no more items than an image may have")
         }
     }
 }
+
+TEST_CASE("Messages behind the last one an image may have are left out, and the last one says so")
+{
+    TreeModel model;
+    ParserContext context(&model);
+    const Message ready = { MessageLevels::Info, RawAreaMessages::TooMuchPackedData, UString("ready"),
+                            UModelIndex() };
+    for (size_t i = 0; i < MAX_MESSAGES; i++)
+        context.msgInfo(RawAreaMessages::TooMuchPackedData, UString("one"));
+    REQUIRE(context.getMessages().size() == MAX_MESSAGES);
+    CHECK(str(context.getMessages().back().text) == "one");
+    for (int i = 0; i < 3; i++) {
+        context.msgError(RawAreaMessages::TooMuchPackedData, UString("more"));
+        context.addMessage(ready);
+        REQUIRE(context.getMessages().size() == MAX_MESSAGES + 1);
+        CHECK(context.getMessages().back().number == ImageMessages::TooManyMessages);
+        CHECK(context.getMessages().back().level == MessageLevels::Warning);
+        CHECK(str(context.getMessages().back().text) == "Too many messages, the rest is left out");
+    }
+
+    // Those of a probe make room again
+    context.dropMessagesAfter(2);
+    context.addMessage(ready);
+    CHECK(str(context.getMessages().back().text) == "ready");
+}
 }

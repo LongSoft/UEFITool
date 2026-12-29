@@ -100,6 +100,18 @@ UString messageNumberToUString(const UINT32 number)
     return usprintf("?-%u", number);
 }
 
+void MessageSource::addMessage(const Message & message)
+{
+    if (messagesVector.size() < MAX_MESSAGES) {
+        messagesVector.push_back(message);
+        return;
+    }
+    const Message last = { MessageLevels::Warning, ImageMessages::TooManyMessages,
+                           UString("Too many messages, the rest is left out"), UModelIndex() };
+    if (messagesVector.size() == MAX_MESSAGES)
+        messagesVector.push_back(last);
+}
+
 UString messageToUString(const TreeModel* model, const Message & message)
 {
     UString line = messageLevelToUString(message.level) + UString(" ") + messageNumberToUString(message.number);

@@ -126,6 +126,7 @@ enum ImageMessage {
     HashesNotSigned = MessageFormats::Image + 14,
     SampleWanted = MessageFormats::Image + 15,
     TooManyItems = MessageFormats::Image + 16,
+    TooManyMessages = MessageFormats::Image + 17,
 };
 }
 
@@ -543,6 +544,9 @@ UString messageNumberToUString(const UINT32 number);
 // message is about. An item in unpacked data has none, so there it is "inside" and the base of the packed item
 UString messageToUString(const TreeModel* model, const Message & message);
 
+// Real images have a few hundred messages at most, and a window has a line for each of them
+#define MAX_MESSAGES 10000
+
 // A class that keeps messages
 class MessageSource {
 public:
@@ -552,24 +556,27 @@ public:
 protected:
     void msgInfo(const UINT32 number, const UString & text, const UModelIndex & index = UModelIndex())
     {
-        addMessage(MessageLevels::Info, number, text, index);
+        addNew(MessageLevels::Info, number, text, index);
     }
     void msgWarning(const UINT32 number, const UString & text, const UModelIndex & index = UModelIndex())
     {
-        addMessage(MessageLevels::Warning, number, text, index);
+        addNew(MessageLevels::Warning, number, text, index);
     }
     void msgError(const UINT32 number, const UString & text, const UModelIndex & index = UModelIndex())
     {
-        addMessage(MessageLevels::Error, number, text, index);
+        addNew(MessageLevels::Error, number, text, index);
     }
+
+    // The last message says that others are left out
+    void addMessage(const Message & message);
 
     std::vector<Message> messagesVector;
 
 private:
-    void addMessage(const UINT8 level, const UINT32 number, const UString & text, const UModelIndex & index)
+    void addNew(const UINT8 level, const UINT32 number, const UString & text, const UModelIndex & index)
     {
         const Message message = { level, number, text, index };
-        messagesVector.push_back(message);
+        addMessage(message);
     }
 };
 

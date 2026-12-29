@@ -111,6 +111,7 @@ The GUI shows the level and the number, and a double click leads to the item.
 | IMG-014 | warning | ... volumes with executables are protected only by hashes that no known signature covers, the first at base ...h |
 | IMG-015 | info | This image has microcode for a processor that UEFITool doesn't know yet (CPUID ...h), or This looks like a dump of a Xeon 6 board that has been in use, and UEFITool hasn't been tested with one yet. Nothing is wrong with it, but it would help as a sample ... |
 | IMG-016 | warning | Too many items, the rest isn't parsed |
+| IMG-017 | warning | Too many messages, the rest is left out |
 
 IMG-009 comes only for images that have hashes or signatures over other volumes with executables. It counts the
 executables that the firmware runs itself, and leaves out copies of covered volumes. A check that UEFITool doesn't know can
