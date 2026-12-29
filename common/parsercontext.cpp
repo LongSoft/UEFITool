@@ -43,6 +43,7 @@ void ParserContext::reset(const UByteArray & image)
     itemsStopped = false;
     rangeHashingStopped = false;
     rowBudget = MAX_LISTED_ROWS;
+    pspProbeBudget = MAX_PROBED_PSP_ENTRIES;
     verifiedAcms = 0;
     verifiedSignatures = 0;
     verifiedHashFiles = 0;

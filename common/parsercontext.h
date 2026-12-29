@@ -172,6 +172,8 @@ enum {
 // Real images have fewer than twenty thousand items
 #define MAX_ITEMS 250000
 
+#define MAX_PROBED_PSP_ENTRIES 250000 // Real images have a few hundred, each read by several probes
+
 // Malformed images can nest volumes, raw areas and sections deep enough to overflow the stack, while real images
 // are about 20 levels deep, so parsing stops well before the stack can run out
 #define FFS_PARSER_MAX_NESTING_LEVEL 64
@@ -206,6 +208,7 @@ struct ParserContext : public MessageSource {
           unpackingStopped(false),
           rangeHashingStopped(false),
           rowBudget(MAX_LISTED_ROWS),
+          pspProbeBudget(MAX_PROBED_PSP_ENTRIES),
           verifiedAcms(0),
           verifiedSignatures(0),
           verifiedHashFiles(0),
@@ -306,6 +309,9 @@ struct ParserContext : public MessageSource {
     bool unpackingStopped;
     bool rangeHashingStopped; // By the same limit
     UINT32 rowBudget;         // The rows that the lists in the infos of one image can still have
+    // The entries of AMD directories that probes can still read. The tables a probe reads can overlap, those added
+    // to the tree can't
+    UINT32 pspProbeBudget;
     UINT32 verifiedAcms;      // Of one image, as each takes an RSA operation
     // Whether one more PKCS#7 signature or signed section of the image can be verified. An image chooses the keys
     // of these, and packed data can hold any number of them

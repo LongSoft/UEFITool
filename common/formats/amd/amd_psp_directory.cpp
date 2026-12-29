@@ -1207,6 +1207,13 @@ USTATUS pspParseDirectory(ParserContext & context, const UByteArray & amdImage, 
         return U_SUCCESS;
     if (probe)
         context.imageState.amd.probedRanges.push_back(std::make_pair(offset, (UINT64)offset + regionSize));
+    // The entries of one table can be the headers of those behind it, so a few tables can lead to very many
+    if (probe && numEntries > context.pspProbeBudget)
+        return U_SUCCESS;
+    if (probe)
+        context.pspProbeBudget -= numEntries;
+    else if (!context.hasRoomForItems(numEntries, tableIndex))
+        return U_SUCCESS;
 
     // The entry that leads to a level 2 directory is in the table of the level 1 directory
     UModelIndex firstTable;

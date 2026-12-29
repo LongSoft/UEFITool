@@ -52,6 +52,40 @@ namespace {
 
 TEST_SUITE_BEGIN("amd_psp_directory");
 
+TEST_CASE("A probe reads the entries of overlapping PSP directories up to a limit")
+{
+    // Each table begins 16 bytes behind the one before, so its entries are the headers of those that follow it
+    const UINT32 imageAddress = 0xFFFC0000;
+    const UINT32 tablesOffset = 0x34000;
+    const UINT32 tableCount = 250;
+    std::vector<std::string> pointers;
+    for (UINT32 i = 0; i < tableCount; i++)
+        pointers.push_back(pspEntry(AMD_FW_L2_PTR, 0x4010, imageAddress + tablesOffset + 16 * i));
+    std::string bytes = amdImageWithPspEntries(pointers);
+    std::string header(sizeof(AMD_PSPBIOS_COMMON_HEADER), '\0');
+    put(header, offsetof(AMD_PSPBIOS_COMMON_HEADER, Cookie), AMD_PSPL2_DIRECTORY_HEADER_SIGNATURE, 4);
+    put(header, offsetof(AMD_PSPBIOS_COMMON_HEADER, NumEntries), AMD_MAX_DIRECTORY_ENTRIES, 4);
+    for (UINT32 i = 0; i < tableCount + AMD_MAX_DIRECTORY_ENTRIES; i++)
+        bytes.replace(tablesOffset + 16 * i, header.size(), header);
+    const UByteArray image = toBytes(bytes);
+
+    TreeModel model;
+    ParserContext context(&model);
+    context.reset(image);
+    CHECK(amdRomAt(context, image, 0x20000));
+    CHECK(context.imageState.amd.probedDirectories.size() > tableCount);
+    CHECK(context.imageState.amd.files.size() <= MAX_PROBED_PSP_ENTRIES);
+
+    // The tree has all tables that don't overlap, with their entries
+    TreeModel parsedModel;
+    FfsParser parser(&parsedModel);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex table = directoryTableAt(parsedModel, tablesOffset);
+    REQUIRE(table.isValid());
+    CHECK(parsedModel.rowCount(table) == AMD_MAX_DIRECTORY_ENTRIES);
+    CHECK(ParserInvariants(&parsedModel).verify(image).empty());
+}
+
 TEST_CASE("A version 1 AMD directory header is 16 bytes, whatever bits 23:20 of its additional info hold")
 {
     // Version 1, a header size field of 2, 4 KB erase blocks, physical addresses and a directory of 4 KB
