@@ -22,8 +22,6 @@
 #include "../../utility.h"
 #include "intel_acm.h"
 
-#define BITS_PER_BYTE 8
-
 const BootGuardPart bootGuardModule = { "ACM", "ACM", 0 };
 const BootGuardPart bootGuardKeyManifest = { "Key Manifest", "Key manifest",
                                              IntegrityMechanisms::KeyManifestSignature };
@@ -41,7 +39,7 @@ void addBootGuardInfo(ParserContext & context, const UModelIndex & index, const 
 }
 
 // Only the first key of each part is kept: images have one ACM and one manifest of each kind, while a crafted FIT
-// can point thousands of entries at them. Anyone can sign manifests with a leaked key, and Boot Guard then lets
+// can point hundreds of entries at them. Anyone can sign manifests with a leaked key, and Boot Guard then lets
 // any firmware boot
 UString addBootGuardPublicKey(ParserContext & context, const BootGuardPart & part, const UByteArray & pem,
                               const UModelIndex & index)
