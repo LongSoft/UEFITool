@@ -287,6 +287,9 @@ struct ParserContext : public MessageSource {
     // Items with the results of their own hashes. They share packed data that mixes their bytes, so the hash of
     // each one covers the bytes of all
     std::vector<std::pair<UModelIndex, UINT8>> ownResults;
+    // Items with a signature by a key that nothing valid vouches for, with the result of the hash of that key.
+    // Their signatures don't protect the hashes in them
+    std::vector<std::pair<UModelIndex, UINT8>> untrustedSignatures;
     // Keeps a public key of controller firmware that HP's signed ranges may need, once for all copies of it
     void addControllerKey(const std::string & key, const UModelIndex & index);
     std::vector<std::pair<std::string, UModelIndex>> controllerKeys;

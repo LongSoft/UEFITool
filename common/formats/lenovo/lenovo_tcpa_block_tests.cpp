@@ -363,9 +363,8 @@ TEST_CASE("The signature of a TCPA block is verified with a key that lies anywhe
             CHECK(records[0].offset == offset);
             CHECK(records[0].size == size);
         }
-        // The hashes in a signed block are as good as a signature of what they cover
-        const bool isSigned =
-            cases[i].recorded == IntegrityResults::Valid || cases[i].recorded == IntegrityResults::Invalid;
+        // The hashes in a signed block are as good as a signature of what they cover, unless the block was changed
+        const bool isSigned = cases[i].recorded == IntegrityResults::Valid;
         const UModelIndex covered = firstItem(model, Types::Volume);
         CHECK(model.coverageResult(covered) == IntegrityResults::Valid);
         CHECK((model.coverageKind(covered) == CoverageKinds::Signature) == isSigned);

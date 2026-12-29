@@ -887,13 +887,15 @@ TEST_CASE("The signatures of Intel's firmware resilience blocks and the flash ra
             }
             CHECK(places == 1);
         }
-        // The hashes lie in the signed content, so the signature protects the ranges too, and the volume in one
+        // The hashes lie in the signed content, so the signatures protect the ranges too, and the volume in one.
+        // An invalid signature protects nothing, and neither does another content than the signed one
         const UModelIndex volume = firstItem(model, Types::Volume);
         REQUIRE(volume.isValid());
         CHECK((model.coverage(volume) == ItemCoverage::None) == integrity.empty());
         if (!integrity.empty()) {
-            const UINT8 kind = signatures.empty() ? CoverageKinds::Hash : CoverageKinds::Signature;
-            CHECK(model.coverageKind(volume) == kind);
+            const bool isSigned = str(model.info(block)).find("hash: invalid") == std::string::npos
+                && str(model.info(block)).find("\nSignature: valid") != std::string::npos;
+            CHECK((model.coverageKind(volume) == CoverageKinds::Signature) == isSigned);
         }
         const std::string security = str(parser.getSecurityInfo());
         CHECK(security.find("Intel PFR block found at base 3000h\nContent: Platform firmware manifest\n")

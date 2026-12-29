@@ -441,6 +441,42 @@ TEST_CASE("A hash that lies in signed bytes protects as the signature does")
     CHECK(model.coverageKind(image) == CoverageKinds::Signature);
 }
 
+TEST_CASE("A hash that lies in bytes with an invalid signature or hash isn't protected by a signature")
+{
+    TreeModel model;
+    const UModelIndex image = add(model, 0, 0x100, UModelIndex(), Types::Image);
+    const UModelIndex table = add(model, 0x00, 0x20, image);
+    const UModelIndex data = add(model, 0x20, 0x20, image);
+    const UModelIndex goodTable = add(model, 0x40, 0x20, image);
+    const UModelIndex changedTable = add(model, 0x60, 0x20, image);
+    const UModelIndex further = add(model, 0x80, 0x20, image);
+    const UModelIndex twice = add(model, 0xA0, 0x20, image);
+    const UModelIndex vouched = add(model, 0xC0, 0x20, image);
+    const UINT8 signature = IntegrityMechanisms::DellSignature;
+    // Whoever changed the table could change the hash in it as well
+    cover(model, table, 0x00, 0x20, IntegrityResults::Invalid, signature);
+    cover(model, table, 0x20, 0x20, IntegrityResults::Valid);
+    // The signed table is as it was, but the one it has the hash of isn't
+    cover(model, goodTable, 0x40, 0x20, IntegrityResults::Valid, signature);
+    cover(model, goodTable, 0x60, 0x20, IntegrityResults::Invalid);
+    cover(model, changedTable, 0x80, 0x20, IntegrityResults::Valid);
+    // One valid signature is enough
+    cover(model, twice, 0xA0, 0x20, IntegrityResults::Invalid, signature);
+    cover(model, twice, 0xA0, 0x20, IntegrityResults::Valid, signature, 1);
+    cover(model, twice, 0xC0, 0x20, IntegrityResults::Valid);
+    findCoveredItems(&model, image);
+
+    checkCoverage(model, table, ItemCoverage::Full, IntegrityResults::Invalid);
+    CHECK(model.coverageKind(table) == CoverageKinds::Signature);
+    checkCoverage(model, data, ItemCoverage::Full, IntegrityResults::Valid);
+    CHECK(model.coverageKind(data) == CoverageKinds::Hash);
+    checkCoverage(model, changedTable, ItemCoverage::Full, IntegrityResults::Invalid);
+    CHECK(model.coverageKind(changedTable) == CoverageKinds::Signature);
+    checkCoverage(model, further, ItemCoverage::Full, IntegrityResults::Valid);
+    CHECK(model.coverageKind(further) == CoverageKinds::Hash);
+    CHECK(model.coverageKind(vouched) == CoverageKinds::Signature);
+}
+
 TEST_CASE("What can't be verified doesn't count in bytes that a valid signature protects")
 {
     TreeModel model;
@@ -862,24 +898,32 @@ TEST_CASE("Volumes that only hashes protect are reported when signatures protect
     const struct {
         std::string name;
         UINT32 signedSize; // From the start of the image on, 0 without a signature
-        UINT8 mechanism;   // Of the table with the hash of the second volume
+        UINT8 signatureResult;
+        UINT8 mechanism; // Of the table with the hash of the second volume
         std::string info;
         bool isReported;
         bool isCopy; // The second volume is a copy of the first one
     } cases[] = {
-        { "a hash in unsigned bytes", 0x200, IntegrityMechanisms::DellRanges,
+        { "a hash in unsigned bytes", 0x200, IntegrityResults::Valid, IntegrityMechanisms::DellRanges,
           "Protected by a signature: 1 volume with executables\n"
           "Protected only by hashes that no known signature covers: 1 volume with executables\n",
           true, false },
-        { "a copy of a signed volume", 0x200, IntegrityMechanisms::DellRanges,
+        { "a copy of a signed volume", 0x200, IntegrityResults::Valid, IntegrityMechanisms::DellRanges,
           "Protected by a signature: 1 volume with executables\n", false, true },
-        { "a hash in signed bytes", 0x300, IntegrityMechanisms::DellRanges,
+        { "a hash in signed bytes", 0x300, IntegrityResults::Valid, IntegrityMechanisms::DellRanges,
           "Protected by a signature: 2 volumes with executables\n", false, false },
-        { "a table with a signature of its own", 0x200, IntegrityMechanisms::LenovoTcpaBlock,
+        { "a table with a signature of its own", 0x200, IntegrityResults::Valid,
+          IntegrityMechanisms::LenovoTcpaBlock,
           "Protected by a signature: 1 volume with executables\n"
           "Protected by hashes with an unverified signature: 1 volume with executables\n",
           false, false },
-        { "no signature", 0, IntegrityMechanisms::DellRanges,
+        { "a hash in bytes with an invalid signature", 0x300, IntegrityResults::Invalid,
+          IntegrityMechanisms::DellRanges,
+          "Protected by hashes under an invalid hash or signature: 1 volume with executables\n", false, false },
+        { "a table with an invalid signature of its own", 0x300, IntegrityResults::Invalid,
+          IntegrityMechanisms::LenovoTcpaBlock,
+          "Protected by hashes under an invalid hash or signature: 1 volume with executables\n", false, false },
+        { "no signature", 0, IntegrityResults::Valid, IntegrityMechanisms::DellRanges,
           "Protected by hashes in an image without known signatures: 1 volume with executables\n", false, true },
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
@@ -903,7 +947,7 @@ TEST_CASE("Volumes that only hashes protect are reported when signatures protect
             context.verifyLater(ItemLists::EfiExecutables, add(model, 0, 0x40, driver, Types::Section));
         }
         if (cases[i].signedSize != 0)
-            cover(model, image, 0, cases[i].signedSize, IntegrityResults::Valid,
+            cover(model, image, 0, cases[i].signedSize, cases[i].signatureResult,
                   IntegrityMechanisms::AcmSignature);
         cover(model, table, 0x300, 0x100, IntegrityResults::Valid, cases[i].mechanism);
         findCoveredItems(&model, image);

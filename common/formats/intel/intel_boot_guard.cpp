@@ -214,6 +214,19 @@ UString bootGuardSignatureText(ParserContext & context, const BootGuardPart & pa
     return text + line.toString();
 }
 
+static bool isSignatureInvalid(const TreeModel* model, const BootGuardPart & part, const UModelIndex & item)
+{
+    const std::vector<ItemRecord> records = model->records(item, RecordKinds::Integrity);
+    for (size_t i = 0; i < records.size(); i++) {
+        INTEGRITY_RECORD record = { };
+        if (ByteReader(records[i].data).read(0, record)
+            && record.mechanism == part.mechanism
+            && record.result == IntegrityResults::Invalid)
+            return true;
+    }
+    return false;
+}
+
 bool isBootGuardSignatureVerified(const TreeModel* model, const BootGuardPart & part, const UModelIndex & item)
 {
     const std::vector<ItemRecord> records = model->records(item, RecordKinds::Integrity);
@@ -255,6 +268,10 @@ UString verifyBootPolicyKeyHash(ParserContext & context, const BootGuardChain & 
                 UString("Boot Policy key hash stored in Key Manifest differs from the hash of the public key "
                         "stored in Boot Policy"),
                 bootPolicy);
+        // Whoever changed the key manifest could have put the hash of any key there
+        const UINT8 result = isValid ? IntegrityResults::Valid : IntegrityResults::Invalid;
+        if (!isValid || isSignatureInvalid(context.model, bootGuardKeyManifest, keyManifest))
+            context.untrustedSignatures.push_back(std::make_pair(bootPolicy, result));
     }
     addBootGuardInfo(context, keyManifest, line.lines());
     addBootGuardInfo(context, bootPolicy, line.lines());

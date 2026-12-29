@@ -656,6 +656,8 @@ static void verifyPfrSignatures(ParserContext & context, const UModelIndex & ite
     const bool headerValid =
         pfrSignatureValid(keys.SigningKey, keys.HeaderSignature, header.left(sizeof(PFR_BLOCK_HEADER)));
     recordPfrSignatures(context, item, keys, keyValid, headerValid);
+    if (!keyValid)
+        context.untrustedSignatures.push_back(std::make_pair(item, (UINT8)IntegrityResults::Valid));
     const UINT32 rootSize = pfrNumberSize(keys.RootKey);
     const UINT32 signingSize = pfrNumberSize(keys.SigningKey);
     const UINT32 base = model->base(item);

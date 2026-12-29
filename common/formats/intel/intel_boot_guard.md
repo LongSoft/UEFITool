@@ -30,6 +30,9 @@ one has turned up, and a wrong check would call a good image broken.
 
 The hash of the boot policy's key in the key manifest is compared with that key. Both items show the result.
 
+What the hashes in the boot policy cover counts as signed only if the whole chain holds. If the signature of the key
+manifest is invalid, or the hash of the key differs, anyone could have made the boot policy, valid signature or not.
+
 ## Messages
 
 | Number | Level | Message | Meaning |

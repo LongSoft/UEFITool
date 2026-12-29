@@ -177,7 +177,7 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
     if (root.isValid()) {
         addPlacementRecords(context, root);
         pinUnknownMicrocode(context, root);
-        findCoveredItems(context.model, root);
+        findCoveredItems(context.model, root, context.untrustedSignatures);
         setOwnResults(context.model, context.ownResults);
         reportUncoveredVolumes(context, root);
         reportUnsignedHashes(context, root);

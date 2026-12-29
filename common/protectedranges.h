@@ -103,8 +103,11 @@ USTATUS checkProtectedRanges(ParserContext & context, const UModelIndex & index)
 void checkUnmappedProtectedRanges(ParserContext & context, const UModelIndex & index);
 
 // Works out from all integrity records how much of each item hashes and signatures cover, and their worst result,
-// where a valid signature wins over what can't be verified. Goes last, when the tree is whole
-void findCoveredItems(TreeModel* model, const UModelIndex & root);
+// where a valid signature wins over what can't be verified. A hash in signed bytes counts as signed unless the
+// signature is invalid or among the untrusted ones. Goes last, when the tree is whole
+void findCoveredItems(TreeModel* model, const UModelIndex & root,
+                      const std::vector<std::pair<UModelIndex, UINT8>> & untrustedSignatures =
+                          std::vector<std::pair<UModelIndex, UINT8>>());
 // Gives covered items the result of their own hash instead of the one of all hashes over the packed data they
 // share with others. Goes behind findCoveredItems
 void setOwnResults(TreeModel* model, const std::vector<std::pair<UModelIndex, UINT8>> & results);

@@ -675,6 +675,7 @@ struct CoveredRange {
     UINT8 mechanism;
     UINT8 result;
     bool isSigned;          // By the mechanism itself, or because the hash lies in signed bytes
+    bool isTrusted;         // The hashes in these bytes are as good as this one
     bool isByHeaderCopy;    // By a copy of AMI's capsule header in the image
     ImagePlaces hashPlaces; // Of the hash if a record tells them, or else of the item that holds it
 };
@@ -699,7 +700,10 @@ static ImagePlaces placesInImage(const TreeModel* model, const UModelIndex & ind
     return model->imageRanges(holder);
 }
 
-static void collectCoveredRanges(const TreeModel* model, const UModelIndex & index,
+// The items whose signature nothing valid vouches for, each with the result of the hash of its key
+typedef std::map<const void*, UINT8> KeyResults;
+
+static void collectCoveredRanges(const TreeModel* model, const UModelIndex & index, const KeyResults & untrusted,
                                  std::vector<CoveredRange> & covered)
 {
     const std::vector<ItemRecord> records = model->records(index, RecordKinds::Integrity);
@@ -720,6 +724,11 @@ static void collectCoveredRanges(const TreeModel* model, const UModelIndex & ind
         range.mechanism = record.mechanism;
         range.result = record.result;
         range.isSigned = isSignatureMechanism(record.mechanism);
+        const KeyResults::const_iterator keyResult = untrusted.find(index.internalPointer());
+        const bool isKeyUntrusted = range.isSigned && keyResult != untrusted.end();
+        if (isKeyUntrusted && keyResult->second == IntegrityResults::Invalid)
+            range.result = IntegrityResults::Invalid;
+        range.isTrusted = !isKeyUntrusted && range.result != IntegrityResults::Invalid;
         range.isByHeaderCopy = model->type(index) == Types::AptioCapsuleHeader;
         range.hashPlaces = itemPlaces;
         const std::map<UINT32, ImagePlaces>::iterator own = blocks.find(record.group);
@@ -736,27 +745,33 @@ static void collectCoveredRanges(const TreeModel* model, const UModelIndex & ind
         }
     }
     for (int i = 0; i < model->rowCount(index); i++)
-        collectCoveredRanges(model, model->index(i, 0, index), covered);
+        collectCoveredRanges(model, model->index(i, 0, index), untrusted, covered);
 }
 
-// A hash in signed bytes is as hard to change as the signature, and so is one that lies in what that hash covers
+// A hash in signed bytes is as hard to change as the signature, and so is one that lies in what that hash covers.
+// Where the signature or hash is invalid, someone has changed the bytes, and with them maybe the hashes there
 static ByteRanges signedRanges(std::vector<CoveredRange> & covered)
 {
     ByteRanges result;
+    ByteRanges trusted;
     for (size_t i = 0; i < covered.size(); i++) {
         if (covered[i].isSigned)
             result.push_back(covered[i].bytes);
+        if (covered[i].isSigned && covered[i].isTrusted)
+            trusted.push_back(covered[i].bytes);
     }
-    bool isChanged = !result.empty();
+    bool isChanged = !trusted.empty();
     for (int links = 0; links < MAX_HASH_CHAIN && isChanged; links++) {
         isChanged = false;
-        result = joined(result);
-        const ByteRanges known = result;
+        trusted = joined(trusted);
+        const ByteRanges known = trusted;
         for (size_t i = 0; i < covered.size(); i++) {
             if (covered[i].isSigned || coverageOf(covered[i].hashPlaces, known) != ItemCoverage::Full)
                 continue;
             covered[i].isSigned = true;
             result.push_back(covered[i].bytes);
+            if (covered[i].isTrusted)
+                trusted.push_back(covered[i].bytes);
             isChanged = true;
         }
     }
@@ -808,10 +823,14 @@ static void setCoverageRecursive(TreeModel* model, const UModelIndex & index, co
         setCoverageRecursive(model, model->index(i, 0, index), covered);
 }
 
-void findCoveredItems(TreeModel* model, const UModelIndex & root)
+void findCoveredItems(TreeModel* model, const UModelIndex & root,
+                      const std::vector<std::pair<UModelIndex, UINT8>> & untrustedSignatures)
 {
+    KeyResults untrusted;
+    for (size_t i = 0; i < untrustedSignatures.size(); i++)
+        untrusted[untrustedSignatures[i].first.internalPointer()] = untrustedSignatures[i].second;
     std::vector<CoveredRange> ranges;
-    collectCoveredRanges(model, root, ranges);
+    collectCoveredRanges(model, root, untrusted, ranges);
     if (ranges.empty())
         return;
     dropStaleCopies(ranges);
@@ -1032,7 +1051,7 @@ static void reportOtherVolumes(ParserContext & context, const UModelIndex & root
 static ByteRanges uncoveredBytes(const ParserContext & context, const UModelIndex & root)
 {
     std::vector<CoveredRange> ranges;
-    collectCoveredRanges(context.model, root, ranges);
+    collectCoveredRanges(context.model, root, KeyResults(), ranges);
     ByteRanges covered;
     for (size_t i = 0; i < ranges.size(); i++)
         covered.push_back(ranges[i].bytes);
@@ -1045,6 +1064,7 @@ static ByteRanges uncoveredBytes(const ParserContext & context, const UModelInde
 // volume that only a hash covers is none of them, as the firmware checks it as the volume
 struct ProtectedVolumes {
     UINT32 isSigned;
+    UINT32 isUnderInvalid;      // The hash would count as signed if all above it were valid
     UINT32 hasUnknownSignature; // The table with the hash has a signature that can't be verified
     UINT32 isHashed;
     UModelIndex firstHashed;
@@ -1054,13 +1074,15 @@ static ProtectedVolumes countProtectedVolumes(ParserContext & context, const UMo
 {
     const TreeModel* model = context.model;
     std::vector<CoveredRange> ranges;
-    collectCoveredRanges(model, root, ranges);
+    collectCoveredRanges(model, root, KeyResults(), ranges);
     ByteRanges unknown;
     for (size_t i = 0; i < ranges.size(); i++) {
         if (ranges[i].mechanism == IntegrityMechanisms::LenovoTcpaBlock)
             unknown.push_back(ranges[i].bytes);
+        ranges[i].isTrusted = true;
     }
     unknown = joined(unknown);
+    const ByteRanges underSignatures = signedRanges(ranges);
 
     ProtectedVolumes result = { };
     const std::vector<VolumeWithExecutables> volumes = volumesWithExecutables(context);
@@ -1078,6 +1100,9 @@ static ProtectedVolumes countProtectedVolumes(ParserContext & context, const UMo
             continue;
         if (model->coverageKind(volume) == CoverageKinds::Signature) {
             result.isSigned += 1;
+        }
+        else if (coverageOf(model->imageRanges(volume), underSignatures) != ItemCoverage::None) {
+            result.isUnderInvalid += 1;
         }
         else if (coverageOf(model->imageRanges(volume), unknown) != ItemCoverage::None) {
             result.hasUnknownSignature += 1;
@@ -1102,6 +1127,8 @@ void reportUnsignedHashes(ParserContext & context, const UModelIndex & root)
     ItemInfo info;
     if (volumes.isSigned != 0)
         info.text("Protected by a signature", volumesText(volumes.isSigned));
+    if (volumes.isUnderInvalid != 0)
+        info.text("Protected by hashes under an invalid hash or signature", volumesText(volumes.isUnderInvalid));
     if (volumes.hasUnknownSignature != 0)
         info.text("Protected by hashes with an unverified signature", volumesText(volumes.hasUnknownSignature));
     if (volumes.isHashed != 0 && volumes.isSigned != 0)
