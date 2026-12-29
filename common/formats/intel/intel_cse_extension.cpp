@@ -978,7 +978,7 @@ USTATUS parseCpdExtensionsArea(ParserContext & context, const UModelIndex & inde
     UINT32 bodySize = (UINT32)body.size();
     CPD_EXTENTION_HEADER extHeader;
     while (reader.read(offset, extHeader) && !context.hasMaxItems(index)) {
-        if (extHeader.Length == 0 || bodySize - offset < extHeader.Length)
+        if (extHeader.Length < sizeof(extHeader) || bodySize - offset < extHeader.Length)
             break;
         UByteArray extension = body.mid(offset, extHeader.Length);
         UString name = cpdExtensionTypeToUstring(extHeader.Type, inMetadata);

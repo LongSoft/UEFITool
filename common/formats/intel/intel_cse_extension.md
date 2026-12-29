@@ -74,7 +74,7 @@ The extensions follow each other without gaps. What follows the last one that fi
 ## How it is found
 
 The formats that hold a manifest or metadata entry parse its body as extensions, from its start to its end. An
-extension of length 0 or one that runs past the end ends the list.
+extension that is shorter than its header or runs past the end ends the list.
 
 ## Instance IDs
 

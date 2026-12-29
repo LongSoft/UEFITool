@@ -157,6 +157,42 @@ TEST_CASE("Only so many entries of an extension are items, and the rest is paddi
     CHECK(model.fullSize(rest) == extra * sizeof(UINT16));
 }
 
+TEST_CASE("An extension that is shorter than its header ends the list, and the rest is padding")
+{
+    const size_t manifestStart = 0x40;
+    const size_t extension = manifestStart + sizeof(CPD_MANIFEST_HEADER) + 0x10;
+    const UINT32 lengths[] = { 4, 7, 8 };
+    for (size_t i = 0; i < 3; i++) {
+        CAPTURE(i);
+        std::string partition = codePartition("FTPR", 2, CPD_EXT_TYPE_PROCESS_ATTRIBUTES, 0, 0x4000);
+        const size_t size = 0x100;
+        // With a length of 4 each dword is the type of an extension and the length of the one before it
+        for (size_t at = 0; at < size; at += 8) {
+            put(partition, extension + at, 4, 4);
+            put(partition, extension + at + 4, lengths[i], 4);
+        }
+        put(partition, manifestStart + offsetof(CPD_MANIFEST_HEADER, Size), (extension + size - manifestStart) / 4,
+            4);
+        put(partition, sizeof(CPD_REV2_HEADER) + offsetof(CPD_ENTRY, Length), extension + size - manifestStart, 4);
+        putCpdChecksum(partition);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(toBytes(partition)) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(toBytes(partition)).empty());
+        const UModelIndex manifest = firstOfSubtype(model, Types::CpdPartition, Subtypes::ManifestCpdPartition);
+        REQUIRE(manifest.isValid());
+        // The first extension is one that codePartition made
+        if (lengths[i] == sizeof(CPD_EXTENTION_HEADER)) {
+            CHECK(model.rowCount(manifest) == (int)(1 + size / sizeof(CPD_EXTENTION_HEADER)));
+            continue;
+        }
+        REQUIRE(model.rowCount(manifest) == 2);
+        const UModelIndex rest = model.index(1, 0, manifest);
+        CHECK(model.type(rest) == Types::Padding);
+        CHECK(model.fullSize(rest) == size);
+    }
+}
+
 TEST_CASE("An extension of an unknown type is an item named by its type, with a warning")
 {
     // The second extension of the manifest of codePartition has the type given
