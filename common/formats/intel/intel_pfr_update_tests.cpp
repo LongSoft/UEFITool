@@ -251,7 +251,12 @@ TEST_CASE("An update capsule whose flash is far larger than its pages isn't put 
     REQUIRE(item.isValid());
     CHECK(model.rowCount(item) == 0);
     CHECK(!model.compressed(item));
-    CHECK(hasMessage(parser, "Packed data unpacks to too much"));
+    CHECK(str(model.info(item))
+              .find("\nFlash image: not put together, it is more than 16 times as large as the opened "
+                    "image")
+          != std::string::npos);
+    // That says nothing about other packed data of the image
+    CHECK_FALSE(hasMessage(parser, "Packed data unpacks to too much"));
 }
 
 TEST_CASE("Nothing in the flash image of an update capsule can be changed")

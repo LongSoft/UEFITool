@@ -246,10 +246,15 @@ USTATUS parsePfrUpdatePages(ParserContext & context, const UByteArray & data, co
     if (!isChipsetFlash || context.nestedTooDeep(index))
         return U_SUCCESS;
     // A few pages of a large flash would take the time and memory of all of it
-    UINT64 unpackedSize = flashSize;
-    if (unpackedSize > (UINT64)context.openedImage.size() * MAX_HASHED_IMAGE_SIZES)
-        unpackedSize = UINT64_MAX;
-    if (context.mayUnpack(index, unpackedSize))
+    if (flashSize > (UINT64)context.openedImage.size() * MAX_HASHED_IMAGE_SIZES) {
+        ItemInfo line;
+        line.text("Flash image",
+                  usprintf("not put together, it is more than %u times as large as the opened image",
+                           (UINT32)MAX_HASHED_IMAGE_SIZES));
+        context.model->addInfo(index, line.below());
+        return U_SUCCESS;
+    }
+    if (context.mayUnpack(index, flashSize))
         parseUpdatedFlash(context, updatedFlash(changed, stored, pages), index);
     return U_SUCCESS;
 }
