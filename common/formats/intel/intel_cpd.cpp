@@ -29,6 +29,7 @@
 #include "../../records.h"
 #include "../../types.h"
 #include "../../utility.h"
+#include "../uefi/uefi_section.h"
 #include "intel_cpd_hashes.h"
 #include "intel_cse_extension.h"
 #include "intel_me_manifest.h"
@@ -133,7 +134,17 @@ static bool unpackCpdModule(ParserContext & context, const UModelIndex & index, 
     }
     if (attributes.Encryption != 0 || isUniformByte(module, ERASED_BYTE)) // Encrypted or erased
         return false;
-    if (context.unpackingStopped)
+
+    // The size counts before, as data that fail can take the time for all of it. A page of a Huffman module can
+    // have very few bytes, but a module that is too small for the table of its pages can't be unpacked
+    UINT64 statedSize = 0;
+    if (attributes.CompressionType == CPD_EXT_MODULE_COMPRESSION_TYPE_LZMA)
+        statedSize = statedDecompressedSize(module, EFI_CUSTOMIZED_COMPRESSION);
+    else if ((UINT64)attributes.UncompressedSize / CSE_HUFFMAN_PAGE_SIZE * sizeof(UINT32) <= (UINT64)module.size())
+        statedSize = attributes.UncompressedSize;
+    const bool isPacked = attributes.CompressionType == CPD_EXT_MODULE_COMPRESSION_TYPE_LZMA
+        || attributes.CompressionType == CPD_EXT_MODULE_COMPRESSION_TYPE_HUFFMAN;
+    if (isPacked && !context.mayUnpack(index, statedSize))
         return false;
 
     ItemInfo info;
@@ -169,8 +180,6 @@ static bool unpackCpdModule(ParserContext & context, const UModelIndex & index, 
         return false;
     }
     const UINT32 unpackedSize = (UINT32)unpacked.size();
-    if (!context.mayUnpack(index, unpackedSize))
-        return false;
     if (attributes.UncompressedSize != unpackedSize) {
         context.msgError(CpdMessages::ModuleSizeDiffers,
                          usprintf("Decompressed size stored in metadata %Xh (%u) differs from actual %Xh (%u)",

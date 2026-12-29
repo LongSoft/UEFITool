@@ -887,8 +887,9 @@ USTATUS parseCompressedSectionBody(ParserContext & context, const UModelIndex & 
         uncompressedSize = sectionRecord.uncompressedSize;
     }
 
+    // The size counts before, as data that fail can take the time for all of it
     const bool isPacked = compressionType != EFI_NOT_COMPRESSED;
-    if (isPacked && context.unpackingStopped) {
+    if (isPacked && !context.mayUnpack(index, statedDecompressedSize(model->body(index), compressionType))) {
         model->setPacking(index, COMPRESSION_ALGORITHM_UNKNOWN);
         return U_SUCCESS;
     }
@@ -909,10 +910,6 @@ USTATUS parseCompressedSectionBody(ParserContext & context, const UModelIndex & 
     }
     if (compressionType == EFI_STANDARD_COMPRESSION && !damage)
         context.imageState.standardCompression = algorithm;
-    if (isPacked && !context.mayUnpack(index, (UINT64)decompressed.size())) {
-        model->setPacking(index, COMPRESSION_ALGORITHM_UNKNOWN);
-        return U_SUCCESS;
-    }
 
     // Check reported uncompressed size
     const UINT32 decompressedSize = (UINT32)decompressed.size();
@@ -963,9 +960,10 @@ USTATUS parseCompressedSectionBody(ParserContext & context, const UModelIndex & 
 // What unpacking the data of a GUID defined section found. A GUID that names no compression leaves the data as it
 // is, and the algorithm none
 struct GuidedUnpacking {
-    GuidedUnpacking() : algorithm(COMPRESSION_ALGORITHM_NONE), dictionarySize(0), damage(NULL) { }
+    GuidedUnpacking() : algorithm(COMPRESSION_ALGORITHM_NONE), dictionarySize(0), memory(0), damage(NULL) { }
     UINT8 algorithm;
     UINT32 dictionarySize;
+    UINT64 memory; // What Brotli has used
     UByteArray data;
     const char* damage;
 };
@@ -1025,6 +1023,18 @@ UINT64 statedUnpackerMemory(const TreeModel* model, const UModelIndex & index)
     return brotliHeader.ScratchBufferSize;
 }
 
+// Only these state a size
+static UINT64 statedGuidedSize(const UINT8 compression, const UByteArray & body)
+{
+    switch (compression) {
+        case COMPRESSION_ALGORITHM_TIANO: return statedDecompressedSize(body, EFI_STANDARD_COMPRESSION);
+        case COMPRESSION_ALGORITHM_LZMA:  return statedDecompressedSize(body, EFI_CUSTOMIZED_COMPRESSION);
+        case COMPRESSION_ALGORITHM_LZMAF86:
+            return statedDecompressedSize(body, EFI_CUSTOMIZED_COMPRESSION_LZMAF86);
+        default: return 0;
+    }
+}
+
 static USTATUS unpackGuidedSection(const UINT8 compression, GuidedUnpacking & unpacking)
 {
     const UByteArray body = unpacking.data;
@@ -1041,7 +1051,7 @@ static USTATUS unpackGuidedSection(const UINT8 compression, GuidedUnpacking & un
                               unpacking.dictionarySize, unpacking.data);
         case COMPRESSION_ALGORITHM_GZIP:   return gzipDecompress(body, unpacking.data);
         case COMPRESSION_ALGORITHM_ZLIB:   return zlibDecompress(body, unpacking.data);
-        case COMPRESSION_ALGORITHM_BROTLI: return brotliDecompress(body, unpacking.data);
+        case COMPRESSION_ALGORITHM_BROTLI: return brotliDecompress(body, unpacking.data, &unpacking.memory);
         default:                           return U_SUCCESS;
     }
 }
@@ -1059,8 +1069,10 @@ USTATUS parseGuidedSectionBody(ParserContext & context, const UModelIndex & inde
         guid = sectionRecord.guid;
     const UINT8 compression = compressionOfGuid(guid);
 
+    // Data that fail can take the time for all of it, so they count as well
     const bool isPacked = compression != COMPRESSION_ALGORITHM_NONE;
-    if (isPacked && context.unpackingStopped) {
+    const UINT64 statedSize = statedGuidedSize(compression, model->body(index));
+    if (isPacked && !context.mayUnpack(index, statedSize)) {
         model->setPacking(index, COMPRESSION_ALGORITHM_UNKNOWN);
         return U_SUCCESS;
     }
@@ -1068,6 +1080,12 @@ USTATUS parseGuidedSectionBody(ParserContext & context, const UModelIndex & inde
     GuidedUnpacking unpacking;
     unpacking.data = model->body(index);
     const USTATUS result = unpackGuidedSection(compression, unpacking);
+    // Brotli keeps what it unpacks in its memory, and all of that is lost when it fails
+    UINT64 unpackedSize = (UINT64)unpacking.data.size();
+    if (result)
+        unpackedSize = std::max(unpackedSize, unpacking.memory);
+    const bool isCounted = !isPacked || statedSize != 0;
+    const bool isTooMuch = !isCounted && !context.mayUnpack(index, unpackedSize);
     model->setPacking(index, unpacking.algorithm);
     if (result) {
         model->setPacking(index, compression);
@@ -1075,7 +1093,7 @@ USTATUS parseGuidedSectionBody(ParserContext & context, const UModelIndex & inde
                          UString("Decompression failed with error ") + errorCodeToUString(result), index);
         return U_SUCCESS;
     }
-    if (isPacked && !context.mayUnpack(index, (UINT64)unpacking.data.size())) {
+    if (isTooMuch) {
         model->setPacking(index, COMPRESSION_ALGORITHM_UNKNOWN);
         return U_SUCCESS;
     }

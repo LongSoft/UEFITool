@@ -25,8 +25,9 @@
 #include "../../buildsession.h"
 #include "../../crypto/sha2.h"
 #include "../../ffsparser.h"
-#include "../../third-party/zlib/zlib.h"
 #include "../../parsercontext.h"
+#include "../../rawarea.h"
+#include "../../third-party/zlib/zlib.h"
 #include "../../treemodel.h"
 #include "amd_efs.h"
 #include "amd_psp_directory.h"
@@ -473,6 +474,36 @@ TEST_CASE("The signatures of PSP files are verified over the bytes they were mad
         const int damageMessages = cases[i].description == "damaged" ? 1 : 0;
         CHECK(messageCount(parser, "Signed PSP file can't be unpacked") == damageMessages);
     }
+}
+
+TEST_CASE("What a damaged PSP file unpacks to counts for the limit of hashed data")
+{
+    const size_t unpackedSize = 0x800;
+    const std::string stream = zlibStream(std::string(unpackedSize, 'u'));
+    // Damage of the header leaves nothing to unpack, and that of the checksum at the end is found behind all data
+    const size_t damaged[] = { 0, stream.size() - 1 };
+    UINT64 left[] = { 0, 0 };
+    for (size_t i = 0; i < sizeof(damaged) / sizeof(damaged[0]); i++) {
+        CAPTURE(i);
+        std::string packed = fileHeader(unpackedSize, (UINT32)stream.size(), true) + stream;
+        packed[AMD_PSP_FILE_HEADER_SIZE + damaged[i]] ^= 1;
+        packed.resize((packed.size() + 15) / 16 * 16, '\0');
+        packed += bytesOfHex(unpackedSignature);
+        put(packed, offsetof(AMD_PSP_FILE_HEADER, SizeInFlash), packed.size(), 4);
+        std::vector<std::string> files(1, signingKey());
+        files.push_back(packed);
+        const UByteArray image = toBytes(amdImageWithFiles(files));
+        TreeModel model;
+        ParserContext context(&model);
+        context.reset(image);
+        UModelIndex root;
+        REQUIRE(parseImage(context, image, 0, UModelIndex(), root) == U_SUCCESS);
+        verifyPspSignatures(context);
+        left[i] = context.hashingBudget;
+        CHECK(infoAndRecords(model, 0x25000).find("Signature: not verified, the file can't be unpacked")
+              != std::string::npos);
+    }
+    CHECK(left[0] - left[1] == unpackedSize);
 }
 
 TEST_CASE("The size of a signature tells its hash, also when the key that made it isn't in the image")

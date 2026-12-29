@@ -23,6 +23,7 @@
 #include "../../crypto/sha2.h"
 #include "../../ffsparser.h"
 #include "../../messages.h"
+#include "../../parsercontext.h"
 #include "../../parserinvariants.h"
 #include "../../records.h"
 #include "../../treemodel.h"
@@ -790,6 +791,53 @@ TEST_CASE("The metadata of a code partition is read until its entries name far m
         const UINT64 end = cpdContentsEnd(toBytes(file));
         const UINT64 expected = i == 0 ? 0x680 : file.size();
         CHECK(end == expected);
+    }
+}
+
+// Adds what a file holds to a tree the way a region of an image is
+static void parseRegion(ParserContext & context, const UByteArray & file)
+{
+    const UModelIndex area = context.model->addItem(0, Types::Padding, Subtypes::DataPadding, UString("area"),
+                                                    UString(), UString(), UByteArray(), file, UByteArray());
+    UModelIndex table;
+    CHECK(parseCpdRegion(context, file, 0, area, table) == U_SUCCESS);
+}
+
+TEST_CASE("An LZMA module that fails counts for the limit of unpacked data as well")
+{
+    std::string packed = cseModule();
+    packed.resize(packed.size() - 8);
+    const UByteArray region = toBytes(
+        cseModuleFile(packed, CPD_EXT_MODULE_COMPRESSION_TYPE_LZMA, 0, std::string(SHA256_HASH_SIZE, 'h')));
+    TreeModel model;
+    ParserContext context(&model);
+    context.reset(region);
+    const UINT64 budget = context.unpackingBudget;
+    parseRegion(context, region);
+    REQUIRE(context.getMessages().size() == 1);
+    CHECK(context.getMessages()[0].number == CpdMessages::ModuleUnpackFailed);
+    CHECK(context.unpackingBudget == budget - unpackedCseModule().size());
+}
+
+TEST_CASE("The size that a Huffman module states is compared with the limit before it is unpacked")
+{
+    // It can't be unpacked, as its first page has another code than the two known
+    std::string module = huffmanModule(true);
+    put(module, 0, 0x80000000, 4);
+    const UByteArray region = toBytes(cseHuffmanFile(module, true, 11, 8, true));
+    const UINT64 size = unpackedHuffmanModule(true).size();
+    for (UINT64 missing = 0; missing < 2; missing++) {
+        CAPTURE(missing);
+        TreeModel model;
+        ParserContext context(&model);
+        context.reset(region);
+        context.unpackingBudget = size - missing;
+        parseRegion(context, region);
+        CHECK(context.unpackingStopped == (missing == 1));
+        REQUIRE(context.getMessages().size() == 1);
+        const UINT32 number =
+            missing == 1 ? (UINT32)RawAreaMessages::TooMuchUnpackedData : (UINT32)CpdMessages::ModuleUnpackFailed;
+        CHECK(context.getMessages()[0].number == number);
     }
 }
 

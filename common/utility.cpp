@@ -407,6 +407,29 @@ UINT64 maxDecompressedSize(const UINT64 compressedSize)
     return compressedSize * 256 > floor ? compressedSize * 256 : floor;
 }
 
+UINT64 statedDecompressedSize(const UByteArray & compressed, const UINT8 compressionType)
+{
+    const ByteReader reader(compressed);
+    const bool isLzma =
+        compressionType == EFI_CUSTOMIZED_COMPRESSION || compressionType == EFI_CUSTOMIZED_COMPRESSION_LZMAF86;
+    UINT32 size = 0;
+    if (compressionType == EFI_STANDARD_COMPRESSION) {
+        TIANO_STREAM_HEADER header;
+        if (reader.read(0, header))
+            size = header.UnpackedSize;
+    }
+    else if (isLzma && reader.fits(0, 2 * sizeof(UINT32))) {
+        // In front of Intel's legacy LZMA data is a copy of the header of the first section inside
+        const UINT8* data = reinterpret_cast<const UINT8*>(compressed.constData());
+        const UINT32 dataSize = (UINT32)compressed.size();
+        const UINT32 legacyOffset = sizeof(UINT32);
+        if (LzmaGetInfo(data, dataSize, &size) != U_SUCCESS
+            && LzmaGetInfo(data + legacyOffset, dataSize - legacyOffset, &size) != U_SUCCESS)
+            return 0;
+    }
+    return size <= maxDecompressedSize((UINT64)compressed.size()) ? size : 0;
+}
+
 // Compression routines
 USTATUS decompress(const UByteArray & compressedData, const UINT8 compressionType, UINT8 & algorithm,
                    UINT32 & dictionarySize, UByteArray & decompressedData, const char** damage)
@@ -845,12 +868,10 @@ USTATUS gzipDecompress(const UByteArray & input, UByteArray & output)
         stream.avail_out = sizeof(out);
 
         ret = inflate(&stream, Z_NO_FLUSH);
-        if ((ret == Z_OK || ret == Z_STREAM_END) && stream.avail_out != sizeof(out))
+        if (stream.avail_out != sizeof(out))
             output += UByteArray(reinterpret_cast<char*>(out), sizeof(out) - stream.avail_out);
-        if ((UINT64)output.size() > maxSize) {
-            output.clear();
+        if ((UINT64)output.size() > maxSize)
             ret = Z_BUF_ERROR;
-        }
     }
 
     inflateEnd(&stream);
@@ -884,12 +905,10 @@ USTATUS zlibDecompress(const UByteArray & input, UByteArray & output, UINT32* st
         stream.avail_out = sizeof(out);
 
         ret = inflate(&stream, Z_NO_FLUSH);
-        if ((ret == Z_OK || ret == Z_STREAM_END) && stream.avail_out != sizeof(out))
+        if (stream.avail_out != sizeof(out))
             output += UByteArray(reinterpret_cast<char*>(out), sizeof(out) - stream.avail_out);
-        if ((UINT64)output.size() > maxSize) {
-            output.clear();
+        if ((UINT64)output.size() > maxSize)
             ret = Z_BUF_ERROR;
-        }
     }
 
     inflateEnd(&stream);
@@ -914,7 +933,6 @@ USTATUS cseLzmaDecompress(const UByteArray & compressed, UINT32 & dictionarySize
     return result;
 }
 
-#define CSE_HUFFMAN_PAGE_SIZE 0x1000
 // An entry of the table of pages: the page's offset in the low 25 bits, and its kind in the bits above them
 #define CSE_HUFFMAN_PAGE_OFFSET_MASK 0x1FFFFFF
 #define CSE_HUFFMAN_PAGE_KIND_SHIFT  25
@@ -1048,13 +1066,10 @@ USTATUS brotliDecompress(const UByteArray & input, UByteArray & output, UINT64* 
             size_t avail_out = sizeof(out);
 
             ret = BrotliDecoderDecompressStream(decoder, &avail_in, &next_in, &avail_out, &next_out, NULL);
-            if ((ret == BROTLI_DECODER_RESULT_NEEDS_MORE_OUTPUT || ret == BROTLI_DECODER_RESULT_SUCCESS)
-                && avail_out != sizeof(out))
+            if (avail_out != sizeof(out))
                 output += UByteArray(reinterpret_cast<char*>(out), (UINT32)(sizeof(out) - avail_out));
-            if ((UINT64)output.size() > maxSize) {
-                output.clear();
+            if ((UINT64)output.size() > maxSize)
                 ret = BROTLI_DECODER_RESULT_ERROR;
-            }
         }
     }
 

@@ -330,15 +330,14 @@ static PspResult missingKeyResult(const ParserContext & context)
 static bool unpackPspData(ParserContext & context, const UByteArray & compressed, UByteArray & data,
                           PspResult & failure)
 {
-    if (zlibDecompress(compressed, data) != U_SUCCESS) {
-        failure = notVerifiedResult("the file can't be unpacked", true);
-        return false;
-    }
+    const USTATUS result = zlibDecompress(compressed, data);
     if (!context.takeHashingBudget((UINT64)data.size())) {
         failure = notVerifiedResult("there is too much to hash");
         return false;
     }
-    return true;
+    if (result != U_SUCCESS)
+        failure = notVerifiedResult("the file can't be unpacked", true);
+    return result == U_SUCCESS;
 }
 
 // What the signature of a file can cover, or why that isn't known. Files of some older processors were compressed

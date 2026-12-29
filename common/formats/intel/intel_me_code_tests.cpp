@@ -23,7 +23,9 @@
 #include "../../ffsparser.h"
 #include "../../messages.h"
 #include "../../parsercontext.h"
+#include "../../parsercontext.h"
 #include "../../parserinvariants.h"
+#include "../../rawarea.h"
 #include "../../records.h"
 #include "../../treemodel.h"
 #include "../../types.h"
@@ -980,6 +982,29 @@ TEST_CASE("The modules of an ME code partition stay packed once an image has unp
     CHECK(str(model.info(module)).find("Image hash: not verified, the module isn't unpacked")
           != std::string::npos);
     CHECK(context.unpackingStopped);
+}
+
+TEST_CASE("An LZMA module of an ME code partition that fails counts for the limit of unpacked data as well")
+{
+    for (int isTxe = 0; isTxe < 2; isTxe++) {
+        CAPTURE(isTxe);
+        std::string file = meRegionFile(std::string(0x10, '\xFF'), 0x20);
+        file.replace(0x1000, 0x1000, meCodePartition(isTxe != 0));
+        file.replace(0x1000 + 0x750 + 0x20, 0x10, std::string(0x10, '\xFF')); // In the LZMA data
+        const UByteArray image = toBytes(file);
+        TreeModel model;
+        ParserContext context(&model);
+        context.reset(image);
+        const UINT64 budget = context.unpackingBudget;
+        UModelIndex root;
+        REQUIRE(parseImage(context, image, 0, UModelIndex(), root) == U_SUCCESS);
+        size_t failed = 0;
+        const std::vector<Message> messages = context.getMessages();
+        for (size_t i = 0; i < messages.size(); i++)
+            failed += messages[i].number == MeCodeMessages::ModuleUnpackFailed;
+        CHECK(failed == 1);
+        CHECK(budget - context.unpackingBudget >= unpackedCseModule().size());
+    }
 }
 
 TEST_CASE("No more modules and extensions of an ME code partition become items than an image may have")

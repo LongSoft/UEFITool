@@ -19,12 +19,15 @@
 #include <vector>
 
 #include "../../../tests/unit/image_helpers.h"
+#include "../../../tests/unit/parsed_image.h"
 #include "../../../tests/unit/unit_tests.h"
 #include "../../compression/tiano.h"
 #include "../../ffsparser.h"
 #include "../../databases.h"
 #include "../../messages.h"
+#include "../../parsercontext.h"
 #include "../../parserinvariants.h"
+#include "../../rawarea.h"
 #include "../../treemodel.h"
 #include "../../types.h"
 #include "../../utility.h"
@@ -429,6 +432,83 @@ static std::string withByteAt(std::string bytes, const size_t offset, const char
 {
     bytes[offset] = value;
     return bytes;
+}
+
+TEST_CASE("Sections that fail after they were unpacked count for the limit of unpacked data as well")
+{
+    const UINT16 processing = EFI_GUIDED_SECTION_PROCESSING_REQUIRED;
+    // The end of each stream is damaged, behind most of its data
+    const std::string raw = ffsSection(EFI_SECTION_RAW, std::string(0x10000, 'z') + noiseOf(0x100, 1));
+    std::string lzma =
+        lzmaSectionOf(raw).substr(sizeof(EFI_COMMON_SECTION_HEADER) + sizeof(EFI_GUID_DEFINED_SECTION));
+    lzma.resize(lzma.size() - 8);
+    const std::string zlib = zlibSection(raw);
+    std::string brotli = brotliStream(raw, 9);
+    brotli.resize(brotli.size() - 8);
+    const struct {
+        std::string section;
+        UINT32 message;
+    } cases[] = {
+        { guidedSection(EFI_GUIDED_SECTION_LZMA, processing, lzma), SectionMessages::LzmaUnpackFailed },
+        { withByteAt(zlib, zlib.size() - 1, (char)~zlib[zlib.size() - 1]), SectionMessages::ZlibUnpackFailed },
+        { brotliSection(brotli, raw.size(), 0), SectionMessages::BrotliUnpackFailed },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string sections;
+        for (int j = 0; j < 5; j++)
+            sections = padTo(sections + cases[i].section, ALIGN4(sections.size() + cases[i].section.size()), '\0');
+        const UByteArray body = toBytes(sections);
+        for (size_t limited = 0; limited < 2; limited++) {
+            CAPTURE(limited);
+            TreeModel model;
+            ParserContext context(&model);
+            context.reset(body);
+            if (limited == 1)
+                context.unpackingBudget = raw.size() * 5 / 2;
+            const UModelIndex file = model.addItem(0, Types::File, EFI_FV_FILETYPE_FREEFORM, "File", UString(),
+                                                   UString(), UByteArray(), body, UByteArray());
+            REQUIRE(parseSections(context, body, file, false) == U_SUCCESS);
+            CHECK(model.rowCount(file) == 5);
+            size_t failed = 0;
+            size_t stopped = 0;
+            const std::vector<Message> messages = context.getMessages();
+            for (size_t j = 0; j < messages.size(); j++) {
+                failed += messages[j].number == cases[i].message;
+                stopped += messages[j].number == RawAreaMessages::TooMuchUnpackedData;
+            }
+            CHECK(stopped == limited);
+            CHECK((failed == 5) == (limited == 0));
+            CHECK((failed >= 1 && failed <= 3) == (limited == 1));
+        }
+    }
+}
+
+TEST_CASE("A section with an unknown compression doesn't count for the limit of unpacked data")
+{
+    const std::string raw = ffsSection(EFI_SECTION_RAW, std::string(0x1000, 'z'));
+    const std::string lzma =
+        lzmaSectionOf(raw).substr(sizeof(EFI_COMMON_SECTION_HEADER) + sizeof(EFI_GUID_DEFINED_SECTION));
+    const struct {
+        UINT8 type;
+        size_t counted;
+    } cases[] = { { EFI_CUSTOMIZED_COMPRESSION, raw.size() }, { 0x55, 0 } };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string section = compressedSection(toBytes(lzma), (UINT32)raw.size());
+        section[offsetof(EFI_COMPRESSION_SECTION, CompressionType) + sizeof(EFI_COMMON_SECTION_HEADER)] =
+            (char)cases[i].type;
+        const UByteArray body = toBytes(section);
+        TreeModel model;
+        ParserContext context(&model);
+        context.reset(body);
+        const UINT64 budget = context.unpackingBudget;
+        const UByteArray header(sizeof(EFI_FFS_FILE_HEADER), '\0');
+        const UModelIndex file = model.addItem(0, Types::File, EFI_FV_FILETYPE_FREEFORM, "File", UString(),
+                                               UString(), header, body, UByteArray());
+        REQUIRE(parseSections(context, body, file, false) == U_SUCCESS);
+        CHECK(budget - context.unpackingBudget == cases[i].counted);
+    }
 }
 
 TEST_CASE("What is wrong with a packed or signed section is told, and what can't be unpacked is left as it is")

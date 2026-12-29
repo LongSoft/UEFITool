@@ -69,11 +69,13 @@ TEST_CASE("zlib data within the limit decompresses, data beyond it does not")
     CHECK(zlibDecompress(stream + UByteArray(5, 'x'), output, &streamSize) == U_SUCCESS);
     CHECK(streamSize == (UINT32)stream.size());
 
-    // 256 MB of zeroes compresses to about 256 KB, so it may decompress to 128 MB only
+    // 256 MB of zeroes compresses to about 256 KB, so it may decompress to 128 MB only. What was unpacked until
+    // then is kept, which tells what the attempt has cost
     const UByteArray bomb = zlibZeroes(256);
     REQUIRE(maxDecompressedSize((UINT64)bomb.size()) < (256ULL << 20));
     CHECK(zlibDecompress(bomb, output) == U_ZLIB_DECOMPRESSION_FAILED);
-    CHECK(output.isEmpty());
+    CHECK((UINT64)output.size() > maxDecompressedSize((UINT64)bomb.size()));
+    CHECK((UINT64)output.size() <= maxDecompressedSize((UINT64)bomb.size()) + 0x1000);
 }
 
 // "XZ data of a firmware file " 4 times, as an XZ stream with a CRC32 check, as firmware has them, and with a

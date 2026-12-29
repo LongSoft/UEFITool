@@ -767,7 +767,8 @@ static bool addMeModule(ParserContext & context, const UByteArray & module, cons
         return true;
     }
 
-    if (context.unpackingStopped) {
+    // The size counts before, as data that fail can take the time for all of it
+    if (!context.mayUnpack(index, statedDecompressedSize(module, EFI_CUSTOMIZED_COMPRESSION))) {
         leaveModulePacked(context, index, part);
         return true;
     }
@@ -792,10 +793,6 @@ static bool addMeModule(ParserContext & context, const UByteArray & module, cons
     if (unpacked.isEmpty()) {
         context.msgError(MeCodeMessages::ModuleDataEmpty, UString("Decompressed data is empty"), index);
         return false;
-    }
-    if (!context.mayUnpack(index, (UINT64)unpacked.size())) {
-        leaveModulePacked(context, index, part);
-        return true;
     }
     ItemInfo dictionary;
     dictionary.hex("LZMA dictionary size", dictionarySize);

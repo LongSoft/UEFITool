@@ -318,6 +318,8 @@ static void addListedFileGroup(ParserContext & context, const UByteArray & amdIm
                 groupInfo.size("Decompressed size", (UINT32)uncompressed.size());
             }
             else {
+                (void)context.mayUnpack(index, (UINT64)uncompressed.size()); // What was unpacked before it failed
+                uncompressed.clear();
                 groupInfo.text("Compression algorithm", UString("unknown"));
                 context.msgError(PspMessages::FileUnpackFailed,
                                  UString("Decompression failed with error: ") + errorCodeToUString(result),

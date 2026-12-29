@@ -119,6 +119,9 @@ UINT64 maxDecompressedSize(const UINT64 compressedSize);
 USTATUS decompress(const UByteArray & compressed, const UINT8 compressionType, UINT8 & algorithm,
                    UINT32 & dictionarySize, UByteArray & decompressed, const char** damage = NULL);
 
+// The size that the header of such data states for what they unpack to, or 0 without one that decompress() accepts
+UINT64 statedDecompressedSize(const UByteArray & compressed, const UINT8 compressionType);
+
 // The properties EDK2's LZMA streams, and those of most other encoders, start with: lc 3, lp 0 and pb 2
 #define LZMA_DEFAULT_PROPERTIES 0x5D
 
@@ -126,7 +129,8 @@ USTATUS decompress(const UByteArray & compressed, const UINT8 compressionType, U
 // that is a power of two, and a size to unpack to that isn't 0 or more than the maximum
 bool isLzmaStream(const ByteReader & reader, const UINT64 offset, const UINT64 maxUnpackedSize);
 
-// GZIP decompression routine
+// GZIP decompression routine. After a failure, the output of this one and of those for zlib and Brotli holds what
+// was unpacked before it
 USTATUS gzipDecompress(const UByteArray & compressed, UByteArray & decompressed);
 
 // ZLIB decompression routine
@@ -135,6 +139,7 @@ USTATUS zlibDecompress(const UByteArray & compressed, UByteArray & decompressed,
 // Decompression routine for LZMA modules of CSE partitions, which have three zero bytes after the LZMA header
 USTATUS cseLzmaDecompress(const UByteArray & compressed, UINT32 & dictionarySize, UByteArray & decompressed);
 
+#define CSE_HUFFMAN_PAGE_SIZE 0x1000 // Unpacked
 // Decompression routine for Huffman modules of CSE partitions, with the codes of ME 11 or those of ME 12. The
 // modules don't hold the size they unpack to
 USTATUS cseHuffmanDecompress(const UByteArray & compressed, const UINT32 decompressedSize, const bool me11Codes,
