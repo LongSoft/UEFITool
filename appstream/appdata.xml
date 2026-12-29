@@ -13,6 +13,7 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.42.0" date="2026-12-29" />
     <release version="0.40.0" date="2026-12-20" />
     <release version="A78" date="2026-12-13" />
     <release version="A77" date="2026-12-06" />
