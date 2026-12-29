@@ -1668,14 +1668,19 @@ static std::string inPlainSections(const size_t kind, const std::string & sectio
         return crc32Section(section);
     if (kind == 2)
         return ffsSection(EFI_SECTION_COMPRESSION, notCompressed + section);
-    return crc32Section(crc32Section(section));
+    if (kind == 3)
+        return crc32Section(crc32Section(section));
+    std::string nested = section;
+    for (size_t i = 0; i < 20; i++)
+        nested = crc32Section(nested);
+    return nested;
 }
 
 TEST_CASE("New code is linked for its place in sections that hold it without packing it")
 {
     const UINT32 volumeAddress = 0x820000;
     const UINT32 file = volumeAddress + 0x48 + (UINT32)ALIGN8(fileWith('A', 0x100).size());
-    for (size_t kind = 0; kind < 4; kind++) {
+    for (size_t kind = 0; kind < 5; kind++) {
         CAPTURE(kind);
         const std::string module = inPlainSections(kind, teLinkedFor(0x1000));
         const size_t inner = module.size() - teLinkedFor(0x1000).size() + sizeof(EFI_COMMON_SECTION_HEADER);

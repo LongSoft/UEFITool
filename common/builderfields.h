@@ -51,7 +51,7 @@ void readCbfsFileSizes(const UByteArray & file, FieldFacts & facts);
 
 // Where the sections begin that a section holds as they are, 0 if it holds none or packs them. Firmware never
 // looks into disposable sections, so these count as others without any
-static const int MAX_NESTED_SECTIONS = 16;
+static const int MAX_NESTED_SECTIONS = 64; // As many levels as the parser goes down at most
 UINT32 innerSectionsOf(const UByteArray & section, const FieldFacts & facts);
 
 // Whether a volume has something in the place of its CRC32. Other data can lie there too
