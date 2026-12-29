@@ -1190,10 +1190,10 @@ static UString aprioriFileList(ParserContext & context, const UModelIndex & inde
         if (limit.take())
             rows.push_back(guidToUString(guid));
     }
-    if (rows.empty())
-        return UString();
     if (!limit.rest().isEmpty())
         rows.push_back(limit.rest());
+    if (rows.empty())
+        return UString();
     ItemInfo info;
     info.rows("File list", rows);
     return info.below();
@@ -1242,10 +1242,10 @@ static std::vector<UString> textLines(ParserContext & context, const UString & t
             lines.push_back(text.mid(start, i - start));
         start = i + 1;
     }
-    UString last = limit.rest();
-    if (last.isEmpty())
-        last = text.mid(start);
-    lines.push_back(last);
+    if (limit.take())
+        lines.push_back(text.mid(start));
+    if (!limit.rest().isEmpty())
+        lines.push_back(limit.rest());
     return lines;
 }
 

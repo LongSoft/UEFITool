@@ -14,6 +14,7 @@
 
 #include <cstddef>
 #include <cstdio>
+#include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -24,6 +25,7 @@
 #include "../../compression/tiano.h"
 #include "../../ffsparser.h"
 #include "../../databases.h"
+#include "../../iteminfo.h"
 #include "../../messages.h"
 #include "../../parsercontext.h"
 #include "../../parserinvariants.h"
@@ -33,6 +35,7 @@
 #include "../../utility.h"
 #include "uefi_file.h"
 #include "uefi_section.h"
+#include "uefi_volume.h"
 #include "../../crypto/sha2.h"
 
 namespace {
@@ -682,6 +685,44 @@ TEST_CASE("An apriori file whose size isn't a multiple of a GUID's is an error, 
             CHECK(str(model.info(section)).find("22222222") == std::string::npos);
             CHECK(ParserInvariants(&model).verify(image).empty());
         }
+    }
+}
+
+TEST_CASE("Lists of files and of text lines tell how many rows they leave out, the last one too")
+{
+    const struct {
+        const UByteArray & guid;
+        std::string data;
+        const char* label;
+        UINT32 budget;
+        const char* rows;
+    } cases[] = {
+        { EFI_DXE_APRIORI_FILE_GUID, std::string(3 * sizeof(EFI_GUID), '\x11'), "File list", 0, "and 3 more" },
+        { EFI_DXE_APRIORI_FILE_GUID, std::string(3 * sizeof(EFI_GUID), '\x11'), "File list", 1,
+          "11111111-1111-1111-1111-111111111111\nand 2 more" },
+        { EFI_APPLE_ROM_INFO_FILE_GUID, "one\ntwo\nthree", "Apple ROM information", 3, "one\ntwo\nthree" },
+        { EFI_APPLE_ROM_INFO_FILE_GUID, "one\ntwo\nthree", "Apple ROM information", 2, "one\ntwo\nand 1 more" },
+        { EFI_APPLE_ROM_INFO_FILE_GUID, "one\ntwo\nthree", "Apple ROM information", 1, "one\nand 2 more" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const std::string guid(cases[i].guid.constData(), sizeof(EFI_GUID));
+        const std::string file =
+            ffsFileWithGuid(guid, EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, cases[i].data));
+        const UByteArray image = toBytes(ffsVolume({ file }, 0x1000));
+        TreeModel model;
+        ParserContext context(&model);
+        context.reset(image);
+        context.rowBudget = cases[i].budget;
+        UModelIndex root;
+        REQUIRE(parseImage(context, image, 0, UModelIndex(), root) == U_SUCCESS);
+        ItemInfo expected;
+        std::vector<UString> rows;
+        std::istringstream lines(cases[i].rows);
+        for (std::string line; std::getline(lines, line);)
+            rows.push_back(uFromLatin1(line.data(), line.size()));
+        expected.rows(cases[i].label, rows);
+        CHECK(str(model.info(firstItem(model, Types::Section))).find(str(expected.lines())) != std::string::npos);
     }
 }
 

@@ -100,12 +100,15 @@ USTATUS parseDefaultSettings(ParserContext & context, const UModelIndex & sectio
     UString name = usprintf("Board %Xh, default %Xh", firstId.BoardId, firstId.DefaultId);
     if (count > 1)
         name += usprintf(" and %u more", count - 1);
-    ItemInfo info;
+    ItemInfo boards;
+    RowLimit rows(context.rowBudget);
     for (UINT32 i = 0; i < count; i++) {
         const DEFAULT_SETTINGS_ID id = idAt(reader, i);
-        info.text("Board ID", usprintf("%Xh, default %Xh", id.BoardId, id.DefaultId));
+        if (rows.take())
+            boards.text("Board ID", usprintf("%Xh, default %Xh", id.BoardId, id.DefaultId));
     }
     const UByteArray data = body.mid(headerSize, dataSize);
+    ItemInfo info;
     UString changes;
     if (storeSize == 0) {
         info.number("Changes", dataSize / sizeof(DEFAULT_SETTINGS_CHANGE));
@@ -113,7 +116,8 @@ USTATUS parseDefaultSettings(ParserContext & context, const UModelIndex & sectio
     }
     const UModelIndex settings =
         model->addItem(model->headerSize(section), Types::DefaultSettings, 0, name, UString(),
-                       info.lines() + changes, body.left(headerSize), data, UByteArray(), section);
+                       boards.lines() + restOfChanges(rows) + info.below() + changes, body.left(headerSize), data,
+                       UByteArray(), section);
     if (storeSize == 0)
         return U_SUCCESS;
     (void)parseSettingsStore(context, settings);

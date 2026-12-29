@@ -2620,7 +2620,7 @@ TEST_CASE("A long text of Apple firmware and a long list of files to start first
         std::string data;
         std::string end;
     } cases[] = {
-        { EFI_APPLE_ROM_INFO_FILE_GUID, std::string(10005, '\n') + "last", "\n\nand 5 more" },
+        { EFI_APPLE_ROM_INFO_FILE_GUID, std::string(10005, '\n') + "last", "\n\nand 6 more" },
         { EFI_DXE_APRIORI_FILE_GUID, std::string(16 * 10003, 'A'),
           "\n41414141-4141-4141-4141-414141414141\nand 3 more" },
         { EFI_PEI_APRIORI_FILE_GUID, std::string(16 * 10003, 'A'),

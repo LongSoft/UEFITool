@@ -146,6 +146,20 @@ TEST_CASE("Default settings with many changes show the first ones")
     CHECK(info.substr(info.size() - 19) == "\n2h: 11h\nand 2 more");
 }
 
+TEST_CASE("Default settings for many boards show the first ones")
+{
+    const std::vector<std::pair<UINT16, UINT16>> ids(10002, std::make_pair((UINT16)1, (UINT16)0x73));
+    TreeModel model;
+    FfsParser parser(&model);
+    const UByteArray image = settingsImage({ settingsHeader(ids) + settingsChange(0x2, 0x11) },
+                                           SHORT_DEFAULT_SETTINGS_FILE_GUID, 0x10000);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const std::string info = idsAndChanges(model, firstItem(model, Types::DefaultSettings));
+    const std::string end = "\nBoard ID: 73h, default 1h\nand 2 more\nChanges: 1\n2h: 11h";
+    CHECK(std::count(info.begin(), info.end(), '\n') == 10002);
+    CHECK(info.substr(info.size() - std::min(info.size(), end.size())) == end);
+}
+
 TEST_CASE("The changes can follow in a section inside of the one with all settings")
 {
     // The inner section is aligned to 4 bytes
