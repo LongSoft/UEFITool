@@ -599,6 +599,21 @@ TEST_CASE("An Aptio capsule signature that can't be verified says why, with a wa
     }
 }
 
+TEST_CASE("All that the signature of an Aptio capsule covers counts for the limit of hashed data")
+{
+    const std::string header = rsaSigned(0x10002, SIGNATURE_10002, ROOT_SIGNATURE_10002);
+    TreeModel model;
+    ParserContext context(&model);
+    context.hashingBudget = SIGNED_IMAGE_SIZE;
+    const AptioSignature signature =
+        verifyAptioSignature(context, toBytes(header), toBytes(imageWithCopy(header)), true);
+    UINT64 size = 0;
+    for (size_t i = 0; i < signature.ranges.size(); i++)
+        size += signature.ranges[i].size;
+    CHECK(signature.ranges.back().inHeader);
+    CHECK(context.hashingBudget == SIGNED_IMAGE_SIZE - size);
+}
+
 TEST_CASE("The signature of an Aptio capsule isn't verified over too many areas or too much data")
 {
     const std::string header = rsaSigned(0x10002, SIGNATURE_10002, ROOT_SIGNATURE_10002);

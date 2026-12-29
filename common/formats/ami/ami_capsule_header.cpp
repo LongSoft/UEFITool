@@ -183,8 +183,8 @@ static const size_t MAX_SIGNED_AREAS = 1024; // Each is compared with the others
 
 // The ranges the signature covers: the areas of the map with the signed attribute in its order, the header up to
 // the certificate's data if the flags say so, and the map with its last entry, whose size is 0
-static const char* signedRanges(ParserContext & context, const UByteArray & header, const UByteArray & image,
-                                std::vector<AptioSignedRange> & ranges)
+static const char* listSignedRanges(const UByteArray & header, const UByteArray & image,
+                                    std::vector<AptioSignedRange> & ranges)
 {
     const ByteReader reader(header);
     APTIO_CAPSULE_HEADER capsuleHeader;
@@ -213,10 +213,6 @@ static const char* signedRanges(ParserContext & context, const UByteArray & head
             return "its map has too many signed areas";
         ranges.push_back(signedRange(false, area.Offset, area.Size));
     }
-    if (!context.mayHashJoined(total)) {
-        context.imageState.romLayoutsNotHashed = true;
-        return "there is too much to hash";
-    }
     if (capsuleHeader.CapsuleHeader.Flags & APTIO_CAPSULE_FLAG_HEADER_SIGNED)
         ranges.push_back(signedRange(true, 0, CERTIFICATE_DATA_OFFSET));
     const UINT32 mapEnd = offset + sizeof(area);
@@ -240,6 +236,24 @@ static void notVerified(AptioSignature & signature, const char* reason)
     signature.result = IntegrityResults::NotVerified;
     signature.reason = reason;
     signature.info.notVerified("Signature", reason);
+}
+
+static bool findSignedRanges(ParserContext & context, const UByteArray & header, const UByteArray & image,
+                             AptioSignature & signature)
+{
+    const char* reason = listSignedRanges(header, image, signature.ranges);
+    UINT64 total = 0;
+    for (size_t i = 0; i < signature.ranges.size(); i++)
+        total += signature.ranges[i].size;
+    if (reason == NULL && !context.mayHashJoined(total)) {
+        context.imageState.romLayoutsNotHashed = true;
+        reason = "there is too much to hash";
+    }
+    if (reason == NULL)
+        return true;
+    signature.ranges.clear();
+    notVerified(signature, reason);
+    return false;
 }
 
 // An image picked out of more data, such as the end of a whole flash in a capsule, may be the wrong one, so a
@@ -302,12 +316,8 @@ static void verifyRsa2048(ParserContext & context, const UByteArray & header, co
         notVerified(signature, "its hash isn't SHA-256");
         return;
     }
-    const char* reason = signedRanges(context, header, image, signature.ranges);
-    if (reason != NULL) {
-        signature.ranges.clear();
-        notVerified(signature, reason);
+    if (!findSignedRanges(context, header, image, signature))
         return;
-    }
     const rsa_signature_check check = checkRsa2048(block, signedData(header, image, signature.ranges));
     if (check == RSA_SIGNATURE_NOT_SUPPORTED) {
         notVerified(signature, "the key isn't supported");
@@ -333,12 +343,8 @@ static void verifyPkcs7(ParserContext & context, const UByteArray & header, cons
         signature.info.text("Signature", UString("not set"));
         return;
     }
-    const char* reason = signedRanges(context, header, image, signature.ranges);
-    if (reason != NULL) {
-        signature.ranges.clear();
-        notVerified(signature, reason);
+    if (!findSignedRanges(context, header, image, signature))
         return;
-    }
     const Pkcs7Signature pkcs7 =
         verifyPkcs7Signature(context, header.mid((int)CERTIFICATE_DATA_OFFSET, (int)dataSize),
                              signedData(header, image, signature.ranges));
