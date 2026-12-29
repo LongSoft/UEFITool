@@ -40,7 +40,9 @@
 #include "../../common/formats/uefi/uefi_vss.h"
 #include "../../common/messages.h"
 #include "../../common/nvramparser.h"
+#include "../../common/parsercontext.h"
 #include "../../common/parserinvariants.h"
+#include "../../common/rawarea.h"
 #include "../../common/resolver.h"
 #include "../../common/treemodel.h"
 #include "../../common/types.h"
@@ -467,6 +469,37 @@ TEST_CASE("A compressed BIOS binary no directory lists is unpacked when its stre
         else {
             CHECK(model.type(found) == Types::Padding);
         }
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
+TEST_CASE("Compressed BIOS binaries no directory lists aren't searched for once an image has unpacked to too much")
+{
+    std::string bytes = amdImageWithCompressedBios(0, false);
+    LE_UINT32 streamSize = 0;
+    memcpy(&streamSize, bytes.data() + 0x23000 + 0x14, 4);
+    const std::string binary = bytes.substr(0x23000, 0x100 + streamSize);
+    REQUIRE(binary.size() < 0x2000);
+    for (size_t offset = 0x2A000; offset < 0x30000; offset += 0x2000)
+        bytes.replace(offset, binary.size(), binary);
+    const UByteArray image = toBytes(bytes);
+    TreeModel wholeModel;
+    FfsParser parser(&wholeModel);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    REQUIRE(countItems(wholeModel, Types::PspFile) == 4);
+    const UINT32 unpackedSize = (UINT32)wholeModel.uncompressedData(wholeModel.findByBase(0x2A000)).size();
+
+    // The first one that is too much is still an item, as only its unpacked data tells that
+    for (UINT32 count = 1; count <= 3; count++) {
+        CAPTURE(count);
+        TreeModel model;
+        ParserContext context(&model);
+        context.reset(image);
+        context.unpackingBudget = (UINT64)unpackedSize * count;
+        UModelIndex root;
+        REQUIRE(parseImage(context, image, 0, UModelIndex(), root) == U_SUCCESS);
+        CHECK(countItems(model, Types::PspFile) == (int)count + 1);
+        CHECK(countItems(model, Types::Volume) == (int)count);
         CHECK(ParserInvariants(&model).verify(image).empty());
     }
 }
