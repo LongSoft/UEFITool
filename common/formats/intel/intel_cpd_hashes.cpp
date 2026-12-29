@@ -658,15 +658,17 @@ void verifyCseDefaultFiles(ParserContext & context)
     // Both algorithms are tried, as a manifest has the hash of only one of them
     for (size_t i = 0; i < files.size() && i < MAX_VERIFIED_ITEMS; i++) {
         const UByteArray data = model->header(files[i]) + model->body(files[i]);
-        if (!context.takeHashingBudget((UINT64)data.size() * 2))
-            return;
-        const bool isListed = hashes.count(computedHash(std::string(SHA256_HASH_SIZE, '\0'), data)) > 0
-            || hashes.count(computedHash(std::string(SHA384_HASH_SIZE, '\0'), data)) > 0;
+        const bool isHashed = context.takeHashingBudget((UINT64)data.size() * 2);
+        const bool isListed = isHashed
+            && (hashes.count(computedHash(std::string(SHA256_HASH_SIZE, '\0'), data)) > 0
+                || hashes.count(computedHash(std::string(SHA384_HASH_SIZE, '\0'), data)) > 0);
         ItemInfo line;
         if (isListed)
             line.result(defaultFilesHashLabel, true);
-        else
+        else if (isHashed)
             line.notVerified(defaultFilesHashLabel, "no manifest has this one");
+        else
+            line.notVerified(defaultFilesHashLabel, "there is too much to hash");
         context.model->addInfo(files[i], line.below());
     }
     context.leaveUnverified(files, MAX_VERIFIED_ITEMS, defaultFilesHashLabel, "modules with default files");

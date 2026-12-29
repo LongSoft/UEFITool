@@ -30,6 +30,7 @@
 #include "../../utility.h"
 #include "../uefi/uefi_file.h"
 #include "intel_cpd.h"
+#include "intel_cpd_hashes.h"
 #include "intel_cse_extension.h"
 #include "intel_fpt.h"
 #include "intel_me_manifest.h"
@@ -892,6 +893,35 @@ TEST_CASE("A default files hash of zeros is not set, and that of an erased modul
         REQUIRE(module.isValid());
         CHECK(str(model.info(module)).find(cases[i].line) != std::string::npos);
     }
+}
+
+TEST_CASE("Default files that are too much to hash are not verified")
+{
+    TreeModel model;
+    ParserContext context(&model);
+    const PartitionOptions options;
+    const UByteArray file =
+        toBytes(defaultFilesPartition(options, reversedHash(options.module, SHA256_HASH_SIZE)));
+    context.reset(file);
+    const UModelIndex area = model.addItem(0, Types::Padding, Subtypes::DataPadding, UString("area"), UString(),
+                                           UString(), UByteArray(), file, UByteArray());
+    UModelIndex table;
+    REQUIRE(parseCpdRegion(context, file, 0, area, table) == U_SUCCESS);
+    const UModelIndex extension = itemNamed(model, UString("System Info"));
+    REQUIRE(extension.isValid());
+    // A large one that no manifest has the hash of, and a small one behind it
+    const std::string bodies[] = { std::string(0x1000, 'l'), options.module };
+    std::vector<UModelIndex> modules;
+    for (size_t i = 0; i < 2; i++)
+        modules.push_back(model.addItem(0, Types::CpdPartition, Subtypes::CodeCpdPartition, UString("intl.cfg"),
+                                        UString(), UString(), UByteArray(), toBytes(bodies[i]), UByteArray(),
+                                        area));
+    context.itemsToVerify[ItemLists::CseDefaultFilesHashes] = { extension };
+    context.itemsToVerify[ItemLists::CseDefaultFiles] = modules;
+    context.hashingBudget = 0x1000;
+    verifyCseDefaultFiles(context);
+    CHECK(str(model.info(modules[0])) == "\nDefault files hash: not verified, there is too much to hash");
+    CHECK(str(model.info(modules[1])) == "\nDefault files hash: valid");
 }
 
 TEST_CASE("The hashes of a CSE boot policy cover the modules with the BIOS")
