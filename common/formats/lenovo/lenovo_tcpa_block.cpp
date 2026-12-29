@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "../../bytereader.h"
+#include "../../crypto/rsa.h"
 #include "../../iteminfo.h"
 #include "../../parsercontext.h"
 #include "../../records.h"
@@ -189,7 +190,30 @@ USTATUS parseLenovoTcpaBlock(ParserContext & context, const UByteArray & data, c
 struct HashedData {
     std::set<UINT32> starts;                                    // Where ranges can count from
     std::map<std::string, std::vector<UModelIndex>> microcodes; // By their SHA-1 hash
+    std::map<std::string, UINT32> keys; // Of the signatures, with where they are found first
 };
+
+// The keys have no fixed place, but all of them have the same bytes around them. A modulus has all of its bits,
+// and is odd. Real images have one or two
+static void findKeys(const UByteArray & image, std::map<std::string, UINT32> & keys)
+{
+    const size_t maxKeys = 16;
+    const UINT8 highestBit = 0x80;
+    const ByteReader reader(image);
+    const UByteArray mark("\x12\x04\x00", 3);
+    for (int found = image.indexOf(mark); found >= 0 && keys.size() < maxKeys;
+         found = image.indexOf(mark, found + 1)) {
+        LENOVO_TCPA_KEY_RECORD record;
+        if (!reader.read(found, record))
+            return;
+        const bool isModulus =
+            (record.Modulus[0] & highestBit) != 0 && (record.Modulus[LENOVO_TCPA_KEY_SIZE - 1] & 1) != 0;
+        if (!isModulus || record.ExponentSize != 1 || record.Exponent != LENOVO_TCPA_KEY_EXPONENT)
+            continue;
+        const std::string modulus(reinterpret_cast<const char*>(record.Modulus), LENOVO_TCPA_KEY_SIZE);
+        keys.insert(std::make_pair(modulus, (UINT32)found));
+    }
+}
 
 // Ranges count from the start of the main volume or of the image, and nothing says which volume is the main one
 static void findHashedData(const TreeModel* model, const UModelIndex & index, HashedData & found)
@@ -262,6 +286,67 @@ static void verifyMicrocode(ParserContext & context, const UModelIndex & block,
     }
 }
 
+static bool isUnset(const LENOVO_TCPA_SIGNATURE_RECORD & record)
+{
+    const UByteArray signature(reinterpret_cast<const char*>(record.Signature), LENOVO_TCPA_KEY_SIZE);
+    return isUniformByte(signature, 0) || isUniformByte(signature, ERASED_BYTE);
+}
+
+// Only the right key gives zeros in front of the hash. Some images hold a key that opens none of their signatures,
+// so one that doesn't open says nothing about the block
+static void verifySignature(ParserContext & context, const UModelIndex & block, const UModelIndex & item,
+                            const std::map<std::string, UINT32> & keys, ItemInfo & info)
+{
+    const char* const label = "Signature";
+    TreeModel* model = context.model;
+    LENOVO_TCPA_SIGNATURE_RECORD record;
+    const UByteArray body = model->body(item);
+    if (!ByteReader(body).read(0, record))
+        return;
+    if (isUnset(record)) {
+        info.text(label, UString("not set"));
+        return;
+    }
+    UByteArray hash(SHA1_HASH_SIZE, '\0');
+    std::map<std::string, UINT32>::const_iterator key = keys.begin();
+    while (key != keys.end()) {
+        const rsa_signature_check opened = rsa_zero_padded_hash(
+            reinterpret_cast<const UINT8*>(key->first.data()), LENOVO_TCPA_KEY_SIZE, LENOVO_TCPA_KEY_EXPONENT,
+            record.Signature, LENOVO_TCPA_KEY_SIZE, reinterpret_cast<UINT8*>(hash.data()), SHA1_HASH_SIZE);
+        if (opened == RSA_SIGNATURE_VALID)
+            break;
+        ++key;
+    }
+    if (key == keys.end()) {
+        const char* reason = "no key in the image opens it";
+        if (keys.empty())
+            reason = "the image holds no key for it";
+        info.notVerified(label, reason);
+        context.addUnplacedHash(item, IntegrityMechanisms::LenovoTcpaSignature, TCG_HASH_ALGORITHM_ID_SHA1,
+                                IntegrityResults::NotVerified);
+        return;
+    }
+    const UINT32 signedSize = model->offset(item);
+    const bool isValid = hash == sha1Of(model->full(block).left((int)signedSize));
+    info.hex("Base of the key", key->second);
+    info.result(label, isValid);
+    if (!isValid)
+        context.msgError(TcpaMessages::SignatureInvalid, UString("Signature of the Lenovo TCPA block is invalid"),
+                         item);
+    const UINT8 result = isValid ? IntegrityResults::Valid : IntegrityResults::Invalid;
+    if (!model->inImage(block)) {
+        if (!isValid)
+            context.addUnplacedHash(item, IntegrityMechanisms::LenovoTcpaSignature, TCG_HASH_ALGORITHM_ID_SHA1,
+                                    result);
+        return;
+    }
+    const UINT32 signedEnd = model->base(block) + signedSize;
+    context.integrityGroups++;
+    context.addIntegrity(item, IntegrityMechanisms::LenovoTcpaSignature, TCG_HASH_ALGORITHM_ID_SHA1, result,
+                         context.integrityGroups, model->base(block), signedSize);
+    context.addSignatureBlock(item, signedEnd, signedEnd + model->fullSize(item));
+}
+
 static void verifyBlock(ParserContext & context, const UModelIndex & block, const HashedData & found)
 {
     TreeModel* model = context.model;
@@ -276,6 +361,12 @@ static void verifyBlock(ParserContext & context, const UModelIndex & block, cons
         if (!ByteReader(body).read(0, record))
             continue;
         ItemInfo result;
+        if (isSignatureRecord(record.Header)) {
+            verifySignature(context, block, item, found.keys, result);
+            model->addInfoLine(item, result.toString());
+            context.securityInfo += result.toString();
+            continue;
+        }
         if (record.Header.Type == LENOVO_TCPA_RECORD_MICROCODE)
             verifyMicrocode(context, block, record, found, result);
         else if (isRangeRecord(record.Header.Type))
@@ -299,6 +390,7 @@ void verifyLenovoTcpaBlocks(ParserContext & context)
     HashedData found;
     found.starts.insert(0);
     findHashedData(context.model, context.model->index(0, 0), found);
+    findKeys(context.openedImage, found.keys);
     for (size_t i = 0; i < blocks.size() && i < MAX_VERIFIED_ITEMS; i++)
         verifyBlock(context, blocks[i], found);
     context.leaveUnverified(blocks, MAX_VERIFIED_ITEMS, "Hash", "Lenovo TCPA blocks",

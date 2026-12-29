@@ -34,6 +34,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "formats/intel/intel_pfr.h"
 #include "formats/intel/intel_platform_boot_policy.h"
 #include "formats/intel/intel_ppam.h"
+#include "formats/lenovo/lenovo_tcpa_block.h"
 #include "formats/microsoft/microsoft_slic.h"
 #include "formats/misc/fasr_manifest.h"
 #include "formats/phoenix/phoenix_volume.h"
@@ -1446,6 +1447,7 @@ static bool isAboutOwnHash(const UINT32 message)
         case PspMessages::BiosSignatureInvalid:
         case AmiMessages::HashedAreaChanged:
         case AmiMessages::UncheckedAreaChanged:
+        case TcpaMessages::SignatureInvalid:
         case DellMessages::SignatureInvalid:
         case DellMessages::MeRangeHashInvalid:
         case DellMessages::RangeHashInvalid:

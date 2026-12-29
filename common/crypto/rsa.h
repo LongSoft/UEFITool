@@ -51,6 +51,15 @@ enum rsa_signature_check rsa_check_bare_hash(const uint8_t* U_COUNTED_BY(modulus
                                              const uint8_t* U_COUNTED_BY(hash_size) U_NULLABLE hash,
                                              uint32_t hash_size);
 
+// Opens a signature of a hash with nothing but zeros in front of it, as Lenovo's TCPA blocks have it, and returns
+// the hash in a buffer of its size. One that doesn't open that way was made with another key, or was changed. The
+// key and the signature are as above
+enum rsa_signature_check rsa_zero_padded_hash(const uint8_t* U_COUNTED_BY(modulus_size) U_NONNULL modulus,
+                                              uint32_t modulus_size, uint32_t exponent,
+                                              const uint8_t* U_COUNTED_BY(signature_size) U_NONNULL signature,
+                                              uint32_t signature_size,
+                                              uint8_t* U_COUNTED_BY(hash_size) U_NONNULL hash, uint32_t hash_size);
+
 #ifdef __cplusplus
 }
 #endif

@@ -27,6 +27,7 @@ struct RawAreaSearch;
 namespace TcpaMessages {
 enum TcpaMessage {
     VersionHashInvalid = MessageFormats::Tcpa + 1,
+    SignatureInvalid = MessageFormats::Tcpa + 2,
 };
 }
 
@@ -74,10 +75,21 @@ typedef struct LENOVO_TCPA_HASH_RECORD_ {
     LE_UINT32 Unknown[2];
 } LENOVO_TCPA_HASH_RECORD;
 
+#define LENOVO_TCPA_KEY_SIZE 128 // An RSA key of 1024 bits
+
 typedef struct LENOVO_TCPA_SIGNATURE_RECORD_ {
     LENOVO_TCPA_RECORD_HEADER Header;
-    UINT8 Signature[128];
+    UINT8 Signature[LENOVO_TCPA_KEY_SIZE]; // Of the SHA-1 of all in front of the record, big-endian
 } LENOVO_TCPA_SIGNATURE_RECORD;
+
+// The key of the signatures. It lies behind a block, or in a file of its own
+typedef struct LENOVO_TCPA_KEY_RECORD_ {
+    UINT8 Mark[3];                       // 12h, 4h, 0
+    UINT8 Modulus[LENOVO_TCPA_KEY_SIZE]; // Big-endian
+    UINT8 ExponentSize;                  // 1
+    UINT8 Exponent;                      // 3
+} LENOVO_TCPA_KEY_RECORD;
+#define LENOVO_TCPA_KEY_EXPONENT 3
 
 typedef struct LENOVO_TCPA_MICROCODE_RECORD_ {
     LENOVO_TCPA_RECORD_HEADER Header;

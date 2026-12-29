@@ -144,6 +144,17 @@ static const char* rsaShortPkcs1Sha256 =
     "A0B4DB2C9FC4B14F5ED467E47CD6BC2E49471BF70C0C84E85BF96E526F9E511CC0E0EBFD900F16863C107E6586181C1F"
     "70FB30D87BD6C2EA55940DCEEDB2B7573E37F395852F9840428A604F303C91DA";
 
+// A key of 1024 bits with the exponent 3, and its signature of the SHA-1 of "abc" with zeros as padding. Made for
+// these tests as well
+static const char* rsaZeroPaddedModulus =
+    "E4A6D7CAC1F3ADDE101AC4D97B4B5891ADDACD8E17BCD3BC6DD5C39C52C0EA1395D19F37EC9FA2CA8FB0263975C99A26"
+    "164F7854EA097A4F09A0D5094BAFEA90BBDB85A209CA6FE9B53FBAC59D7B73D7E2B3DF0144CAFADD7C25C46153493C59"
+    "AE150C8F1E509D5C9428AEBC5366425012ECBD998CAF05C8A9ED54DC8F703015";
+static const char* rsaZeroPaddedSha1 =
+    "87C6C67EEA73D17CE3EB755BF3246EEA302140A702D4A333C9B8CD1D0C4AD3CBBA3C916BC3C20B6D57FBBE4EE5A9DA1B"
+    "72544BE96A0E1141C9C966F98663EEA7DBACC33A34A305462B0DFED920AE91265DCC9C51504BE0B6B1ED06335D97BE03"
+    "FC36F22A82DE3027F7926CD6290DD2A9A0BBCBC2E0F73FDB3CE221A7592707A3";
+
 static UByteArray fromHex(const char* hex)
 {
     UByteArray bytes;
@@ -171,6 +182,15 @@ static rsa_signature_check checkBareHash(const UByteArray & modulus, const UINT3
                                exponent, reinterpret_cast<const UINT8*>(signature.constData()),
                                (UINT32)signature.size(), reinterpret_cast<const UINT8*>(hash.constData()),
                                (UINT32)hash.size());
+}
+
+static rsa_signature_check openZeroPadded(const UByteArray & modulus, const UINT32 exponent,
+                                          const UByteArray & signature, UByteArray & hash)
+{
+    return rsa_zero_padded_hash(reinterpret_cast<const UINT8*>(modulus.constData()), (UINT32)modulus.size(),
+                                exponent, reinterpret_cast<const UINT8*>(signature.constData()),
+                                (UINT32)signature.size(), reinterpret_cast<UINT8*>(hash.data()),
+                                (UINT32)hash.size());
 }
 
 // An XMSS-SHA2_16_256 signature of the bytes 0 to 1Fh, of the leaf B2DDh, made for these tests with a signer
@@ -234,6 +254,36 @@ static const char* xmssPath =
     "7A541FE837DA977761B3C1247ACD12235D5E51E1620FA2BCFD32DF2E62311E51B50F304CC7873447DDCA80910CF6B5FD8E49"
     "6FC31A4BDDC9246E27C16F0BFB4FC86F4079494C05481C9863DD71EA0E84249A37643A672FF11D3967893C6EBCED4AAAC308"
     "3FDF77CED6EDC6BC75849B12";
+
+TEST_CASE("A signature with zeros as padding gives its hash, and opens only with its own key")
+{
+    const UByteArray modulus = fromHex(rsaZeroPaddedModulus);
+    const UByteArray signature = fromHex(rsaZeroPaddedSha1);
+    const UByteArray right = hashOf(TCG_HASH_ALGORITHM_ID_SHA1, UByteArray("abc", 3));
+    UByteArray hash(SHA1_HASH_SIZE, 'x');
+    CHECK(openZeroPadded(modulus, 3, signature, hash) == RSA_SIGNATURE_VALID);
+    CHECK(hash == right);
+
+    // Nothing is written for a signature that doesn't open
+    UByteArray changed = signature;
+    changed[60] = (char)(changed[60] ^ 1);
+    UByteArray otherKey = modulus;
+    otherKey[60] = (char)(otherKey[60] ^ 1);
+    const UByteArray untouched(SHA1_HASH_SIZE, 'x');
+    hash = untouched;
+    CHECK(openZeroPadded(modulus, 3, changed, hash) == RSA_SIGNATURE_INVALID);
+    CHECK(openZeroPadded(otherKey, 3, signature, hash) == RSA_SIGNATURE_INVALID);
+    CHECK(openZeroPadded(modulus, 5, signature, hash) == RSA_SIGNATURE_INVALID);
+    CHECK(openZeroPadded(modulus, 3, signature.left(124), hash) == RSA_SIGNATURE_INVALID);
+    CHECK(openZeroPadded(modulus.left(126), 3, signature, hash) == RSA_SIGNATURE_NOT_SUPPORTED);
+    CHECK(hash == untouched);
+    // One more byte of the message than the hash has isn't a zero
+    UByteArray shortHash(SHA1_HASH_SIZE - 1, 'x');
+    CHECK(openZeroPadded(modulus, 3, signature, shortHash) == RSA_SIGNATURE_INVALID);
+    // A buffer as long as the message or longer leaves no room for a padding
+    UByteArray longHash(128, 'x');
+    CHECK(openZeroPadded(modulus, 3, signature, longHash) == RSA_SIGNATURE_INVALID);
+}
 
 TEST_CASE("Each hash function gives the published hash of a known text, and the right one for data of any length")
 {

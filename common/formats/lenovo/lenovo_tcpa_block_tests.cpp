@@ -18,6 +18,7 @@
 
 #include "../../../tests/unit/image_helpers.h"
 #include "../../../tests/unit/unit_tests.h"
+#include "../../crypto/modular.h"
 #include "../../ffsparser.h"
 #include "../../messages.h"
 #include "../../parserinvariants.h"
@@ -38,6 +39,16 @@ TEST_SUITE_BEGIN("lenovo_tcpa_block");
 static const size_t VOLUME_SIZE = 0x1000;
 static const size_t FILE_DATA = 0x60; // Behind the headers of the volume and of its first file
 static const std::string VERSION = "TEST1";
+
+// A key made for these tests, with the exponent 3
+static const char* MODULUS =
+    "E4A6D7CAC1F3ADDE101AC4D97B4B5891ADDACD8E17BCD3BC6DD5C39C52C0EA1395D19F37EC9FA2CA8FB0263975C99A26"
+    "164F7854EA097A4F09A0D5094BAFEA90BBDB85A209CA6FE9B53FBAC59D7B73D7E2B3DF0144CAFADD7C25C46153493C59"
+    "AE150C8F1E509D5C9428AEBC5366425012ECBD998CAF05C8A9ED54DC8F703015";
+static const char* PRIVATE_EXPONENT =
+    "986F3A872BF7C93EB5672DE652323B0BC93C890965288D2849392D12E1D5F16263E114CFF3151731B520197BA3DBBC19"
+    "6434FAE346B0FC34B115E35B87CA9C5F3A860919A3F5980991144280CA7E7F2AEB2AA9949D079E5EF1871555ACBD772D"
+    "737F1D47BF870D255FD3E7C3713DB6BD8CF9216F19F9F02EB174AE2E6E31B8AB";
 
 static std::string sha1Text(const std::string & data)
 {
@@ -65,11 +76,37 @@ static std::string emptyRecord()
     return hashRecord(0, LENOVO_TCPA_RECORD_EMPTY, std::string());
 }
 
-static std::string signatureRecord()
+static std::string signatureRecord(const std::string & signature = std::string(0x80, 's'))
 {
     const size_t size = sizeof(LENOVO_TCPA_SIGNATURE_RECORD);
-    return recordHeader(LENOVO_TCPA_INDEX_SIGNATURE, LENOVO_TCPA_RECORD_OTHER, size)
-        + std::string(size - sizeof(LENOVO_TCPA_RECORD_HEADER), 's');
+    return recordHeader(LENOVO_TCPA_INDEX_SIGNATURE, LENOVO_TCPA_RECORD_OTHER, size) + signature;
+}
+
+static std::string keyRecord(const std::string & modulus = bytesOfHex(MODULUS))
+{
+    return std::string("\x12\x04\x00", 3) + modulus + "\x01\x03";
+}
+
+// The block with its signature: the SHA-1 of the block behind zeros, to the power of the private exponent
+static std::string signedBlock(const std::string & block)
+{
+    const std::string modulus = bytesOfHex(MODULUS);
+    const std::string exponent = bytesOfHex(PRIVATE_EXPONENT);
+    const std::string hash = sha1Text(block);
+    const std::string message = std::string(modulus.size() - hash.size(), '\0') + hash;
+    const UINT32 size = (UINT32)modulus.size();
+    modular_modulus n;
+    modular_number power;
+    modular_number number;
+    modular_set_modulus(&n, reinterpret_cast<const UINT8*>(modulus.data()), size);
+    modular_from_bytes(&power, reinterpret_cast<const UINT8*>(exponent.data()), size);
+    modular_from_bytes(&number, reinterpret_cast<const UINT8*>(message.data()), size);
+    modular_enter(&number, &number, &n);
+    modular_power(&number, &number, &power, n.words, &n);
+    modular_leave(&number, &number, &n);
+    UByteArray signature((int)size, '\0');
+    modular_to_bytes(reinterpret_cast<UINT8*>(signature.data()), size, &number);
+    return block + signatureRecord(byteString(signature));
 }
 
 static std::string microcodeRecord(const std::string & microcode)
@@ -99,9 +136,12 @@ static std::vector<std::string> results(const TreeModel & model, const UModelInd
         CHECK(model.type(record) == Types::LenovoTcpaRecord);
         std::string line = str(model.name(record));
         const std::string info = str(model.info(record)) + "\n";
-        const size_t start = info.find("\nHash: ");
-        if (start != std::string::npos)
-            line += info.substr(start, info.find("\n", start + 1) - start).replace(0, 6, ":");
+        const std::string labels[] = { "\nHash", "\nSignature" };
+        for (size_t j = 0; j < sizeof(labels) / sizeof(labels[0]); j++) {
+            const size_t start = info.find(labels[j] + ": ");
+            if (start != std::string::npos)
+                line += info.substr(start, info.find("\n", start + 1) - start).replace(0, labels[j].size(), "");
+        }
         lines.push_back(line);
     }
     return lines;
@@ -158,7 +198,8 @@ TEST_CASE("A TCPA block shows its records, and the hashes cover the ranges and m
 
     const std::vector<std::string> mainResults = { "Main range hash: valid", "Main range hash: valid",
                                                    "Main range hash: not verified, no range of the image has it",
-                                                   "Empty record", "Signature" };
+                                                   "Empty record",
+                                                   "Signature: not verified, the image holds no key for it" };
     CHECK(results(model, mainBlock) == mainResults);
     const std::vector<std::string> bootResults = {
         "Unknown hash",
@@ -167,7 +208,7 @@ TEST_CASE("A TCPA block shows its records, and the hashes cover the ranges and m
         "Boot block range hash: valid",
         "Boot block range hash: not verified, no range of the image has it",
         "Empty record",
-        "Signature"
+        "Signature: not verified, the image holds no key for it"
     };
     CHECK(results(model, bootBlock) == bootResults);
     const std::vector<std::string> cpuResults = {
@@ -254,6 +295,105 @@ TEST_CASE("A wrong version hash of a TCPA block is invalid")
     const std::string text = "Version hash of the Lenovo TCPA block is invalid";
     REQUIRE(countMessages(parser, text, firstItem(model, Types::LenovoTcpaRecord)) == 1);
     CHECK(messageLevel(parser, text) == MessageLevels::Error);
+}
+
+TEST_CASE("The signature of a TCPA block is verified with a key that lies anywhere in the image")
+{
+    const std::string volume = volumeWith('a');
+    const std::string body = block(
+        "BIOS", hashRecord(0, LENOVO_TCPA_RECORD_MAIN_RANGE, sha1Text(volume), 0, VOLUME_SIZE) + emptyRecord());
+    const std::string good = signedBlock(body);
+    std::string otherModulus = bytesOfHex(MODULUS);
+    otherModulus[50] ^= 1;
+    std::string changedBlock = good;
+    changedBlock[sizeof(LENOVO_TCPA_BLOCK_HEADER) - 9] ^= 1; // In the date
+    std::string changedSignature = good;
+    changedSignature[good.size() - 1] ^= 1;
+    std::string noExponent = keyRecord();
+    noExponent[noExponent.size() - 1] = '\x05';
+    std::string evenModulus = keyRecord();
+    evenModulus[evenModulus.size() - 3] ^= 1;
+    std::string shortModulus = keyRecord();
+    shortModulus[3] &= 0x7F;
+    const std::string noKey = "not verified, the image holds no key for it";
+    const std::string wrongKey = "not verified, no key in the image opens it";
+    const struct {
+        std::string block;
+        std::string key;
+        std::string result;
+        UINT8 recorded;
+    } cases[] = {
+        { good, keyRecord(), "valid", IntegrityResults::Valid },
+        { good, keyRecord(otherModulus) + keyRecord(), "valid", IntegrityResults::Valid },
+        { changedBlock, keyRecord(), "invalid", IntegrityResults::Invalid },
+        { changedSignature, keyRecord(), wrongKey, IntegrityResults::NotVerified },
+        { good, keyRecord(otherModulus), wrongKey, IntegrityResults::NotVerified },
+        { good, "", noKey, IntegrityResults::NotVerified },
+        { good, noExponent, noKey, IntegrityResults::NotVerified },
+        { good, evenModulus, noKey, IntegrityResults::NotVerified },
+        { good, shortModulus, noKey, IntegrityResults::NotVerified },
+        { good, keyRecord().substr(0, keyRecord().size() - 1), noKey, IntegrityResults::NotVerified },
+        { body + signatureRecord(std::string(0x80, '\xFF')), keyRecord(), "not set", 0 },
+        { body + signatureRecord(std::string(0x80, '\0')), keyRecord(), "not set", 0 },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const UByteArray image = toBytes(volume + std::string(8, 'x') + cases[i].block + "yyy" + cases[i].key);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        const UModelIndex item = firstItem(model, Types::LenovoTcpaBlock);
+        REQUIRE(model.rowCount(item) == 3);
+        const std::vector<std::string> expected = { "Main range hash: valid", "Empty record",
+                                                    "Signature: " + cases[i].result };
+        CHECK(results(model, item) == expected);
+        const UModelIndex signature = model.index(2, 0, item);
+        const std::vector<INTEGRITY_RECORD> records = integrityOf(model, signature);
+        REQUIRE(records.empty() == (cases[i].recorded == 0));
+        if (!records.empty()) {
+            CHECK(records.size() == 1);
+            CHECK(records[0].mechanism == IntegrityMechanisms::LenovoTcpaSignature);
+            CHECK(records[0].algorithm == TCG_HASH_ALGORITHM_ID_SHA1);
+            CHECK(records[0].result == cases[i].recorded);
+            // A signature that can't be verified says nothing about any bytes
+            const bool isOpened = cases[i].recorded != IntegrityResults::NotVerified;
+            const UINT32 offset = isOpened ? model.base(item) : 0;
+            const size_t size = isOpened ? body.size() : 0;
+            CHECK(records[0].offset == offset);
+            CHECK(records[0].size == size);
+        }
+        // The hashes in a signed block are as good as a signature of what they cover
+        const bool isSigned =
+            cases[i].recorded == IntegrityResults::Valid || cases[i].recorded == IntegrityResults::Invalid;
+        const UModelIndex covered = firstItem(model, Types::Volume);
+        CHECK(model.coverageResult(covered) == IntegrityResults::Valid);
+        CHECK((model.coverageKind(covered) == CoverageKinds::Signature) == isSigned);
+        const std::string security = str(parser.getSecurityInfo());
+        CHECK(security.find("\nSignature: " + cases[i].result) != std::string::npos);
+        const std::string text = "Signature of the Lenovo TCPA block is invalid";
+        const bool isInvalid = cases[i].recorded == IntegrityResults::Invalid;
+        const size_t errors = isInvalid ? 1 : 0;
+        CHECK(countMessages(parser, text, signature) == errors);
+        CHECK(messageCount(parser, "TCPA") == errors);
+        if (isInvalid)
+            CHECK(messageLevel(parser, text) == MessageLevels::Error);
+    }
+}
+
+TEST_CASE("Each image of a dump with two has its own key for its TCPA blocks")
+{
+    const std::string good = signedBlock(block("BIOS", emptyRecord()));
+    std::string otherModulus = bytesOfHex(MODULUS);
+    otherModulus[50] ^= 1;
+    const std::string other = block("BBLK", emptyRecord()) + signatureRecord();
+    const std::string data = volumeWith('a') + good + "yy" + keyRecord(otherModulus) + other + "yy" + keyRecord();
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(toBytes(data)) == U_SUCCESS);
+    REQUIRE(countItems(model, Types::LenovoTcpaBlock) == 2);
+    const std::vector<std::string> expected = { "Empty record", "Signature: valid" };
+    CHECK(results(model, firstItem(model, Types::LenovoTcpaBlock)) == expected);
 }
 
 TEST_CASE("Data that only starts like a TCPA block is none")

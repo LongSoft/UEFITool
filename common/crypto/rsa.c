@@ -236,3 +236,25 @@ enum rsa_signature_check rsa_check_bare_hash(const uint8_t* U_COUNTED_BY(modulus
         return RSA_SIGNATURE_INVALID;
     return RSA_SIGNATURE_VALID;
 }
+
+enum rsa_signature_check rsa_zero_padded_hash(const uint8_t* U_COUNTED_BY(modulus_size) U_NONNULL modulus,
+                                              uint32_t modulus_size, uint32_t exponent,
+                                              const uint8_t* U_COUNTED_BY(signature_size) U_NONNULL signature,
+                                              uint32_t signature_size,
+                                              uint8_t* U_COUNTED_BY(hash_size) U_NONNULL hash, uint32_t hash_size)
+{
+    uint8_t em[RSA_MAX_SIZE];
+    uint32_t i;
+    const enum rsa_signature_check opened =
+        rsa_open(modulus, modulus_size, exponent, signature, signature_size, em);
+    if (opened != RSA_SIGNATURE_VALID)
+        return opened;
+    if (hash_size >= modulus_size)
+        return RSA_SIGNATURE_INVALID;
+    for (i = 0; i < modulus_size - hash_size; i++) {
+        if (em[i] != 0)
+            return RSA_SIGNATURE_INVALID;
+    }
+    memcpy(hash, em + (modulus_size - hash_size), hash_size);
+    return RSA_SIGNATURE_VALID;
+}
