@@ -437,7 +437,7 @@ static ReplaceResult buildWhatFits(std::ostream & out, FfsBuilder & builder, con
     }
 }
 
-// The packed sections around the changes, those in other packed data included
+// The packed items around the changes, those in other packed data included
 static std::vector<UModelIndex> packedItemsAround(const TreeModel & model,
                                                   const std::vector<ItemReplacement> & changes)
 {
@@ -452,7 +452,7 @@ static std::vector<UModelIndex> packedItemsAround(const TreeModel & model,
     return holders;
 }
 
-// What changed in the data of each of the packed sections
+// What changed in the data of each of the packed items
 static void dumpDataDifferences(std::ostream & out, const ParsedImage & image, const ParsedImage & changed,
                                 const std::vector<UModelIndex> & holders)
 {

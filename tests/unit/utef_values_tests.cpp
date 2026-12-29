@@ -9,7 +9,7 @@
  THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
  WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
- Tests of reading and writing lines of JSON.
+ Tests of the forms of texts in UTEF that stand for something else.
  */
 
 #include <string>

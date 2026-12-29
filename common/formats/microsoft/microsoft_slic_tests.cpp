@@ -137,8 +137,6 @@ TEST_CASE("A public key and a marker cut short by the end of their volume are no
     }
 }
 
-// The info of the marker of a volume holding the key and the marker given, or the marker alone, and below it what
-// its signature covers
 // The texts of the parser's messages, each on a line of its own
 static std::string messageLines(const FfsParser & parser)
 {
@@ -149,6 +147,8 @@ static std::string messageLines(const FfsParser & parser)
     return lines;
 }
 
+// The info of the marker of a volume holding the key and the marker given, or the marker alone, and below it what
+// its signature covers and the messages
 static std::string slicMarkerInfo(const std::string & key, const std::string & marker)
 {
     const UByteArray image = toBytes(nvramVolume(key + marker));
@@ -215,7 +215,6 @@ static std::string slicFilesInfo(const std::string & key, const std::string & ma
     const UModelIndex markerItem = firstItem(model, Types::SlicData, model.index(1, 0, volume));
     CHECK(model.subtype(keyItem) == Subtypes::PubkeySlicData);
     CHECK(model.subtype(markerItem) == Subtypes::MarkerSlicData);
-    // Nothing ties the files to their places, nor the items in them
     return str(model.info(keyItem))
         + "\n"
         + str(model.info(markerItem))

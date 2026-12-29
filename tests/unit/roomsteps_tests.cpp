@@ -135,7 +135,7 @@ TEST_CASE("Data that lacks room gets a larger window, only then and only with an
     // Nothing gets a larger window before the last step
     CHECK(builtUpTo(before, changes, RoomSteps::Order).result.error == ReplaceErrors::NoRoom);
 
-    // With all the room it needs, the image is the one of today
+    // With all the room it needs, the build takes none of the steps
     const Parsed roomy(volumeWithPacked(0x4000, 0x20000));
     const ItemChanges same =
         inserting(roomy.model.parent(roomy.file('A')), InsertPlaces::Into, noisyFile('N', noiseOf(NOISE_SIZE, 1)));

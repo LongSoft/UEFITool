@@ -9,7 +9,7 @@
  THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
  WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
- What the checks of protected ranges share.
+ Tests of the list of all hashes and signatures of a tree.
  */
 
 #include "../../common/integritychecks.h"

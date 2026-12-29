@@ -39,7 +39,7 @@ ENDIF()
 ADD_LIBRARY(uefitool_webp STATIC EXCLUDE_FROM_ALL ${COMMON_WEBP_SOURCES})
 TARGET_INCLUDE_DIRECTORIES(uefitool_webp PRIVATE ${COMMON}/third-party/libwebp)
 TARGET_COMPILE_OPTIONS(uefitool_webp PRIVATE $<TARGET_PROPERTY:uefitool_common,INTERFACE_COMPILE_OPTIONS>)
-# Apple clang checks the bounds annotations of the decompressors, hashes and crypto, which read image data with
+# Apple clang checks the bounds annotations of the LZMA decoder, hashes and crypto, which read image data with
 # raw pointers, and traps on a violation. Other compilers don't have the flag, and it is C only.
 INCLUDE(CheckCCompilerFlag)
 CHECK_C_COMPILER_FLAG(-fbounds-safety UEFITOOL_HAVE_BOUNDS_SAFETY)
@@ -414,7 +414,6 @@ IF(TARGET uefitool_modeltest)
   TARGET_COMPILE_DEFINITIONS(uefitool_unit_tests PRIVATE UNIT_TESTS_QTTEST)
 ENDIF()
 
-# Corpus snapshot check; needs UEFITOOL_CORPUS (images/, snapshots/<backend>/) at the first configure
 ENABLE_TESTING()
 ADD_TEST(NAME unit_${UEFITOOL_BACKEND} COMMAND uefitool_unit_tests)
 FIND_PACKAGE(Python3 3.9 COMPONENTS Interpreter)

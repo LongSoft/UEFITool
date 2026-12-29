@@ -60,7 +60,6 @@ TEST_CASE("Startup AP data in a padding file is an item of its own, with the dat
         CHECK(model.index(1, 0, file) == data);
         CHECK(model.subtype(model.index(2, 0, file)) == Subtypes::OnePadding);
         if (withManifest) {
-            // Nothing finds a padding file by its GUID, so what it holds stays at its address
             CHECK(model.type(model.index(3, 0, file)) == Types::BootGuardKeyManifest);
         }
         CHECK(ParserInvariants(&model).verify(image).empty());

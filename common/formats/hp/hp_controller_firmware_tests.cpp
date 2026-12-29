@@ -75,8 +75,8 @@ static std::string hpControllerFirmwareWithLoader(const std::string & parts)
 }
 
 // HSS public keys of one level (LMS_SHA256_M32_H20, LMOTS_SHA256_N32_W2) and their signatures for the block of
-// hpControllerFirmwareWithLoader without parts, with hpKeys1 to 4 in it: of the keys, made with the first, and of
-// the code, made with the third. Made for these tests with a signer written from RFC 8554
+// hpControllerFirmwareWithLoader without parts, with the four hpHssKeys in it: of the keys, made with the first,
+// and of the code, made with the third. Made for these tests with a signer written from RFC 8554
 static const char* hpHssKey1 =
     "0000000100000008000000020C2417C476E0092B896AC38214BC8278341DC86437ABD83B75209F653D43B13CD33F40E00892"
     "B8EC96CEC0F2BE751ABF";

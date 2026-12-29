@@ -1,4 +1,4 @@
-# Signatures the UEFITool parsers look for (from common/*.h), as a libFuzzer/AFL dictionary
+# Signatures the UEFITool parsers look for (from common/formats), as a libFuzzer/AFL dictionary
 fv="_FVH"
 fit="_FIT_   "
 huawei_package="\xe1\x00pkhed\x01"

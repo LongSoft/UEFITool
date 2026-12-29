@@ -9,7 +9,7 @@
  THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
  WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
- doctest runner for the unit tests in this directory.
+ doctest runner for the unit tests in this directory and in common.
  */
 
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN

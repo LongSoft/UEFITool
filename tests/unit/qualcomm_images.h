@@ -88,8 +88,7 @@ struct TestSignedImage {
     std::string make() const; // With the hash segment as it is now, right or not
 };
 
-// The file with this hash segment in the place of its own one, which gets right hashes of all other segments with
-// data: SHA-384 ones, or SHA-256 ones if they are short
+// The file with this hash segment in the place of its own one, with the hashes that fillHashTable() gives it
 std::string hashedElfFile(TestElfFile file, TestHashSegment hashes, const bool isShort = false);
 
 // A UEFI image whose segment is a volume with the files A and B, signed by its vendor

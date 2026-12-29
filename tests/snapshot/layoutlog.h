@@ -9,7 +9,7 @@
  THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
  WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
- Items of an image replaced, and what that changes.
+ Builds that change the sizes and the number of the items, and what goes wrong in them.
  */
 
 #ifndef LAYOUTLOG_H

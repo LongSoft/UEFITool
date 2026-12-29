@@ -9,7 +9,7 @@
  THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
  WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
- Tests of CBFS.
+ The parts of made-up file systems of coreboot, for the tests.
  */
 
 #ifndef CBFS_IMAGES_H

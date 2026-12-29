@@ -221,8 +221,8 @@ inline UByteArray splitCodeVolume(const UByteArray & container)
 // The largest signature the PKCS#7 target takes. Real ones, with their certificates, are a few kilobytes
 const UINT32 PKCS7_INPUT_MAX_SIZE = 0x4000;
 
-// The data the PKCS#7 target verifies its input against: what the test signatures of the unit tests sign, a text
-// and then a monotonic count of 1, so seeds made from them reach a valid signature
+// The text the PKCS#7 target verifies its input against, which a monotonic count of 1 follows. The test signatures
+// of the unit tests sign both, so seeds made from them reach a valid signature
 inline UByteArray pkcs7SignedText()
 {
     static const char text[] = "Payload of an update image signed for a test";

@@ -9,7 +9,7 @@
  THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
  WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
- Tests of builds that give microcode updates another size, and of the FITs that follow them.
+ Tests of builds with more or fewer microcode updates, and of the FITs that follow them.
  */
 
 #include <cstddef>

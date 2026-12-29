@@ -1503,8 +1503,6 @@ size_t countIntegrity(const TreeModel & model, const UModelIndex & index)
 // The exponent of the RSA keys here, 65537, which nearly every RSA key has
 static const UINT32 RSA_KEY_EXPONENT = 0x10001;
 
-// A Boot Guard v2 key signature: a 2048-bit RSA key of modulus bytes C3h and exponent 10001h, and a signature
-// that doesn't verify
 std::string keySignatureV2()
 {
     std::string signature = std::string(1 + 2 + 1 + 2 + 4, '\0')
@@ -1531,7 +1529,6 @@ std::string keySignatureV2()
 static const UINT8 KEY_MANIFEST_V2_VERSION = 0x21;
 static const UINT8 KEY_MANIFEST_SVN = 3;
 
-// A Boot Guard v2 Key Manifest with one hash and a 2048-bit key signature that doesn't verify
 std::string keyManifestV2()
 {
     std::string manifest("__KEYM__");
@@ -1973,10 +1970,6 @@ std::string acpiTable(const std::string & signature, const size_t size, const UI
 static const UINT32 COMPRESSED_BIOS_OFFSET = 0x23000;
 static const UINT16 COMPRESSED_BIOS_FLAGS = 0x000B;
 
-// A 256 KB AMD image whose BIOS directory names one BIOS image that the PSP decompresses to the destination:
-// the zlib data of a volume with a file of the fixed attribute, behind a header of 100h bytes. The data is a
-// file of its own, or the body of an AMD zlib GUIDed section in a volume of the image. Like a real BIOS image,
-// the volume is larger than its compressed form. The BIOS directory's header holds the additional info given.
 std::string amdImageWithCompressedBios(const UINT64 destination, const bool inVolume,
                                        const UINT32 biosDirectoryInfo)
 {
@@ -2026,8 +2019,6 @@ std::string amdImageWithCompressedBios(const UINT64 destination, const bool inVo
     return image;
 }
 
-// The header of a PSP file and its signed data, with a signature of 100h bytes. The size can be left out of the
-// header, as some files do
 std::string pspFileWithHeader(const std::string & signedData, const bool withMark, const bool withSize)
 {
     std::string file(AMD_PSP_FILE_HEADER_SIZE, '\0');
@@ -2043,7 +2034,6 @@ std::string pspFileWithHeader(const std::string & signedData, const bool withMar
 // The image below keeps its PSP file in a 4 KB block of its own behind the directories
 static const UINT32 PSP_FILE_OFFSET = 0x24000;
 
-// A 256 KB AMD image whose PSP directory names the file at 24000h as the first stage of AMD's boot loader
 std::string amdImageWithPspFile(const std::string & file, const UINT32 entrySize)
 {
     return amdImageWithPspFile(file, entrySize, AMD_ABL0);
@@ -2068,8 +2058,6 @@ std::string amdImageWithPspFile(const std::string & file, const UINT32 entrySize
 static const size_t LARGE_AMD_IMAGE_SIZE = 0x2800000;
 static const UINT64 NO_DESTINATION = 0xFFFFFFFFFFFFFFFFULL;
 
-// A 40 MB AMD image with its structure at 20000h, its PSP directory at 21000h and a BIOS directory at 22000h
-// whose entries are flash offsets, with an APCB of 1000h bytes at the offset given
 std::string amdImageWithApcbAt(const UINT32 apcbOffset)
 {
     std::string bytes(LARGE_AMD_IMAGE_SIZE, '\xFF');
@@ -2098,8 +2086,6 @@ std::string amdImageWithApcbAt(const UINT32 apcbOffset)
 // The partition table of an ME region follows the ROM bypass vector, and its entries follow its header
 static const size_t FPT_ENTRIES_OFFSET = ME_ROM_BYPASS_VECTOR_SIZE + sizeof(FPT_HEADER);
 
-// An ME region file of 2000h bytes: the ROM bypass vector given, then a partition table of one code partition,
-// FTPR at 1000h and 1000h long, with a header of the length given and a checksum making its bytes add up to 0
 std::string meRegionFile(const std::string & vector, const UINT8 headerLength)
 {
     const size_t fpt = ME_ROM_BYPASS_VECTOR_SIZE;
@@ -2145,8 +2131,6 @@ static const UINT16 ME6_VERSION_MAJOR = 6;
 static const UINT16 ME6_VERSION_BUGFIX = 50;
 static const UINT16 ME6_VERSION_BUILD = 1062;
 
-// The manifest an ME 6 or 7 code partition starts with: the header, version 6.2.50.1062, the partition name and
-// 8 bytes, no module entries, then the extensions given, with the manifest's size covering them
 std::string meManifest(const std::string & name, const std::string & extensions)
 {
     std::string manifest(ME6_MANIFEST_SIZE, '\0');
@@ -2165,8 +2149,6 @@ std::string meManifest(const std::string & name, const std::string & extensions)
     return manifest;
 }
 
-// An update partition's entry naming a code partition at the offset given from the entry, with the partition's
-// SHA-256 stored byte-reversed
 std::string udcEntry(const std::string & name, const UINT32 offset, const std::string & partition)
 {
     std::string entry(sizeof(ME_UDC_ENTRY), '\0');
@@ -2183,7 +2165,6 @@ std::string udcEntry(const std::string & name, const UINT32 offset, const std::s
     return entry;
 }
 
-// An update partition's entry giving the glue partition's place from the entry, or offset and size 0 for none
 std::string gltExtension(const UINT32 offset, const UINT32 size)
 {
     std::string extension(sizeof(ME_GLT_ENTRY), '\0');
@@ -2207,8 +2188,6 @@ std::string mcpExtension(const UINT32 codeSize, const UINT32 manifestSize)
 // The GLUT partition of the update image below follows the update partition, FTPR and NFTP, 1000h bytes each
 static const UINT32 ME6_GLUT_OFFSET = 0x3000;
 
-// An ME 6 update image: the update partition at 0, whose entries name FTPR at 1000h and NFTP at 2000h, and
-// with glue, an 800h-byte GLUT partition at 3000h
 std::string me6UpdateImage(const bool glue)
 {
     std::string glut;
@@ -2218,8 +2197,6 @@ std::string me6UpdateImage(const bool glue)
                             padTo(meManifest("NFTP", std::string()), 0x1000, 'n'), glut);
 }
 
-// Such an image with the partitions given, FTPR and NFTP of 1000h bytes each, and without a glue partition when it
-// is empty
 std::string me6UpdateImageOf(const std::string & ftpr, const std::string & nftp, const std::string & glut)
 {
     std::string glt = gltExtension(0, 0);
@@ -2249,7 +2226,6 @@ void putCpdChecksum(std::string & partition)
     partition[place] = table[place];
 }
 
-// A file holding one CSE partition: a version 2 CPD named TEST with one entry of 100h bytes at 40h, then FFh
 std::string cpdFile(const UINT8 headerVersion, const UINT32 entries)
 {
     std::string file(0x1000, '\xFF');
@@ -2269,8 +2245,6 @@ std::string cpdFile(const UINT8 headerVersion, const UINT32 entries)
     return file;
 }
 
-// A code partition of the size given, as a CPD with the header version given and a manifest only, whose extension
-// of the type given holds partitionLength, after an extension of another type
 std::string codePartition(const char* name, const UINT8 headerVersion, const UINT32 extensionType,
                           const UINT32 partitionLength, const size_t size)
 {
@@ -2310,7 +2284,6 @@ std::string codePartition(const char* name, const UINT8 headerVersion, const UIN
 // The size of FTPR in the ME update file below, which ends at 1F40h, short of the region file's 2000h bytes
 static const UINT32 ME_UPDATE_FTPR_SIZE = 0xF40;
 
-// An ME update file whose only listed partition ends at 1F40h, with the bytes given behind it
 std::string meUpdateFileWith(const std::string & unlisted)
 {
     std::string file = meRegionFile(std::string(0x10, '\xFF'), 0x20);
@@ -2318,7 +2291,6 @@ std::string meUpdateFileWith(const std::string & unlisted)
     return file.substr(0, 0x1000 + ME_UPDATE_FTPR_SIZE) + unlisted;
 }
 
-// The name, offset and size of each item in an ME region file's root
 std::vector<std::string> regionItems(const std::string & file, TreeModel & model)
 {
     FfsParser parser(&model);
@@ -2345,7 +2317,6 @@ void putBpdtChecksum(std::string & data, const size_t table)
         (UINT32)crc32(0, reinterpret_cast<const UINT8*>(data.data()) + table + covered, size), 4);
 }
 
-// A BPDT with one entry, for a code partition of the size given at 1000h
 std::string bpdtPartition(const std::string & partition)
 {
     std::string data(0x1000, '\xFF');
@@ -2368,9 +2339,6 @@ static const UINT16 IFWI_ME_LAST_BLOCK = 5;
 static const UINT32 IFWI_RSTR_OFFSET = 0xF80;
 static const UINT32 IFWI_RSTR_SIZE = 0x18;
 
-// An Intel image whose ME region at 1000h is an IFWI 1.7 layout with the flags given. Its data partition starts
-// with a partition table of two entries, FTPR at 2000h and RSTR behind the table, and has a copy of the table
-// 1000h behind it when asked for
 std::string ifwi17Image(const UINT8 flags, const bool copy)
 {
     std::string region(IFWI_ME_LAST_BLOCK * 0x1000, '\xFF');
@@ -2428,7 +2396,6 @@ std::string unpackedCseModule()
     return padTo(data, CSE_MODULE_UNPACKED_SIZE, '\0');
 }
 
-// A hash of the size given, in the reversed byte order module metadata keeps it in
 std::string reversedHash(const std::string & data, const size_t size)
 {
     UINT8 hash[SHA384_HASH_SIZE];
@@ -2443,8 +2410,6 @@ std::string reversedHash(const std::string & data, const size_t size)
 // The manifest of a CSE module file lies at 60h, behind the CPD's header and entries
 static const size_t CSE_FILE_MANIFEST = 0x60;
 
-// A file holding one CSE partition of a manifest, the metadata of a module and the module itself at 200h. The
-// metadata holds the module attributes given, with an uncompressed size of 300h
 std::string cseModuleFile(const std::string & module, const UINT8 compression, const UINT8 encryption,
                           const std::string & hash)
 {
@@ -2481,7 +2446,6 @@ std::string cseModuleFile(const std::string & module, const UINT8 compression, c
     return file;
 }
 
-// Parses such a file and returns the module's item and the messages
 UModelIndex parseCseModule(const std::string & file, TreeModel & model, std::vector<std::string> & messages)
 {
     const UByteArray image = toBytes(file);
@@ -2508,7 +2472,6 @@ static const UINT32 ME_MODULE_ENTRY_POINT = 0x20041000;
 static const UINT32 ME_MODULE_OTHER_FLAGS = 0x3C006;
 static const UINT32 ME_MODULE_UNKNOWN = 3;
 
-// An entry of an ME 6 to 10 manifest describing a module, whose flags hold its compression in bits 4 to 6
 std::string meModuleEntry(const std::string & name, const std::string & unpacked, const UINT32 offset,
                           const size_t packedSize, const UINT8 compression, const size_t entrySize)
 {
@@ -2564,13 +2527,11 @@ std::string unpackedMe6Chunk(const bool isData)
     return unpacked;
 }
 
-// An entry of a chunk table
 UINT32 meChunkEntry(const UINT32 kind, const size_t place)
 {
     return kind << ME_CHUNK_KIND_SHIFT | (UINT32)place;
 }
 
-// A table of chunks of 400h bytes, whose first one belongs to memory address 10040000h
 std::string meChunkTable(const std::string & signature, const std::vector<UINT32> & entries,
                          const size_t dataOffset, const size_t dataSize)
 {
@@ -2588,10 +2549,6 @@ std::string meChunkTable(const std::string & signature, const std::vector<UINT32
     return table;
 }
 
-// The code partition of meRegionFile with the modules of ME 6 to 10: two Huffman ones with their chunk table at
-// 600h and data at 650h, an LZMA one at 750h and a stored one at 900h. The first Huffman one, BUP, is a chunk of
-// code. The other, KERNEL, is a chunk of data and an empty one. In TXE, entries are longer, LZMA streams have
-// three more zero bytes, and no module is a Huffman one
 std::string meCodePartition(const bool txe)
 {
     const size_t entrySize = txe ? 0x80 : 0x60;
@@ -2668,7 +2625,6 @@ size_t itemsWithLimit(const std::string & image, const size_t limit)
     return model.itemCount();
 }
 
-// Parses an ME region with that partition and returns the partition's item and the messages
 UModelIndex parseMeCodePartition(const std::string & partition, TreeModel & model,
                                  std::vector<std::string> & messages)
 {
@@ -2689,7 +2645,6 @@ UModelIndex parseMeCodePartition(const std::string & partition, TreeModel & mode
     return UModelIndex();
 }
 
-// The name, offset and size of each child of an item
 std::vector<std::string> childItems(const TreeModel & model, const UModelIndex & index)
 {
     std::vector<std::string> items;
@@ -2701,7 +2656,6 @@ std::vector<std::string> childItems(const TreeModel & model, const UModelIndex &
     return items;
 }
 
-// Huffman codewords, given as digits, as bytes with the highest bit first
 std::string packBits(const std::string & bits)
 {
     std::string packed(ALIGN8(bits.size()) / 8, '\0');
@@ -2732,8 +2686,6 @@ static const UINT32 HUFFMAN_PAGE_KIND_SHIFT = 25;
 static const UINT32 HUFFMAN_CODE_PAGE = 0x20;
 static const UINT32 HUFFMAN_DATA_PAGE = 0x60;
 
-// A Huffman module of two 1000h-byte pages, the first packed as code and the second as data, with the codes of
-// ME 11 or ME 12: some symbols, among them those of the longest codewords, then zeros
 std::string huffmanModule(const bool me11)
 {
     const std::string longest(ME12_LONGEST_CODEWORD, '0');
@@ -2765,8 +2717,6 @@ std::string unpackedHuffmanModule(const bool me11)
 // The bit of a CPD entry's offset that marks a Huffman-packed module, above the 25 bits of the offset
 static const UINT32 CPD_ENTRY_HUFFMAN_SHIFT = 25;
 
-// A CSE partition file of the version given, holding a Huffman module with the codes of ME 11 or ME 12 that
-// unpacks to the size given. Without metadata, its item runs past its data into FFh bytes
 std::string cseHuffmanFile(const std::string & module, const bool me11, const UINT16 major, const UINT16 minor,
                            const bool metadata, const UINT32 size, const UINT8 encryption)
 {
@@ -2789,8 +2739,6 @@ std::string cseHuffmanFile(const std::string & module, const bool me11, const UI
 // The body of the large file in the middle of the OBB volume below
 static const size_t OBB_LARGE_FILE_SIZE = 0x1800;
 
-// An OBB partition of 5000h bytes: volumes named IBBR at 1000h, OBB at 1800h and NvStorage at 4800h. The files of
-// the second one lie at 48h, 460h and 1C78h
 std::string obbPartition()
 {
     const char* names[] = { "IBBR", "OBB", "NvStorage" };
@@ -2889,7 +2837,6 @@ static const UINT16 IMD_RECORD_MAJOR = 5;
 static const UINT16 IMD_RECORD_MINOR = 9;
 static const UINT16 IMD_RECORD_HOTFIX = 69;
 
-// An $IMD record of the given name, version 5.9.69.0 and value, followed by its properties
 std::string imdRecord(const std::string & name, const UINT16 value, const std::string & properties)
 {
     std::string record(sizeof(IMD_RECORD), '\0');
@@ -2909,7 +2856,6 @@ std::string imdProperty(const std::string & key, const std::string & value)
     return std::string(1, (char)key.size()) + key + std::string(1, (char)value.size()) + value;
 }
 
-// An $IMD directory of the given records with its CRC-32, at the start of region 2 of the Intel image above
 std::string imdImage(const std::vector<std::string> & records)
 {
     std::string directory(sizeof(IMD_HEADER), '\0');
