@@ -226,16 +226,21 @@ static void verifyV1(ParserContext & context, const UModelIndex & root, PROTECTE
     keepRangeResult(context, range, IntegrityMechanisms::AmiV1, result);
 }
 
-// Firmware keeps a backup of its boot block at a lower address. Its range has the size of the boot block's, in
-// the same hash file or in the one of the second boot block. Whether the boot block that this range would be the
+// Firmware keeps a backup of its boot block at another address. Its range has the size of the boot block's, in the
+// same hash file or in the one of the second boot block. Whether the boot block that this range would be the
 // backup of is valid
 static bool isBackupOfValidBlock(ParserContext & context, const PROTECTED_RANGE & range)
 {
-    // The boot block is the topmost range of this size, so one more hash decides it, however many ranges there are
+    // The boot block is the first range of this size in the same file, or else the topmost one of the other files.
+    // So one more hash decides it, however many ranges there are
     PROTECTED_RANGE block = range;
+    bool isInFile = false;
     for (size_t i = 0; i < context.protectedRanges.size(); i++) {
         const PROTECTED_RANGE & other = context.protectedRanges[i];
-        if (other.Type == range.Type && other.Size == range.Size && other.Offset > block.Offset)
+        if (other.Type != range.Type || other.Size != range.Size || isInFile)
+            continue;
+        isInFile = other.Source == range.Source && other.HashOffset < range.HashOffset;
+        if (isInFile || (other.Source != range.Source && other.Offset > block.Offset))
             block = other;
     }
     if (block.Offset == range.Offset)

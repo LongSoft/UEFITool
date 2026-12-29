@@ -297,7 +297,8 @@ TEST_CASE("An 80-byte AMI hash file whose second segment base is 0 and whose end
 
 // A volume that could be the backup of a boot block, and one below 4 GB with the boot block, which is a data file
 // here, and the hash file. It has a range for the boot block and one for the backup at the given offset
-static UByteArray imageWithBackupRange(const size_t backup, const bool bootBlockIsValid, const bool oneFile)
+static UByteArray imageWithBackupRange(const size_t backup, const bool bootBlockIsValid, const bool oneFile,
+                                       const bool backupIsFirst = false)
 {
     const std::string data(0x100, 'x');
     UINT8 hash[SHA256_HASH_SIZE];
@@ -311,7 +312,8 @@ static UByteArray imageWithBackupRange(const size_t backup, const bool bootBlock
     std::vector<std::string> files;
     files.push_back(ffsFile(0x41, EFI_FV_FILETYPE_RAW, data));
     if (oneFile) {
-        files.push_back(amiHashFile(main + other, false));
+        const std::string both = backupIsFirst ? other + main : main + other;
+        files.push_back(amiHashFile(both, false));
     }
     else {
         files.push_back(amiHashFile(other + unused, false));
@@ -351,6 +353,26 @@ TEST_CASE("The range of the boot block's backup is no error as long as the boot 
         REQUIRE(integrity.size() == others + 1);
         CHECK(integrity.back().result == IntegrityResults::Invalid);
         CHECK_FALSE(hasMessage(presentParser, "hash mismatch"));
+    }
+}
+
+TEST_CASE("The first range of a hash file is the boot block, and the backup can be below or above it")
+{
+    const size_t places[] = { 0x4000, 0x1C000 };
+    for (size_t i = 0; i < sizeof(places) / sizeof(places[0]); i++) {
+        CAPTURE(places[i]);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(imageWithBackupRange(places[i], true, true)) == U_SUCCESS);
+        CHECK_FALSE(hasMessage(parser, "hash mismatch"));
+        const UModelIndex section = model.index(0, 0, model.index(1, 0, model.index(1, 0, model.index(0, 0))));
+        CHECK(str(model.info(section)).find("\nBoot block backup at ") != std::string::npos);
+
+        // Nothing excuses a wrong hash of the first one
+        TreeModel otherModel;
+        FfsParser otherParser(&otherModel);
+        REQUIRE(otherParser.parse(imageWithBackupRange(places[i], true, true, true)) == U_SUCCESS);
+        CHECK(hasMessage(otherParser, "hash mismatch"));
     }
 }
 
