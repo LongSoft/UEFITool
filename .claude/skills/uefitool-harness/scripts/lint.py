@@ -111,6 +111,14 @@ def own_sources(repo):
     return sorted(out)
 
 
+def skill_sources(repo):
+    """Repo-relative paths of the C and C++ sources of the skills. They follow the style, but not the rules for the
+    code of the programs"""
+    top = os.path.join(repo, '.claude', 'skills')
+    return sorted(os.path.relpath(os.path.join(root, f), repo) for root, _, files in os.walk(top) for f in files
+                  if f.endswith(('.cpp', '.h', '.c')))
+
+
 def packed_types(texts):
     """Names of the structures declared between #pragma pack(push, 1) and #pragma pack(pop)"""
     names = set()
@@ -659,7 +667,7 @@ def format_changed(repo, base='HEAD', staged=False, check=False):
     if staged and not check:
         raise ValueError('staged lines can only be checked')
     script, binary = tools
-    paths = own_sources(repo)
+    paths = own_sources(repo) + skill_sources(repo)
     # --force writes files with unstaged changes: it formats the working tree's own version of them
     args = [script, '--binary', binary] + (['--staged'] if staged else []) + (['--diff'] if check else ['--force'])
     r = subprocess.run(args + [base, '--'] + paths, cwd=repo, capture_output=True, text=True,

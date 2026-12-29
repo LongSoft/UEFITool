@@ -690,6 +690,11 @@ class FormatChangedLines(Repo):
         self.assertEqual(lint.format_changed(self.repo, 'HEAD', check=True), [])
         self.assertEqual([l for l in lint.lint(self.repo) if l.startswith('format')], [])
 
+    def test_the_sources_of_a_skill_are_formatted_too(self):
+        self.write('.claude/skills/a/scripts/probe.cpp', 'int  n ;\n')
+        self.assertEqual(lint.format_changed(self.repo, 'HEAD'), ['.claude/skills/a/scripts/probe.cpp'])
+        self.assertEqual(self.read('.claude/skills/a/scripts/probe.cpp'), 'int n;\n')
+
     def test_staged_lines_are_checked_in_the_index(self):
         self.write('common/c.cpp', 'int  untouched( int x );\nint  b ;\n')
         git(self.repo, 'add', 'common/c.cpp')
