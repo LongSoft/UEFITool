@@ -14,7 +14,6 @@
 
 #include "hp_volume_signature.h"
 
-#include <cstddef>
 #include <string>
 #include <utility>
 #include <vector>
@@ -90,11 +89,10 @@ static ItemInfo verifySignature(ParserContext & context, const UModelIndex & ite
         info.notVerified(label, "it isn't at the end of a volume");
         return info;
     }
-    // All but the signature itself and the checksum at the end of the version block
+    // All but the signature itself, the checksum at the end of the version block included
     ByteRanges ranges;
     ranges.push_back(std::make_pair((UINT64)signedVolume.offset, (UINT64)signatureStart));
-    ranges.push_back(
-        std::make_pair((UINT64)signatureEnd, (UINT64)signatureEnd + offsetof(HP_VERSION_BLOCK, Checksum)));
+    ranges.push_back(std::make_pair((UINT64)signatureEnd, (UINT64)signatureEnd + sizeof(HP_VERSION_BLOCK)));
 
     UINT8 result = IntegrityResults::NotVerified;
     const char* problem = judgeSignature(context, signedVolume, ranges, opened, result);

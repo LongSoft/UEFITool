@@ -91,12 +91,12 @@ TEST_CASE("HP's signature of a volume is checked with the key in the boot volume
           "Signature: invalid\n",
           sha1,
           IntegrityResults::Invalid },
-        // The checksum isn't signed, but it counts as the one of a volume without a signature then
+        // The checksum behind it, which a signed volume doesn't have
         { { 0x10000, TCG_HASH_ALGORITHM_ID_SHA1, 0xA00 },
           VOLUME_SIZE - 1,
-          "Signature: valid\n",
+          "Signature: invalid\n",
           sha1,
-          IntegrityResults::Valid },
+          IntegrityResults::Invalid },
         // A volume at another place can be signed together with data in front of it
         { { 0x11000, TCG_HASH_ALGORITHM_ID_SHA1, 0xA00 }, 0, "Signature: valid\n", sha1, IntegrityResults::Valid },
         { { 0x11000, TCG_HASH_ALGORITHM_ID_SHA1, 0xA00 }, 0x60, unknown, sha1, IntegrityResults::NotVerified },
@@ -143,7 +143,7 @@ TEST_CASE("HP's signature of a volume is checked with the key in the boot volume
         CHECK(records[0].offset == base);
         CHECK(records[0].size == SIGNATURE_OFFSET);
         CHECK(records[1].offset == base + SIGNATURE_OFFSET + 0x100);
-        CHECK(records[1].size == 0x1C);
+        CHECK(records[1].size == 0x20);
         CHECK(records[0].group == records[1].group);
         CHECK(records[0].result == cases[i].record);
         CHECK(records[1].result == cases[i].record);
