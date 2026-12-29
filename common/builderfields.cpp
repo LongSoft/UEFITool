@@ -679,12 +679,10 @@ std::vector<FieldCalculator> cbfsFileFields()
     return std::vector<FieldCalculator>(fields, fields + sizeof(fields) / sizeof(fields[0]));
 }
 
-bool writeTableLength(const UByteArray & oldTable, UByteArray & table)
+bool writeTableLength(const UByteArray & oldHeader, const UINT32 oldSize, UByteArray & table)
 {
     EFI_ACPI_DESCRIPTION_HEADER header;
-    if (!ByteReader(oldTable).read(0, header)
-        || header.Length != (UINT32)oldTable.size()
-        || table.size() == oldTable.size())
+    if (!ByteReader(oldHeader).read(0, header) || header.Length != oldSize || (UINT32)table.size() == oldSize)
         return false;
     header.Length = (UINT32)table.size();
     const UByteArray newHeader(reinterpret_cast<const char*>(&header), (int)sizeof(header));

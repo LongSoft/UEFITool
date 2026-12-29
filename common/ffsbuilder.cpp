@@ -3368,7 +3368,8 @@ FfsBuilder::BuiltBytes FfsBuilder::buildReplacement(const UModelIndex & index, c
         item.bytes = model->header(index) + replacement.bytes;
         offset = model->headerSize(index);
         text = UString("Body replaced");
-        if (model->type(index) == Types::AcpiTable && writeTableLength(model->full(index), item.bytes)) {
+        if (model->type(index) == Types::AcpiTable
+            && writeTableLength(model->header(index), model->fullSize(index), item.bytes)) {
             offset = 0;
             writtenSize += model->headerSize(index);
             text += UString(", and the length in the header follows it");

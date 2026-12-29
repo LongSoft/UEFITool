@@ -187,6 +187,27 @@ TEST_CASE("The length of an ACPI table follows a body of another size")
     CHECK((image == imageWithData(wrong)));
 }
 
+TEST_CASE("The body of a FACS is all of the table, so a new one is taken as it is")
+{
+    const auto facs = [](const size_t size, const char fill) {
+        std::string table = "FACS" + std::string(size - 4, fill);
+        put(table, offsetof(EFI_ACPI_DESCRIPTION_HEADER, Length), size, 4);
+        return table;
+    };
+    const Parsed before(imageWithData(facs(0x40, 'a')));
+    const UModelIndex table = before.model.index(0, 0, before.raw('A'));
+    REQUIRE(before.model.type(table) == Types::AcpiTable);
+    REQUIRE(before.model.headerSize(table) == 0);
+    const size_t sizes[] = { 0x40, 0x50 };
+    for (size_t i = 0; i < 2; i++) {
+        CAPTURE(i);
+        const std::string newTable = facs(sizes[i], 'b');
+        std::string image;
+        REQUIRE(built(before, replacing(table, newTable, true), image).error == ReplaceErrors::None);
+        CHECK((image == imageWithData(newTable)));
+    }
+}
+
 TEST_CASE("A table in a section, file or table that is replaced as a whole keeps the checksum it has")
 {
     const std::string changed = withByte(ssdt(0x40, 'a'), 0x3F, 'b');

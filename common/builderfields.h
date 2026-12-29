@@ -86,7 +86,7 @@ std::vector<FieldCalculator> acpiTableFields();      // Of a table that fills th
 std::vector<FieldCalculator> videoBiosTableFields(); // Of a table that the bytes begin with
 
 // Whether the header of an ACPI table with a new body got another length. One that was wrong before stays
-bool writeTableLength(const UByteArray & oldTable, UByteArray & table);
+bool writeTableLength(const UByteArray & oldHeader, const UINT32 oldSize, UByteArray & table);
 
 // The value the item has in the place of the field, and the calculated one put there
 UINT64 storedValue(const UByteArray & item, const DerivedField & field);

@@ -491,7 +491,7 @@ UByteArray TreeComparison::bytesFor(const ExpectedItem & item, UINT32 & firstByt
         return oldModel.full(item.index);
     UByteArray bytes = bytesWith(oldModel, *item.replacement);
     if (item.replacement->isBody && oldModel.type(item.index) == Types::AcpiTable)
-        (void)writeTableLength(oldModel.full(item.index), bytes);
+        (void)writeTableLength(oldModel.header(item.index), oldModel.fullSize(item.index), bytes);
     if (oldModel.type(item.index) == Types::Volume)
         firstBytes = std::min(oldModel.headerSize(item.index), (UINT32)bytes.size());
     return bytes;
