@@ -29,6 +29,30 @@ The result is in versions A1 to A78, and in 0.40.0 and newer.
 
 All three use the same engine. Jethro Beekman's [tree](https://github.com/jethrogb/uefireverse) utility can be used to work with the tree that UEFIExtract extracts. The search of UEFIExtract was a program of its own up to version A78, UEFIFind, which was developed for the UBU (UEFI BIOS Updater) project.
 
+## What can be changed
+
+The tree shows far more than can be edited. This is what the GUI and UEFIBuild can do in this version:
+
+| Item | Replace | Make larger or smaller | Insert and remove |
+|---|---|---|---|
+| Files and sections | yes | yes | yes |
+| Microcode updates for Intel processors | yes | yes, with [exceptions](#known-issues) | yes, with [exceptions](#known-issues) |
+| Volumes | yes | only in a file or section | no |
+| Regions, padding, microcode updates for AMD processors | yes | mostly not | no |
+| Files of coreboot | with a [list of changes](common/changelist.md) | if an empty file has room | no |
+| Anything else | with a [list of changes](common/changelist.md) | mostly not | no |
+
+What can't be done:
+
+* **New signatures:** only the vendor has the key for them. A question names each signature that a change breaks.
+  Firmware that verifies it may not start any more, or may restore the old data.
+* **Another layout of the flash:** regions and volumes can't be added or removed, and regions keep their size. An
+  ME region from another image has to be as large as the old one, for example.
+* **Editing settings and tables:** NVRAM variables, directories of AMD's PSP, partitions of the ME, AMD's memory
+  settings (APCB) and the like are shown, but their entries can't be added, removed or resized. One can only be
+  replaced by data of the same size, and most checksums in it have to be right already.
+* **Changing update capsules for servers with Intel PFR,** as they are signed as a whole.
+
 ## What follows a change
 
 Both the GUI and UEFIBuild correct what depends on the changed bytes, and say so:
