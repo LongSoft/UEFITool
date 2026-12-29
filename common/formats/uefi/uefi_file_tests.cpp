@@ -56,6 +56,12 @@ static std::string withWrongHeaderChecksum(std::string file)
     return file;
 }
 
+static std::string withDataChecksum(std::string file, const UINT8 checksum)
+{
+    file[offsetof(EFI_FFS_FILE_HEADER, IntegrityCheck.Checksum.File)] = (char)checksum;
+    return file;
+}
+
 // The image in a UEFI capsule, whose header takes 8 bytes more than a multiple of 16
 static std::string inCapsule(const std::string & image)
 {
@@ -171,15 +177,14 @@ TEST_CASE("The fixed data checksum of revision 1 in a volume of revision 2 is a 
         { 2, 0, 0, body, false, true },
         { 2, FFS_ATTRIB_CHECKSUM, 0, body, false, false },
         { 2, FFS_ATTRIB_CHECKSUM, 0x5A, body, false, true },
-        { 2, 0, 0x5A, std::string(), false, false },
+        { 2, 0, 0x5A, std::string(), true, false },
         { 1, 0, 0x5A, body, false, false },
         { 1, 0, 0xAA, body, false, true },
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         CAPTURE(i);
-        std::string file = ffsFile(0x22, EFI_FV_FILETYPE_RAW, cases[i].body, cases[i].attributes);
-        file[offsetof(EFI_FFS_FILE_HEADER, IntegrityCheck.Checksum.File)] = (char)cases[i].checksum;
-        std::string volume = ffsVolume(std::vector<std::string>(1, file), 0x1000);
+        const std::string file = ffsFile(0x22, EFI_FV_FILETYPE_RAW, cases[i].body, cases[i].attributes);
+        std::string volume = ffsVolume({ withDataChecksum(file, cases[i].checksum) }, 0x1000);
         volume[offsetof(EFI_FIRMWARE_VOLUME_HEADER, Revision)] = (char)cases[i].revision;
         sumVolumeHeader(volume);
         TreeModel model;
@@ -199,6 +204,46 @@ TEST_CASE("The fixed data checksum of revision 1 in a volume of revision 2 is a 
         const std::string wrong = "\nData checksum: " + str(usprintf("%02Xh", cases[i].checksum)) + ", invalid";
         const bool isWrong = str(model.info(index)).find(wrong) != std::string::npos;
         CHECK(isWrong == (cases[i].isWarning || cases[i].isError));
+    }
+}
+
+TEST_CASE("The data checksum of a file without data has to be the one that firmware expects")
+{
+    const struct {
+        UINT8 attributes;
+        UINT8 revision; // Of the volume
+        UINT8 checksum;
+        const char* line;
+        UINT32 number; // Of the message about the checksum, or 0
+    } cases[] = {
+        { 0, 2, FFS_FIXED_CHECKSUM2, "Data checksum: AAh, valid", 0 },
+        { 0, 2, 0, "Data checksum: 00h, invalid, should be AAh", FileMessages::DataChecksumInvalid },
+        { 0, 1, FFS_FIXED_CHECKSUM, "Data checksum: 5Ah, valid", 0 },
+        { 0, 1, 0, "Data checksum: 00h, invalid, should be 5Ah", FileMessages::DataChecksumInvalid },
+        { FFS_ATTRIB_CHECKSUM, 2, 0, "Data checksum: 00h, valid", 0 },
+        { FFS_ATTRIB_CHECKSUM, 2, 0x86, "Data checksum: 86h, invalid, should be 00h",
+          FileMessages::DataChecksumInvalid },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(cases[i].line);
+        const std::string bytes = ffsFile(0x51, EFI_FV_FILETYPE_RAW, "", cases[i].attributes);
+        std::string volume = ffsVolume({ withDataChecksum(bytes, cases[i].checksum) }, 0x1000);
+        volume[offsetof(EFI_FIRMWARE_VOLUME_HEADER, Revision)] = (char)cases[i].revision;
+        sumVolumeHeader(volume);
+        const UByteArray image = toBytes(volume);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        const UModelIndex file = firstItem(model, Types::File);
+        CHECK(model.bodySize(file) == 0);
+        CHECK(str(model.info(file)).find(cases[i].line) != std::string::npos);
+        const size_t messages = cases[i].number == 0 ? 0 : 1;
+        CHECK(itemsWithMessage(parser, FileMessages::DataChecksumInvalid)
+              == std::vector<UModelIndex>(messages, file));
+        const size_t empty = cases[i].attributes == 0 ? 0 : 1;
+        CHECK(itemsWithMessage(parser, FileMessages::EmptyWithDataChecksum)
+              == std::vector<UModelIndex>(empty, file));
+        CHECK(ParserInvariants(&model).verify(image).empty());
     }
 }
 
@@ -786,7 +831,8 @@ TEST_CASE("The type of a file, its checksums and its attributes are checked")
           FileMessages::TypeUnknown },
         { "pad file", ffsFile(0x51, EFI_FV_FILETYPE_PAD, "\xFF\xFF"), right, 0 },
         { "empty", ffsFile(0x51, EFI_FV_FILETYPE_RAW, ""), right, 0 },
-        { "empty with a checksum of its data", ffsFile(0x51, EFI_FV_FILETYPE_RAW, "", FFS_ATTRIB_CHECKSUM), right,
+        { "empty with a checksum of its data",
+          withDataChecksum(ffsFile(0x51, EFI_FV_FILETYPE_RAW, "", FFS_ATTRIB_CHECKSUM), 0), right,
           FileMessages::EmptyWithDataChecksum },
         { "data without the right checksum", ffsFile(0x51, EFI_FV_FILETYPE_RAW, "x", FFS_ATTRIB_CHECKSUM), right,
           FileMessages::DataChecksumInvalid },

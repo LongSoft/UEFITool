@@ -255,8 +255,8 @@ static void splitFileTail(const EFI_FFS_FILE_HEADER & fileHeader, UByteArray & b
 }
 
 // The header checksum leaves out the data checksum and the state, which change after the header is written.
-// Data with the checksum attribute is summed, the checksum of other data is a fixed value of its volume's
-// revision, and an empty file has no data to sum, so its checksum is taken as it is
+// Data with the checksum attribute is summed, and the checksum of other data is a fixed value of its volume's
+// revision. Firmware checks it in files without data too
 static void checkFileChecksums(const EFI_FFS_FILE_HEADER & fileHeader, const UByteArray & header,
                                const UByteArray & body, const UINT8 volumeRevision, FileHeaderFacts & facts)
 {
@@ -271,9 +271,7 @@ static void checkFileChecksums(const EFI_FFS_FILE_HEADER & fileHeader, const UBy
 
     const bool summed = (fileHeader.Attributes & FFS_ATTRIB_CHECKSUM) != 0;
     facts.emptyWithDataChecksum = summed && body.isEmpty();
-    if (body.isEmpty())
-        facts.calculatedData = storedData;
-    else if (summed)
+    if (summed)
         facts.calculatedData =
             calculateChecksum8(reinterpret_cast<const UINT8*>(body.constData()), (UINT32)body.size());
     else if (volumeRevision == 1)
@@ -281,8 +279,7 @@ static void checkFileChecksums(const EFI_FFS_FILE_HEADER & fileHeader, const UBy
     else
         facts.calculatedData = FFS_FIXED_CHECKSUM2;
     // A fixed value says nothing about the data. Some tools write the one of revision 1 into volumes of revision 2
-    facts.olderFixedChecksum =
-        !summed && !body.isEmpty() && volumeRevision != 1 && storedData == FFS_FIXED_CHECKSUM;
+    facts.olderFixedChecksum = !summed && volumeRevision != 1 && storedData == FFS_FIXED_CHECKSUM;
     facts.invalidDataChecksum = !facts.olderFixedChecksum && storedData != facts.calculatedData;
 }
 

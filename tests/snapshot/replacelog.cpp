@@ -334,13 +334,9 @@ static std::vector<std::pair<UINT32, UINT32>> checksumsOf(const TreeModel & mode
     }
     else if (model.type(index) == Types::File) {
         VOLUME_RECORD volumeRecord = { };
-        // An empty file has no data to sum
-        UINT32 width = 1;
-        if (model.bodySize(index) > 0)
-            width = 2;
         if (model.record(model.findParentOfType(index, Types::Volume), volumeRecord)
             && volumeRecord.ffsVersion != 0)
-            places.push_back(std::make_pair((UINT32)offsetof(EFI_FFS_FILE_HEADER, IntegrityCheck), width));
+            places.push_back(std::make_pair((UINT32)offsetof(EFI_FFS_FILE_HEADER, IntegrityCheck), 2U));
     }
     // The CRC32 stands right behind the fields that every GUIDed section has
     const int guid = header.indexOf(EFI_GUIDED_SECTION_CRC32);

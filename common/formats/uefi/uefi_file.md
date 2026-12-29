@@ -80,7 +80,8 @@ starts with a header's worth of the volume's empty byte.
 - The header checksum: the header sums to 0 without the data checksum and the state.
 - The data checksum: the data sums to 0 with it when the checksum attribute is set; otherwise it holds AAh
   (revision 1: 5Ah). A file without the attribute that has 5Ah in a volume of revision 2 gets a warning, as the
-  tool that built it wrote the older constant, which says nothing about the data. Any other value is an error.
+  tool that built it wrote the older constant, which says nothing about the data. Any other value is an error. The
+  same holds for a file without data, whose sum is 00h.
 - The tail of a revision 1 file.
 - The alignment of the data. Data that is aligned by its place in the image is right, as the firmware reads files
   such as an ACM by their address, whatever the volume states. Other data, such as all in unpacked volumes, has to
