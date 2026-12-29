@@ -311,7 +311,10 @@ class Comparison:
 
     def new_hash_places(self, changes, replaced):
         """The places of the hashes that follow some changes, and of the fields over them"""
-        entries = self.hashes_over(changes, replaced)
+        return self.hash_places(self.hashes_over(changes, replaced))
+
+    def hash_places(self, entries):
+        """The places of some hashes, and of the fields over them"""
         fields = {(p, f) for e in entries for p in (e.path, *rebuildcheck.parents(e.path)) for f in OVER_NEW_HASH}
         return sum((e.places for e in entries), self.places_in_image(fields))
 
@@ -606,8 +609,13 @@ class Comparison:
         still_wrong = {i['path'] for i in after if wrong_checksums(i)}
         extra = [self.table_place(path) for path, (_, _, state) in self.tables.items()
                  if state != 'valid' and path not in still_wrong]
+        # A change to a table of ranges can lay one that can't be verified over a new hash. The builder keeps that
+        # hash then, and asks about it
+        unsure = sum((h.covered for h in hashes_of(after).values() if h.result == 'not-verified'), [])
+        kept = [e for e in self.new_hashes
+                if any(start < last and first < end for start, end in e.places for first, last in unsure)]
         return self.differences('put back', [l for l in lines if not ITEM.match(l)], items,
-                                [place[1:] for place in extra if place[0] is None])
+                                [place[1:] for place in extra if place[0] is None] + self.hash_places(kept))
 
     def new_header(self, path):
         """The places of the length and the checksum of a volume that states too much, and gets them anew"""
