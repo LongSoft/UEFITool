@@ -27,7 +27,8 @@ Hashed addresses: FED00000h-FF7FFFFFh
 ## What is verified
 
 The boot block is at the end of the flash, and its backup in front of it. Both are as large as the two copies of
-the file are apart. The hash goes over all bytes from the first area of the [flash device
+the file are apart, in whole sectors: in a dump of two versions the file can lie a little further back in one of
+them. The hash goes over all bytes from the first area of the [flash device
 map](insyde_flash_device_map.md) up to the backup, also over those that no area has. Some areas are taken as FFh
 bytes, whatever is in them:
 
@@ -37,8 +38,20 @@ bytes, whatever is in them:
 | changes to the SMBIOS tables (8964FEDC), areas 201D65E5 of 1000h bytes | in most images |
 | firmware of the embedded controller (A73EF3BF) | in some images |
 
-The parser tries the three choices that are known, and covers what the right one hashes. If none has the hash, it
-is "not verified", never "invalid", as a vendor can choose other areas, and it is listed without a range.
+Newer Lenovo firmware takes two runs of neighbouring areas as FFh bytes instead, and the MSDM table:
+
+| Run | From | Up to |
+|-----|------|-------|
+| 1 | the variables | the end of the factory copy of their defaults |
+| 2 | the area 3E2DA81C-E401-4B6B-B8A4-5095DA690DDD | the start of the main firmware, the last area B5E8E758 |
+
+Either run can start earlier: at the small area 201D65E5 in front of it, or at the first of all such areas and the
+one of the embedded controller that lie in front of it without a gap. Small ones have less than 10000h bytes.
+
+Older firmware hashes the main firmware alone, and nothing in it is taken as FFh.
+
+The parser tries all these choices, and covers what the right one hashes. If none has the hash, it is "not
+verified", never "invalid", as a vendor can choose other areas, and it is listed without a range.
 
 At most 16 digests of an image are verified, as damaged data must not take forever. The others say "the image has
 too many digests of the boot block".
@@ -49,8 +62,9 @@ None.
 
 ## Not known
 
-Which areas are left out in the images whose digest fits none of the choices. No other choice among the areas of
-their maps fits either.
+- Which areas are left out in the images whose digest fits none of the choices.
+- Whether an area of FFh bytes is hashed or left out, as the hash is the same. The covered ranges can be wrong for
+  such areas.
 
 ## For the image builder
 

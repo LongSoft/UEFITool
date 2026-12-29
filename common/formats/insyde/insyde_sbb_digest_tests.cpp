@@ -57,6 +57,9 @@ static const std::string PASSWORD("\x82\xB5\x92\xF3\x08\x1F\x95\x4E\xB5\x1D\x59\
 static const std::string DEFAULTS("\xA2\xAC\xDD\xD9\x16\x08\xF3\x48\xAD\xED\x6B\x71\x65\x6B\x24\x8A", 16);
 static const std::string CONTROLLER("\xBF\xF3\x3E\xA7\xCC\x33\xA9\x43\xB3\x9C\xA9\x12\xC7\x48\x9A\x57", 16);
 static const std::string SMBIOS_UPDATE("\xDC\xFE\x64\x89\xE7\x6F\x1E\x4E\xA5\x5E\xFF\x82\x1D\x71\xFF\xCF", 16);
+static const std::string MSDM_TABLE("\x1A\xEB\x44\xB3\x7E\xF9\x14\x4F\xA1\xE1\x7E\x63\xBC\x40\xC8\xCE", 16);
+static const std::string SECOND_RUN("\x1C\xA8\x2D\x3E\x01\xE4\x6B\x4B\xB8\xA4\x50\x95\xDA\x69\x0D\xDD", 16);
+static const std::string FIRMWARE("\x58\xE7\xE8\xB5\xE6\xA7\x8B\x4C\xAB\x85\xFF\x2A\x95\x9B\x99\xBA", 16);
 static const std::string UNNAMED("\xE5\x65\x1D\x20\x23\xBE\x75\x48\x80\xF8\xB1\xD4\x79\x5E\x7E\x08", 16);
 
 static std::vector<TestArea> usualAreas()
@@ -117,6 +120,7 @@ struct DigestImage {
     bool hasMap = true;
     bool hasBackup = true;
     std::vector<std::string> otherFiles; // Of the boot block and the backup
+    std::vector<std::string> backupFiles; // Of the backup alone, in front of the digest
     std::string behind;                  // The boot block
 
     std::string make() const
@@ -147,7 +151,10 @@ struct DigestImage {
         std::vector<std::string> files(1, digestFile(right));
         files.insert(files.end(), otherFiles.begin(), otherFiles.end());
         const std::string block = bootBlock(map, files);
-        const std::string backup = hasBackup ? block : bootBlock(map, std::vector<std::string>());
+        files.insert(files.begin(), backupFiles.begin(), backupFiles.end());
+        if (!hasBackup)
+            files.clear();
+        const std::string backup = bootBlock(map, files);
         return std::string(UNLISTED_SIZE, 'x') + data + backup + block + behind;
     }
 };
@@ -190,6 +197,111 @@ TEST_CASE("The digest of the firmware in front of the boot blocks is verified, w
             CHECK(records[0].result == IntegrityResults::Valid);
         }
     }
+}
+
+// The variables and what follows them are a run of blank areas, and what lies in front of the main firmware is
+// another one
+static std::vector<TestArea> areasInRuns()
+{
+    const std::string data(AREA_SIZE, 'a');
+    const std::string large(0x10000, 'l');
+    return { { UNNAMED, NO_ID, 'h', large },       { CONTROLLER, NO_ID, '3', data },
+             { UNNAMED, NO_ID, '2', data + data }, { UNNAMED, NO_ID, '1', data },
+             { VARIABLES, NO_ID, 'b', data },      { DEFAULTS, FACTORY_ID, 'b', data },
+             { SMBIOS_UPDATE, NO_ID, 'h', data },  { MSDM_TABLE, NO_ID, 'b', data },
+             { UNNAMED, NO_ID, 'h', large },       { UNNAMED, NO_ID, '5', data + data },
+             { UNNAMED, NO_ID, '4', data },        { SECOND_RUN, NO_ID, 'b', data },
+             { FIRMWARE, FACTORY_ID, 'b', data },  { FIRMWARE, NO_ID, 'h', data + data } };
+}
+
+TEST_CASE("The digest is verified with two runs of areas taken as FFh, wherever they start")
+{
+    const struct {
+        const char* blank;
+        bool isKnown;
+    } cases[] = { { "b", true },    { "b1", true },     { "b123", true },    { "b4", true },   { "b45", true },
+                  { "b145", true }, { "b12345", true }, { "b2", false },     { "b12", false }, { "b5", false },
+                  { "b13", false }, { "", false },      { "123b45h", false } };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        DigestImage made;
+        made.areas = areasInRuns();
+        made.blank = cases[i].blank;
+        const UByteArray image = toBytes(made.make());
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        std::vector<UModelIndex> digests;
+        findDigests(model, model.index(0, 0), digests);
+        REQUIRE(digests.size() == 2);
+        const std::string info = str(model.info(digests[0]));
+        CHECK((info.find("\nHash: valid") != std::string::npos) == cases[i].isKnown);
+        CHECK((info.find("\nHash: not verified, no known choice of areas has it") == std::string::npos)
+              == cases[i].isKnown);
+        const std::string stored = storedHashes(model, digests[0], image);
+        CHECK((stored.find(": right\n") != std::string::npos) == cases[i].isKnown);
+    }
+}
+
+TEST_CASE("The runs of areas are looked for only in a map that has both")
+{
+    const std::string removed[] = { VARIABLES, DEFAULTS, SECOND_RUN, FIRMWARE };
+    for (size_t i = 0; i < sizeof(removed) / sizeof(removed[0]); i++) {
+        CAPTURE(i);
+        DigestImage made;
+        made.areas = areasInRuns();
+        made.blank = "b1";
+        for (size_t a = 0; a < made.areas.size(); a++) {
+            if (made.areas[a].guid == removed[i])
+                made.areas[a].guid = OTHER_AREA;
+        }
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(toBytes(made.make())) == U_SUCCESS);
+        std::vector<UModelIndex> digests;
+        findDigests(model, model.index(0, 0), digests);
+        REQUIRE(digests.size() == 2);
+        CHECK(str(model.info(digests[0])).find("\nHash: not verified, no known choice of areas has it")
+              != std::string::npos);
+    }
+}
+
+TEST_CASE("The digest of older firmware goes over the main firmware alone")
+{
+    DigestImage made;
+    made.areas = areasInRuns();
+    made.digest = sha2(made.areas.back().data, false);
+    const UByteArray image = toBytes(made.make());
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+    std::vector<UModelIndex> digests;
+    findDigests(model, model.index(0, 0), digests);
+    REQUIRE(digests.size() == 2);
+    CHECK((str(model.info(digests[0])) + "\n").find("\nHash: valid\nHashed addresses: FFFDE000h-FFFDFFFFh\n")
+          != std::string::npos);
+    CHECK(storedHashes(model, digests[0], image).find(": right\n") != std::string::npos);
+}
+
+TEST_CASE("A digest at another place of the backup doesn't move the backup")
+{
+    DigestImage made;
+    made.backupFiles.push_back(fileWith('B', 0x310));
+    const UByteArray image = toBytes(made.make());
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    std::vector<UModelIndex> digests;
+    findDigests(model, model.index(0, 0), digests);
+    REQUIRE(digests.size() == 2);
+    REQUIRE(model.base(digests[1]) - model.base(digests[0]) != BOOT_BLOCK_SIZE);
+    COPIED_RANGES_RECORD ranges = { };
+    REQUIRE(model.record(digests[1], ranges));
+    CHECK(ranges.first == (UINT32)image.size() - 2 * BOOT_BLOCK_SIZE);
+    CHECK(ranges.size == BOOT_BLOCK_SIZE);
+    CHECK(str(model.info(digests[1])).find("\nHash: valid") != std::string::npos);
 }
 
 TEST_CASE("Only the digests in the boot block and its backup tell where these are")
