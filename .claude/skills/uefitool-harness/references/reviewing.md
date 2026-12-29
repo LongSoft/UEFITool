@@ -1,230 +1,170 @@
 # Checking a change and reviewing its differences
 
-Read this before the first review of a change, and whenever a difference needs a proof.
+Read this before the first review of a change, and whenever a difference needs a proof. `SKILL.md` has the steps
+of a change; this page has what to know at each of them.
 
-## The steps
+## Before and during a check
 
-1. **Build:** `harness.py build`. The first run configures plain, Qt 6 and sanitizer builds. Every build
-   turns on `-Wall -Wextra` and is kept free of warnings, so `build` fails on a warning as on an error. It only
-   sees what it compiles: `build --only all --clean` compiles every build again, to see every warning.
-2. **Change the code** by the rules of `code.md`, then run `harness.py format` to lay out the lines you
-   changed, instead of wrapping and aligning them by hand.
-   - Make an edit across several places from a script that reads the files from disk and checks every anchor
-     before writing any: an edit that stops halfway leaves a header changed and its source not. Anchor a block
-     on its first and last lines, not on text `format` may have wrapped since.
-   - Rename an identifier as a whole word, outside comments and strings, and read the comment hits: a plain
-     replace changes the same word in prose, and the slip lands unnoticed.
-   - After writing or changing a unit test, run `harness.py unit --only plain,qt,san` (under a minute; `--suites
-     'NAME*'` picks suites, `unit -- -tc='NAME*'` tests), before any check that takes minutes. Only the sanitizer
-     build sees a read behind the end of a test's own data.
-3. **Rebuild and check:** `harness.py build && harness.py check`. It checks every set and backend, and lists
-   the images that changed and the new ones without a baseline. `--sets` and `--backends` narrow it down.
-   - The corpus `qt` run checks the model test of the same parse too, through the Qt snapshot tool's `--modeltest`,
-     so each build parses the corpus once. The model test keeps its own baselines and work dir
-     (`corpus-modeltest-qt`); `record` still records it as its own backend, with `uefitool_modeltest`, whose output
-     is the same. The build log goes along in the same way (`corpus-buildlog-qt`, see The build log in
-     `builder-checks.md`).
-   - A check takes minutes: start it through the agent's background mode and wait for its notice, never with
-     a shell `&` or `nohup`, which give none, nor on `pgrep -f` with the command's text, which matches the
-     waiting shell itself.
-   - Several small fixes can share one check: prove each kind of change apart with `changes --expect`, then
-     commit them one by one.
-   - While iterating, `check --quick` checks only the corpus's quick set (see The quick set below), and
-     crafted and fuzzregress whole. Before a commit, check the whole corpus.
-   - Run `harness.py unit` before reviewing: a test that pins the old behavior belongs with the differences
-     it explains.
-   - Settle labels and texts before a long check. The results of a check can be
-     recorded as long as its programs are the ones it ran, so don't build before that, or run copies of them (Long
-     steps in `SKILL.md`).
-   - `check --holds` matches any line of an image's qt and brute-force baselines, so anchor the pattern on the item
-     line.
-4. **Review every change:** `harness.py changes ~/UEFITool-builds/check-work/<set>-<backend>`. Per image:
-   - the root type, before and after;
-   - item, volume and file counts;
-   - skipped, overlap and truncation messages, before and after;
-   - images that lost a volume or file, listed at the end, with each lost volume and file named under the image.
+- **An edit in several places** goes through a script that checks every anchor before it writes any file: one that
+  stops halfway leaves a header changed and its source not. Anchor a block on its first and last lines, as
+  `format` may have wrapped the others.
+- **Rename** whole words only, outside of comments and strings, and read the hits in comments. A plain replace
+  changes the same word in prose, and nobody notices.
+- **Warnings:** a build shows only those of what it compiles. `build --only all --clean` shows all of them.
+- **Settle labels and texts** before a long check, and run the unit tests: one that pins the old behavior belongs
+  with the differences it explains.
+- **`check --holds`** matches any line of a baseline, so anchor the pattern on the item line.
+- **The corpus's `qt` run** also writes the model test (`corpus-modeltest-qt`) and the build log
+  (`corpus-buildlog-qt`, see The build log in `builder-checks.md`), each with baselines of its own.
+- **The suites:** run `ctest --full` once before a branch lands. Without it, `ctest` leaves out the corpus tests of
+  the sanitizer build, which find what the others can't. Record new crafted images first, or their suites fail.
 
-   A lost volume or file is a regression unless you can say why the old tree was wrong. For a closer look, read
-   the diff in `<work>/diffs/<name>.diff`, or run `~/UEFITool-builds/plain/uefitool_snapshot <image>`.
+## Proving a change with rules
 
-   Prove that a change does only what you meant, with the rules below. Write each one in single quotes, so the
-   shell leaves `$`, `\` and `[` alone.
-   - **Rewritten text:** `--expect 'REGEX=>REPLACEMENT'`, repeated, is applied to both lines of every changed pair,
-     and the pairs that still differ are listed. A rule can rewrite old text into new (`'Xh$=>h'`), or blank out a
-     field the change may touch, such as an entry name in item lines and in the messages that quote it. Rules match
-     leftmost, so start their alternatives with a fixed word: one that starts with `.+` also takes what stands in
-     front of it, and that on one of the two lines only.
-   - **Added or moved lines:** pairs then join unrelated lines. `--added REGEX` and `--removed REGEX` drop
-     the lines a change may add or remove, `--expect` rules rewrite the rest, and each diff's removed and
-     added lines must then be equal as multisets. A fix that only adds items is proven by
-     `--added '^(\[[0-9.]+\] (Raw|Store) .*|  .*)$'` (the new kinds, and any indented detail line) with
-     `--removed` naming only what it should remove: a changed old item still leaves a removed line.
-   - **Renumbered items:** an inserted item renumbers every path after it, so `changes` and `tally` count
-     those items as changed. `harness.py itemdiff WORKDIR` matches old and new items by kind, name, base,
-     offset and size instead, and lists what was removed, added or changed. It also counts the items whose
-     address info lines were gained, lost or changed (`--addresses` lists them): finding a VTF gives many items
-     addresses, which is not the same as moving the ones they had. `changes --moved` leaves out the lines that
-     only have another path, and shows what is left.
-   - **Only added lines:** `changes --superset` lists, per image, the baseline lines a new snapshot lacks; a
-     change that should only add must leave none.
-   - **One section:** `changes --section NAME` lists the images whose other sections changed, for a change that
-     adds or rewrites one section.
-   - **Compare folders:** `changes`, `kinds` and `tally` read the folders `compare` writes too, with their rules,
-     but have no snapshots to count items in. A work dir of a backend its set no longer has is refused.
-   - **Thousands of changed images:** `harness.py review FOLDER` takes a check's work dir or a folder of `compare`
-     and leaves out what only moved or was added. Read every image it names, the damaged ones too: a new message
-     there is where a probe that takes too much shows first.
-   - **What kinds of change:** `harness.py kinds WORK` counts the added and removed lines by kind (item type,
-     message with its numbers taken out, info key), and `harness.py parents WORK [TYPE] [--offsets]` the new
-     items by their type and their parent's type. Two runs prove that a change made only the kinds it meant.
-   - **Info moved to a new item:** neither proves it. Compare the full snapshots with the baselines: fold
-     the old item's moved lines away, drop the new item's block, require the rest to be equal, and compare
-     the moved fields with the new item's.
-   - **One message changed:** list the baselines that hold it (`reach REGEX`), compare those whole (`compare REF
-     --holds REGEX`), then compare everything with an `--expect` rule for its number. Crafted and fuzzregress may
-     hold no instance.
-   - **A preparatory commit** that should change nothing is proven inside the next commit's check, by a tally of
-     what that commit adds.
-   - **Recipes.** The lines of a snapshot have fixed shapes:
-     - an item is `[path] Type / Subtype | name | text`, with its base and marks on the next line; its info lines
-       are `  | Label: value` (never anchor a rule with `^\|`), and a message is `[path] level CODE: text`, with
-       `[-]` when it names no item;
-     - a snapshot's sections are `## tree`, `## messages`, `## brute force` (in that mode), `## security`,
-       `## addresses` and `## result`, so a script that stops at the first `## ` reads nothing.
+`harness.py changes WORKDIR` shows the counts of items, volumes and files of each image, and what it lost. The
+whole diff is in `WORKDIR/diffs/NAME.diff`. Write rules in single quotes, so that the shell leaves `$`, `\` and `[`
+alone.
 
-     `--added` and `--removed` see the lines before `--expect` rewrites them. Rules needed again and again:
-     - paths that shift: `--expect '^\[[0-9.]+\] (.*)$=>[] \1'`;
-     - the lines every new item brings:
-       `--added '^  \| (Base|Offset|Full size|Header size|Body size|Address|Header address|Data address): .*$'`;
-     - the brute-force summary: `--expect 'search found [0-9]+ items=>search found N items'`;
-     - renumbered integrity groups: `--expect 'group=[0-9]+=>group=N'`;
-     - a batch of kinds of change: one `changes` call with all their rules.
+- **Rewritten text:** `--expect 'REGEX=>REPLACEMENT'`, repeated, is applied to both lines of each changed pair, and
+  the pairs that still differ are listed. Begin a rule with a fixed word: `.+` at its beginning can take more of
+  one line than of the other.
+- **Added or moved lines** make pairs of unrelated lines. `--added REGEX` and `--removed REGEX` drop the lines a
+  change may add or remove, before `--expect` rewrites the rest. What is left has to be equal on both sides.
+- **Renumbered items:** a new item changes every path behind it. `harness.py itemdiff WORKDIR` matches items by
+  kind, name, base, offset and size instead. After a fix that moves items, look at `--addresses` too. `changes
+  --moved` leaves out the lines that only have another path.
+- **Only added lines:** `changes --superset` lists the baseline lines that a new snapshot lacks: none may be left.
+- **One section:** `changes --section NAME` lists the images whose other sections changed.
+- **Many changed images:** read every image that `harness.py review FOLDER` names, the damaged ones too: a probe
+  that takes too much shows there first. `kinds WORKDIR` counts the changed lines by kind, and each kind needs one
+  reason. `parents WORKDIR` counts the new items by their parent's type.
+- **Info that moved to a new item** is proven by none of these. Fold the moved lines away, drop the block of the
+  new item, require the rest to be equal, and compare the moved fields.
+- **Coverage marks:** after a change of a probe or a check, run `harness.py review WORKDIR --marks`. A probe that
+  takes bytes over moves what other checks cover, and hundreds of items can turn invalid without one message.
+- **What the old code made of an image,** such as a crafted one for the fix: `snapshot-at` (`commits.md`).
 
-   After a change of a probe or a check, run `harness.py review WORK --marks`: it counts the items with another
-   `coverage=` by kind, old and new mark. A probe that takes bytes over moves what the ranges of other checks
-   cover, and hundreds of items can turn invalid without one message. To see what the old code made of an image,
-   such as a crafted one for the fix, use `snapshot-at` (`commits.md`). For a change to names, types or texts the
-   GUI shows, open an example image in the root build's GUI (`harness.py gui IMAGE`, `gui.md`) and let
-   the user look before you finish: names that read well in a diff can still mislead in the tree.
-5. **Record intended changes:** `harness.py record --from-check` takes the snapshots of the last check for every
-   set and backend it changed or has new images in, so nothing is parsed again. `record --set SET --backends B
-   --from-work <work dir>` records one of them alone.
-6. **Run the suites:** `harness.py ctest`, after recording. Plain, Qt and sanitizer must all pass.
-   - It builds the builds it runs first (`--no-build` runs them as built).
-   - It leaves out the corpus tests that the last check of the same binaries proved, once their changes are
-     recorded, as they would parse the whole corpus again for nothing; and the sanitizer build's corpus tests.
-   - Run `harness.py ctest --full` once before a branch lands: the sanitizer's corpus run finds what the
-     others can't.
-   - Record new crafted images first, or their suites fail for want of a baseline.
-   - ASan uses `detect_leaks=0`, because LeakSanitizer doesn't run on macOS arm64.
-7. **Commit,** only when the user asks, by `commits.md`.
+The shapes of the lines:
+- An item is `[path] Type / Subtype | name | text`, with its base and marks on the next line. Its info lines are
+  `  | Label: value`, so never anchor a rule with `^\|`. A message is `[path] level CODE: text`, with `[-]` when it
+  names no item.
+- The sections are `## tree`, `## messages`, `## brute force` (in that mode), `## security`, `## addresses` and
+  `## result`. A script that stops at the first `## ` reads nothing.
 
-**Alternatives:** when a fix can go more than one way, prototype one at a time: save each as a patch, measure
-it alone against the same base with `check` and `changes`, undo it, and bring the numbers to the user.
-
-**Issues and TODOs:** when an issue is said to be fixed, replay its own commands, and their obvious variants
-(other modes, other flags), on its sample in the corpus. Before writing code for a TODO, check it against the
-format and the corpus: it may ask for what the format or the tree already settles. Replace a settled TODO with
-a comment giving the reason.
+Rules needed again and again:
+- shifted paths: `--expect '^\[[0-9.]+\] (.*)$=>[] \1'`;
+- the lines that every new item brings:
+  `--added '^  \| (Base|Offset|Full size|Header size|Body size|Address|Header address|Data address): .*$'`;
+- a fix that only adds items: `--added '^(\[[0-9.]+\] (Raw|Store) .*|  .*)$'`, with the new types, and `--removed`
+  with only what it should remove: an old item that changed still leaves a removed line;
+- the summary of the brute-force search: `--expect 'search found [0-9]+ items=>search found N items'`;
+- renumbered integrity groups: `--expect 'group=[0-9]+=>group=N'`.
 
 ## The quick set
 
-The full corpus takes minutes per check, and every image added makes it slower. The quick set
-(`meta/quick-set.json` in the corpus) is the few images that together take every branch direction of the parser
-sources, in normal and in brute-force parsing, and show every tree shape (item types, records, info keys,
-messages, FIT entry types, security lines) that the whole corpus does, picked cheapest first by check time.
+`check --quick` takes the few images that together take every branch direction of the parser and show every shape
+of the tree (`meta/quick-set.json` in the corpus), and those added since.
 
-- **Make it:** `harness.py build --only cov`, then `harness.py distill`. It profiles every image twice with the
-  coverage build, a profile each, and keeps each outcome of each condition as a feature, as coverage-guided
-  fuzzers count edges: a line reached shows one outcome only, and the failing ones are where bugs hide.
-- **Use it:** `check --quick` while iterating; `check` over the whole corpus before every commit. A quick check
-  also takes the images added since the set was made.
-- **New images:** `distill --add NAME...` profiles them and the quick set on the current code. An image joins
-  the set only when it brings a feature the set lacks, and the command says which.
-  It takes about twenty minutes: start it in the background.
-- **Distill again** when `check --quick` says so: the parser sources changed by more than a thousand lines
-  since the set was made, or a whole-corpus check made a kind of change (the shape of a diff line) no image of
-  the set shows. New branches and code moved around shift the set over time, and the full check notices the
-  misses.
+- **Make it:** `harness.py build --only cov`, then `harness.py distill`. Over a large corpus it takes hours, so run
+  it on a computer that nobody waits for. Make it again when `check --quick` says so.
+- **New images:** `distill --add NAME...` takes an image in only when it brings something new, and says what.
 
 ## Reading snapshots
 
-Questions about what the parser makes of the corpus are answered from the baselines, not with scripts that
-parse the snapshot format again (`scripts/snapread.py` reads it, with items in compressed data at base `-`):
-- `harness.py tree SNAP [--depth N] [--grep RX]`: an image's items. SNAP is a snapshot file or an image name.
-- `harness.py item-at SNAP OFFSET...`: the items whose bytes hold each image offset, outermost first.
-- `harness.py reach REGEX...`: for each pattern, how many images of each set have a baseline line it matches,
-  with examples. Run it before a long check, to know where a change will show and whether crafted and
-  fuzzregress reach it; `check --holds` and `compare --holds` then take only those images.
-- `harness.py messages REGEX [--group chain|FIELD]`: the baselines' messages, counted by image, by the item
-  chain above the item they name, or by an info field in its subtree (`--group 'Machine type'`).
-- `harness.py query EXPR`: the items a Python expression is true for, over their fields, such as
-  `"type == 'Volume' and 'usedSpace=0h' in pdata and parent['type'] == 'Region'"`.
-- `harness.py find-bytes HEX... [--reversed]`: the image offsets of byte patterns, and the items holding them.
-  `--decompressed` parses each image once more with the plain build and searches the uncompressed data of its
-  items too, mapping each hit to the innermost item holding it (`--brute-force` for finds).
-- `harness.py body IMAGE PATH -o OUT [--part header|body|whole] [--brute-force]`: an item's bytes by its tree
-  path, also inside compressed data, where the item has no place in the image.
-- The `Length` in the info of a volume is the one of its blocks, not of the volume.
-- `harness.py survey EXPR [--before N] [--after N]`: the items a query selects, grouped by the image bytes
-  around their base, to settle what precedes or starts a structure across the corpus.
+Ask the baselines with these commands, not with a script that parses the format again. They are gzipped, and
+macOS's `zcat` doesn't take them: a script of yours uses `snapread.py`.
+- `tree` shows the items of an image, and `item-at` those that hold an offset.
+- `reach REGEX...` counts the images with a matching line. Run it before a long check, to know where a change will
+  show and whether the crafted images reach it.
+- `messages REGEX [--group chain|FIELD]` counts messages by image, by the items above, or by an info field.
+- `query EXPR` lists the items for which a Python expression is true, such as
+  `"type == 'Volume' and 'usedSpace=0h' in pdata and parent['type'] == 'Region'"`. `survey EXPR` groups them by the
+  bytes around their base.
+- `find-bytes HEX...` finds bytes and the items that hold them, with `--decompressed` in unpacked data too.
+- `body IMAGE PATH -o OUT` writes the bytes of an item, also of one in packed data.
+
+The `Length` in the info of a volume is that of its block map, not that of the volume.
 
 ## Judging a difference
 
-- **Invalid on a genuine image** is our mistake until proven otherwise. The same wrong checksum in unrelated
-  images means a wrong rule. Count the valid ones of the same layout in other images, then try other choices of
-  the covered data. Only then is it the image, and one such image gets a note, not a rule.
-- **A rule that holds in all your images** can lack a case that newer boards have. Where a genuine file from
-  outside is invalid, look first for a type or an entry of a table in it that no verified image has.
-- **Work of others in the same tree** mixes with yours in a check. Copy the programs before your first edit
-  (`copy-programs`), and compare what the old and the new `uefitool_snapshot` print of the images with the format.
-- **Which images can change?** Scan them all for the mark of the format (`find-bytes`), and give that list to
-  `check --names`, or its names as a pattern to `compare --filter`. The mark alone stands in more images than the
-  format.
-- **A message in many good images:** group the hits by the file or item that holds the bytes. Most come from one
-  or two kinds, and those are data the parser misreads.
-- **New records** are tallied by the type and name of the item they land on, not only by result: two valid
-  hashes on the wrong items look fine in a total.
-- **A comparison with a script of yours** goes item by item, by image and base. Totals that nearly agree can
-  hide two gaps.
-- **Protected or not** is counted with the parser's own marks, not with the records: a signature over a few
-  bytes makes no volume protected.
-- **Bytes that move** between neighbouring items, as a partition that ends earlier, are proven by the union of
-  their bytes per image.
-- **New lines in front of a statement** can cut it off from its comment. Read the diff for that, and all of the
-  diff of a header: text that a script replaced can stand in other structures too.
-- **A file of invalid size:** look at the file in front of it.
-- **A mismatch that moves** with the item means a wrong base.
-- **A fix that hands data to another parser** can show a bug of that parser. Fix that one in its own commit, first.
-- **Brute-force differences** with no change in the normal tree: ask what the normal parse makes of the same
-  structure elsewhere. Finds that were wrong before go, and finds that the normal parse takes over move.
-- **Messages that are gone:** for each kind, say what it said and where the fact shows now.
-- **After a fix that moves items,** compare the addresses as well (`itemdiff --addresses`).
-- **Hundreds of changed images:** `harness.py kinds WORKDIR` counts the changed lines by kind. Each kind needs one
-  reason.
-- **A reviewer's proof script** can import a copy of the code of its own. Look at its paths before its output
-  counts for the state after a fix.
-- **Reading a proof** and committing are two steps: a result scrolled past in the same command proves nothing.
-- **Counting items** of two snapshots: count the item blocks only. The summary of the brute-force search at the end
-  lists items again.
-- **One image where the parser and a script of yours disagree** is worth the time: compare both step by step. A key
-  with zeros at its top, or a sum that wraps at 32 bits, shows in no other way.
-- **An image nobody understands:** find out what it is first. It can be cut, damaged, joined from chips in the
-  wrong order, or hold no UEFI at all.
-- **Crash regression images** are damaged on purpose: set them apart when reading invalid results.
-- **A pin that comes or goes** needs a reason for each kind of item it is on: tally the pins per item type. A field
-  masked in a proof comes with a tally of that field.
-- **A proof or survey script** is tried on a case with a known answer first, and fails when it compared nothing.
-  - It reads the list of its images after what writes the list has ended.
-  - After a change of the snapshot's format, every image differs from what an older parser prints. Take the new
-    fields out of both sides before you compare.
-  - A loop with fallbacks reports which one decided, and a surprising tally is checked on one image by hand.
-  - Write progress to a file, never through `tail`, which shows nothing until the end.
-  - A process pool needs a `__main__` guard, and `python3 -I` doesn't find modules next to the script
-    (`sys.path.insert`).
-  - `$TMPDIR` differs inside and outside an agent's sandbox: keep a step's scratch files under the builds folder.
-  - Machine data (DMI and SMBIOS values): print headers and sizes only. Masking printable runs doesn't hide binary
-    values.
+- **Which images can change?** Search them all for the mark of the format (`find-bytes`), and give the list to
+  `check --names`. The mark alone stands in more images than the format.
+- **A message in many good images:** group the hits by the item that holds the bytes. Most come from one or two
+  kinds of data that the parser misreads.
+- **A size that fits isn't enough** for an item: a record in free space can have one by chance, and the tree stays
+  consistent. Look at new items of an unknown type or with a wrong checksum.
+- **A file of invalid size:** look at the file in front of it. A mismatch that moves with the item means a wrong
+  base.
+- **Bytes that move** between neighbours are proven by the union of their bytes for each image.
+- **A pin that comes or goes** needs a reason for each type of item. Tally each field that a proof masks.
+- **A fix that hands data to another parser** can show a bug there. Fix that one first, in a commit of its own.
+- **Brute-force differences** without a change in the normal tree: ask what the normal parse makes of the same
+  structure elsewhere.
+- **Messages that are gone:** say for each kind what it said, and where the fact shows now.
+- **An image nobody understands** can be cut, damaged, joined in the wrong order, or no UEFI at all: find out
+  first. Crash regression images are damaged on purpose, so set them apart.
+- **Changes of others in the same tree** mix with yours. Copy the programs before your first edit
+  (`copy-programs`), and compare what the old and the new `uefitool_snapshot` print.
+- **Read the diff of the code too:** new lines can cut a statement off from its comment, and a script can replace
+  text in structures that you didn't mean.
 
-Baselines are gzipped, and their info lines start with `  | `. Read them with `snapread.py` or the commands above,
-as macOS's `zcat` doesn't take them.
+## Verdicts and warnings
+
+- **Invalid in a genuine image** is our mistake until proven otherwise. The same wrong checksum in unrelated images
+  means a wrong rule. Count the valid ones of that layout, then try other choices of the covered data. A single
+  image that stays invalid gets a note, not a rule.
+- **A rule that holds in all your images** can lack a case of newer boards. Where a genuine file from outside is
+  invalid, look for a type or a table entry in it that no verified image has.
+- **"Invalid" is only for a signature that opens to another hash.** One that no key opens is "not verified". Before
+  you write the rule of a new check, calculate it over every real image apart from the parser's code.
+- **A new "not verified"** can hide a range that the parser doesn't try. Try every selection of the parts against
+  the stored hash, with a hash known to be valid as the control.
+- **A field replaced for a hash,** by FFh for example, needs a proof that the firmware replaces it, or the info
+  says that it is an assumption. If every image has that value anyway, a changed field hides under a "valid" hash.
+- **Where there is nothing to check,** as in a file without data, the parser's rule has to be the one the builder
+  writes by. Snapshots never show a verdict that was always wrong.
+- **A mark that passes on,** as "signed" does, needs a test with a broken link at each place of the chain: the
+  signature, the hash of the key, and each hash between them.
+- **New results** are tallied by the type and name of their item: two valid hashes on the wrong items look fine in
+  a total. Count what is protected by the parser's marks, not by the records.
+- **Before you record** new invalid results, compare the reason in each changed image with the text of the message:
+  the signature can be right, and a hash behind it wrong.
+- **A warning in genuine images** isn't false because they are genuine. Look its rule up in the specification: if
+  the image breaks it, the warning stays, if need be with a better text. If the firmware never checks that data,
+  the result stays in the info of the item, and a message about it has the level info and a number of its own.
+- **A rule about addresses** needs positive proof of what the image is. Try it with update packages: they can hold
+  the flash in parts, and a pointer in them leads to wrong places.
+- **A state that silences a message** belongs to one item. A flag for the whole image hides errors that have
+  nothing to do with it.
+
+## Proof and survey scripts
+
+- Try the script on a case with a known answer first. It has to fail when it compared nothing.
+- Compare item by item, by image and base, as totals that nearly agree can hide two gaps. Where the parser and the
+  script disagree on one image, compare both step by step.
+- Count the item blocks only: message lines and the summary of the brute-force search begin like items.
+- After a change of the snapshot's format, take the new fields out of both sides before you compare.
+- A loop with fallbacks reports which one decided. A copy of the code that a script imports has to be the one after
+  the fix.
+- A process pool needs a `__main__` guard, and `python3 -I` finds no modules next to the script without
+  `sys.path.insert`. `$TMPDIR` differs inside and outside of an agent's sandbox: use the builds folder.
+- Of machine data (DMI, SMBIOS) print headers and sizes only. Masking printable runs doesn't hide binary values.
+
+## Reviewing the whole project
+
+Checks compare with what the program said before, so they never find what was always wrong. Reviewers who read
+every file do, each with one theme: numbers and limits; verdicts; the way from opening to saving, for each broken
+image that is saved without a word; one change made in the window, by UEFIBuild and by a list; and what our texts
+say against what the code does. What they ask:
+- **Of each check:** what does it pass over in silence?
+- **Of a test that holds a rule:** where does the format say so? A test can have recorded the fault.
+- **Of a decoder's wrapper:** does it use the sizes that the decoder says it read and wrote? Try a stream that ends
+  early, and one with bytes behind it.
+- **Of the coverage:** it shows rules that nobody tests, but no fault that needs two things at once. Send every
+  kind of input through every way in, such as a file and a pipe.
+- **Of a format's document:** can somebody who hasn't seen the code write a reader from it? Compare that reader
+  with ours over altered examples, with an accepted one for every kind of thing in the format.
+- **Of a shortened text:** does each statement still say the same? Somebody who didn't write it compares them.
+
+A brief for several reviewers limits the processes of each, their own scripts included: `--jobs` holds back only
+the harness.
