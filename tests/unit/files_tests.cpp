@@ -266,7 +266,7 @@ TEST_CASE("Two names of one file are the same file, and two files with the same 
 }
 
 #if !defined(_WIN32)
-TEST_CASE("A link leads to the file, and writing over it leaves that file alone")
+TEST_CASE("Writing to a link writes the file it leads to")
 {
     TestFolder folder(FOLDER);
     const std::string name = folder.file("a.bin", "abc");
@@ -277,8 +277,33 @@ TEST_CASE("A link leads to the file, and writing over it leaves that file alone"
     CHECK(isSameFile(name, soft));
     CHECK(isSameFile(name, hard));
     REQUIRE(writeFile(soft, toBytes("new")));
-    CHECK(contentOf(name) == "abc");
-    CHECK(contentOf(soft) == "new");
+    CHECK(contentOf(name) == "new");
+    char target[0x10];
+    CHECK(readlink(soft.c_str(), target, sizeof(target)) == 5);
+    // Another name of the same file keeps the old bytes, as the new ones are in a file of their own
+    CHECK(contentOf(hard) == "abc");
+
+    // A link that leads nowhere is replaced
+    const std::string broken = folder.file("broken.bin");
+    REQUIRE(symlink("missing.bin", broken.c_str()) == 0);
+    REQUIRE(writeFile(broken, toBytes("new")));
+    CHECK(contentOf(broken) == "new");
+    CHECK_FALSE(isThere(folder.file("missing.bin")));
+}
+
+TEST_CASE("A file that replaces another one gets its rights")
+{
+    TestFolder folder(FOLDER);
+    const std::string name = folder.file("a.bin", "abc");
+    const mode_t modes[] = { 0600, 0755, 0644 };
+    for (size_t i = 0; i < sizeof(modes) / sizeof(modes[0]); i++) {
+        CAPTURE(i);
+        REQUIRE(chmod(name.c_str(), modes[i]) == 0);
+        REQUIRE(writeFile(name, toBytes("new")));
+        struct stat info;
+        REQUIRE(stat(name.c_str(), &info) == 0);
+        CHECK((info.st_mode & 0777) == modes[i]);
+    }
 }
 
 #endif

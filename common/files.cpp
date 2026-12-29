@@ -17,6 +17,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include <climits>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 
 #if defined(_WIN32)
 #if !defined(NOMINMAX)
@@ -239,6 +240,14 @@ static bool isAbsolute(const std::string & name)
     return name[0] == '/' || name[0] == '\\' || (name.size() > 1 && name[1] == ':');
 }
 
+// A new file gets the rights that its folder gives, and links are rare enough to be replaced
+static void takeRights(FILE* const, const std::string &) { }
+
+static std::string behindLink(const std::string & name)
+{
+    return name;
+}
+
 #else
 
 static const char SEPARATORS[] = "/";
@@ -328,6 +337,28 @@ bool removeFile(const std::string & name)
 static bool isAbsolute(const std::string & name)
 {
     return name[0] == '/';
+}
+
+// Gives a new file the rights of the one whose place it takes, before anything is written to it
+static void takeRights(FILE* const file, const std::string & from)
+{
+    struct stat info;
+    if (stat(from.c_str(), &info) == 0)
+        (void)fchmod(fileno(file), info.st_mode & (S_IRWXU | S_IRWXG | S_IRWXO));
+}
+
+// The name of the file that a link leads to, or the name itself if it is no link or leads nowhere
+static std::string behindLink(const std::string & name)
+{
+    struct stat info;
+    if (lstat(name.c_str(), &info) != 0 || !S_ISLNK(info.st_mode))
+        return name;
+    char* const target = realpath(name.c_str(), NULL);
+    if (!target)
+        return name;
+    const std::string result(target);
+    free(target);
+    return result;
 }
 
 #endif
@@ -423,6 +454,7 @@ static std::string writeUnderOtherName(const NewFile & newFile)
     FILE* const file = createBeside(newFile.name, otherName);
     if (!file)
         return std::string();
+    takeRights(file, newFile.name);
     const size_t size = (size_t)newFile.bytes.size();
     const bool isWritten = size == 0 || fwrite(newFile.bytes.constData(), 1, size, file) == size;
     // What is still in a buffer is written when the file is closed, so that can fail too
@@ -498,7 +530,10 @@ bool writeFiles(const std::vector<NewFile> & files)
     std::vector<FileRename> renames;
     bool isWritten = true;
     for (size_t i = 0; isWritten && i < files.size(); i++) {
-        const FileRename rename = { writeUnderOtherName(files[i]), files[i].name, files[i].replacesNone };
+        NewFile file = files[i];
+        if (!file.replacesNone)
+            file.name = behindLink(file.name);
+        const FileRename rename = { writeUnderOtherName(file), file.name, file.replacesNone };
         isWritten = !rename.from.empty();
         if (isWritten)
             renames.push_back(rename);

@@ -61,7 +61,8 @@ struct NewFile {
 };
 
 // Writes files under other names first and then gives them their own, so that nobody finds a part of one. If one
-// can't be written, none is, and all files that had the names stay as they were
+// can't be written, none is, and all files that had the names stay as they were. A new one gets the rights of the
+// file it replaces, and a link stays one: the file that it leads to is replaced
 bool writeFiles(const std::vector<NewFile> & files);
 
 struct FileRename {
