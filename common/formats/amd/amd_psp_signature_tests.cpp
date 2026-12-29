@@ -432,6 +432,8 @@ TEST_CASE("The signatures of PSP files are verified over the bytes they were mad
     changed[0x100] ^= 1;
     std::string damaged = oldFile;
     damaged[0x200] ^= 1;
+    std::string damagedUnpacked = packed + bytesOfHex(unpackedSignature);
+    damagedUnpacked[0x100] ^= 1;
     const struct {
         std::string description;
         std::string file;
@@ -458,6 +460,8 @@ TEST_CASE("The signatures of PSP files are verified over the bytes they were mad
           "not verified, the end of the file is missing\nSHA-256 signature not verified 0h+200h\n" },
         { "damaged", damaged,
           "not verified, the file can't be unpacked\nSHA-256 signature not verified 0h+34Bh\n" },
+        { "of unpacked data, damaged", damagedUnpacked,
+          "not verified, the file can't be unpacked\nSHA-256 signature not verified 0h+290h\n" },
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         CAPTURE(cases[i].description);
@@ -471,7 +475,7 @@ TEST_CASE("The signatures of PSP files are verified over the bytes they were mad
                   + cases[i].expected);
         const int invalidMessages = cases[i].description == "of other data" ? 1 : 0;
         CHECK(messageCount(parser, "Signature of the PSP file is invalid") == invalidMessages);
-        const int damageMessages = cases[i].description == "damaged" ? 1 : 0;
+        const int damageMessages = cases[i].description.find("damaged") != std::string::npos ? 1 : 0;
         CHECK(messageCount(parser, "Signed PSP file can't be unpacked") == damageMessages);
     }
 }

@@ -411,13 +411,15 @@ static PspResult verifyPspFile(ParserContext & context, const UByteArray & file,
         PspResult failure;
         const std::vector<PspSignedData> parts =
             signedDataOf(context, file, header, signatureSizeOf(key), failure);
-        if (parts.empty() && result.result == IntegrityResults::NotVerified)
+        // A signature of the unpacked data can't be checked in a damaged file, so another that fails says nothing
+        const bool isKnown = !parts.empty() && !failure.isDamaged;
+        if (!isKnown && result.result == IntegrityResults::NotVerified)
             result = failure;
         for (size_t j = 0; j < parts.size(); j++) {
             if (!context.takeHashingBudget(hashedSize(key, parts[j].data)))
                 return notVerifiedResult("there is too much to hash");
             const bool isValid = isValidSignature(key, parts[j]);
-            if (isValid || result.result == IntegrityResults::NotVerified) {
+            if (isValid || (isKnown && result.result == IntegrityResults::NotVerified)) {
                 const PspResult found = { integrityResultOf(isValid), NULL, parts[j], false };
                 result = found;
             }
