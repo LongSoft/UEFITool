@@ -223,6 +223,42 @@ TEST_CASE("An LZMA stream gets an end mark when the old one had it")
     CHECK(again.bytes == filled.bytes);
 }
 
+TEST_CASE("An LZMA stream that ends before the size in its header unpacks to the data it has")
+{
+    const UByteArray data = textOf(0x2000, 1);
+    UByteArray cut = lzmaStream(data, true);
+    cut[6] = 0x30; // 3000h bytes
+    const UByteArray whole = lzmaStream(data, true);
+    const UByteArray legacyHeader(4, '\x11');
+    const struct {
+        UByteArray stream;
+        UINT8 type;
+        UINT8 algorithm;
+        bool isDamaged;
+    } cases[] = {
+        { whole, EFI_CUSTOMIZED_COMPRESSION, COMPRESSION_ALGORITHM_LZMA, false },
+        { cut, EFI_CUSTOMIZED_COMPRESSION, COMPRESSION_ALGORITHM_LZMA, true },
+        { cut, EFI_CUSTOMIZED_COMPRESSION_LZMAF86, COMPRESSION_ALGORITHM_LZMAF86, true },
+        { legacyHeader + cut, EFI_CUSTOMIZED_COMPRESSION, COMPRESSION_ALGORITHM_LZMA_INTEL_LEGACY, true },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        // The bytes behind the stream aren't a part of it
+        const UByteArray input = cases[i].stream + UByteArray(0x20, '\x5A');
+        UINT8 algorithm = COMPRESSION_ALGORITHM_UNKNOWN;
+        UINT32 dictionarySize = 0;
+        UINT32 streamSize = 0;
+        const char* damage = NULL;
+        UByteArray unpacked;
+        REQUIRE(decompress(input, cases[i].type, algorithm, dictionarySize, unpacked, &damage, &streamSize)
+                == U_SUCCESS);
+        CHECK(algorithm == cases[i].algorithm);
+        CHECK(unpacked == data);
+        CHECK(streamSize == (UINT32)cases[i].stream.size());
+        CHECK((damage != NULL) == cases[i].isDamaged);
+    }
+}
+
 TEST_CASE("Data that doesn't fit with the settings of the old LZMA stream is packed with others")
 {
     // Letters that tell nothing about the next one: the fewer contexts, the sooner the packer knows them

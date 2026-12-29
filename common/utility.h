@@ -116,8 +116,10 @@ UINT64 maxDecompressedSize(const UINT64 compressedSize);
 // Unpacks the data of a compressed section, by the type of compression its header has.
 // algorithm holds the likely one of EFI 1.1 and Tiano before the call, if it is known, and the real one after it.
 // damage gets what is wrong with data that could be unpacked only in part or with errors, NULL if nothing is.
+// streamSize gets the size of what was unpacked, which can be less than the data given for LZMA alone.
 USTATUS decompress(const UByteArray & compressed, const UINT8 compressionType, UINT8 & algorithm,
-                   UINT32 & dictionarySize, UByteArray & decompressed, const char** damage = NULL);
+                   UINT32 & dictionarySize, UByteArray & decompressed, const char** damage = NULL,
+                   UINT32* streamSize = NULL);
 
 // The size that the header of such data states for what they unpack to, or 0 without one that decompress() accepts
 UINT64 statedDecompressedSize(const UByteArray & compressed, const UINT8 compressionType);

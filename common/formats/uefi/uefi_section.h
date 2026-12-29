@@ -222,6 +222,8 @@ enum SectionMessage {
     GuidedNotProcessed = MessageFormats::Section + 28,
     AprioriSizeInvalid = MessageFormats::Section + 29,
     SignatureInvalid = MessageFormats::Section + 30,
+    LzmaDataDamaged = MessageFormats::Section + 31,
+    BytesBehindLzmaStream = MessageFormats::Section + 32,
 };
 }
 

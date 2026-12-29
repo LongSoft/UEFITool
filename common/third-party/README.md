@@ -99,7 +99,8 @@ Only the GUI and the tests link the library, so its files are in a list of their
 compile it: the image builder calls the encoder of the SDK itself. They began as EDK2's `LzmaCustomDecompressLib` and
 BaseTools' `LzmaCompress`, and differ from them in this:
 - **Memory:** the decoder allocates what it needs, so there is no scratch buffer to pass in.
-- **Sizes:** a stream no longer than its header is refused, and so is an unpacked size above 4 GB.
+- **Sizes:** a stream no longer than its header is refused, and so is an unpacked size above 4 GB. The decoder gives
+  back how much it unpacked and from how many bytes, as a stream can end before the size in its header.
 - **Bounds:** the parameters say how large their buffers are (`common/bounds_safety.h`).
 - **Dictionary size:** the caller of `LzmaCompress` chooses it.
 

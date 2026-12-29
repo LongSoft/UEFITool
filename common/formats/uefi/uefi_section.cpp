@@ -872,6 +872,19 @@ USTATUS parseFreeformGuidedSectionBody(ParserContext & context, const UModelInde
         return U_SUCCESS;
     return parseRawArea(context, index);
 }
+
+// Nothing unpacks the bytes behind the end of a stream, and packing the data again drops them
+static void reportBytesBehindStream(ParserContext & context, const UModelIndex & index, const UINT32 streamSize)
+{
+    const UByteArray rest = context.model->body(index).mid((int)streamSize);
+    if (isEmptyPlace(rest))
+        return;
+    const UINT32 size = (UINT32)rest.size();
+    context.msgWarning(SectionMessages::BytesBehindLzmaStream,
+                       usprintf("Section has %Xh (%u) bytes behind the end of its LZMA stream", size, size),
+                       index);
+}
+
 USTATUS parseCompressedSectionBody(ParserContext & context, const UModelIndex & index)
 {
     TreeModel* model = context.model;
@@ -899,8 +912,9 @@ USTATUS parseCompressedSectionBody(ParserContext & context, const UModelIndex & 
     UINT32 dictionarySize = 0;
     UByteArray decompressed;
     const char* damage = NULL;
-    USTATUS result =
-        decompress(model->body(index), compressionType, algorithm, dictionarySize, decompressed, &damage);
+    UINT32 streamSize = 0;
+    USTATUS result = decompress(model->body(index), compressionType, algorithm, dictionarySize, decompressed,
+                                &damage, &streamSize);
     model->setPacking(index, algorithm);
     if (result) {
         model->setPacking(index, COMPRESSION_ALGORITHM_UNKNOWN);
@@ -924,6 +938,7 @@ USTATUS parseCompressedSectionBody(ParserContext & context, const UModelIndex & 
                                   uncompressedSize, uncompressedSize, decompressedSize, decompressedSize),
                          index);
     }
+    reportBytesBehindStream(context, index, streamSize);
 
     ItemInfo info;
     if (sizeDiffers)
@@ -960,9 +975,16 @@ USTATUS parseCompressedSectionBody(ParserContext & context, const UModelIndex & 
 // What unpacking the data of a GUID defined section found. A GUID that names no compression leaves the data as it
 // is, and the algorithm none
 struct GuidedUnpacking {
-    GuidedUnpacking() : algorithm(COMPRESSION_ALGORITHM_NONE), dictionarySize(0), memory(0), damage(NULL) { }
+    GuidedUnpacking()
+        : algorithm(COMPRESSION_ALGORITHM_NONE),
+          dictionarySize(0),
+          streamSize(0),
+          memory(0),
+          damage(NULL)
+    { }
     UINT8 algorithm;
     UINT32 dictionarySize;
+    UINT32 streamSize; // Of LZMA and Tiano data, 0 for others
     UINT64 memory; // What Brotli has used
     UByteArray data;
     const char* damage;
@@ -1045,10 +1067,10 @@ static USTATUS unpackGuidedSection(const UINT8 compression, GuidedUnpacking & un
                               unpacking.data, &unpacking.damage);
         case COMPRESSION_ALGORITHM_LZMA:
             return decompress(body, EFI_CUSTOMIZED_COMPRESSION, unpacking.algorithm, unpacking.dictionarySize,
-                              unpacking.data);
+                              unpacking.data, &unpacking.damage, &unpacking.streamSize);
         case COMPRESSION_ALGORITHM_LZMAF86:
             return decompress(body, EFI_CUSTOMIZED_COMPRESSION_LZMAF86, unpacking.algorithm,
-                              unpacking.dictionarySize, unpacking.data);
+                              unpacking.dictionarySize, unpacking.data, &unpacking.damage, &unpacking.streamSize);
         case COMPRESSION_ALGORITHM_GZIP:   return gzipDecompress(body, unpacking.data);
         case COMPRESSION_ALGORITHM_ZLIB:   return zlibDecompress(body, unpacking.data);
         case COMPRESSION_ALGORITHM_BROTLI: return brotliDecompress(body, unpacking.data, &unpacking.memory);
@@ -1097,12 +1119,15 @@ USTATUS parseGuidedSectionBody(ParserContext & context, const UModelIndex & inde
         model->setPacking(index, COMPRESSION_ALGORITHM_UNKNOWN);
         return U_SUCCESS;
     }
-    if (unpacking.damage)
-        context.msgError(SectionMessages::TianoDataDamaged,
-                         usprintf("Compressed data is damaged: %s", unpacking.damage), index);
 
     // A GUID of LZMA whose data holds another compression can't be processed
     const bool isLzma = compression == COMPRESSION_ALGORITHM_LZMA || compression == COMPRESSION_ALGORITHM_LZMAF86;
+    if (unpacking.damage) {
+        const UINT32 number = isLzma ? SectionMessages::LzmaDataDamaged : SectionMessages::TianoDataDamaged;
+        context.msgError(number, usprintf("Compressed data is damaged: %s", unpacking.damage), index);
+    }
+    if (isLzma)
+        reportBytesBehindStream(context, index, unpacking.streamSize);
     const bool processable = !isLzma || unpacking.algorithm == compression;
     ItemInfo info;
     if (!processable) {

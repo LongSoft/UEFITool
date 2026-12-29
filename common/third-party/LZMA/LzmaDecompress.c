@@ -121,6 +121,9 @@ then RETURN_INVALID_PARAMETER is returned.
 @param  Source      The source buffer containing the compressed data.
 @param  SourceSize  The size of source buffer.
 @param  Destination The destination buffer to store the decompressed data
+@param  DecodedSize The size, bytes, of the decompressed data. Smaller than the one
+in the header if the stream has an end mark in front of it
+@param  StreamSize  The size, bytes, of the source that was decompressed, with its header
 
 @retval  EFI_SUCCESS Decompression completed successfully, and
 the uncompressed buffer is returned Destination.
@@ -133,7 +136,9 @@ EFIAPI
 LzmaDecompress (
     CONST VOID  *U_SIZED_BY(SourceSize) U_NONNULL Source,
     UINT32      SourceSize,
-    VOID        *U_NONNULL Destination
+    VOID        *U_NONNULL Destination,
+    UINT32      *U_NONNULL DecodedSize,
+    UINT32      *U_NONNULL StreamSize
     )
 {
     SRes              LzmaResult;
@@ -162,6 +167,8 @@ LzmaDecompress (
         );
 
     if (LzmaResult == SZ_OK) {
+        *DecodedSize = (UINT32)DecodedBufSize;
+        *StreamSize = (UINT32)EncodedDataSize + LZMA_HEADER_SIZE;
         return U_SUCCESS;
     }
     else {

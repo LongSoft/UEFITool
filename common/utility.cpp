@@ -430,13 +430,45 @@ UINT64 statedDecompressedSize(const UByteArray & compressed, const UINT8 compres
     return size <= maxDecompressedSize((UINT64)compressed.size()) ? size : 0;
 }
 
+// What an LZMA stream unpacks to
+struct LzmaData {
+    UByteArray data;
+    UINT32 dictionarySize;
+    UINT32 streamSize; // With its header
+    bool endsEarly;
+};
+
+// The header of the stream states how much it unpacks to, but one with an end mark can end before that
+static USTATUS lzmaDecompress(const UINT8* stream, const UINT32 size, LzmaData & unpacked)
+{
+    UINT32 statedSize = 0;
+    if (LzmaGetInfo(stream, size, &statedSize) != U_SUCCESS
+        || statedSize > maxDecompressedSize(size)
+        || statedSize > INT32_MAX)
+        return U_CUSTOMIZED_DECOMPRESSION_FAILED;
+    UINT8* const bytes = static_cast<UINT8*>(malloc(statedSize));
+    if (!bytes)
+        return U_OUT_OF_MEMORY;
+    UINT32 dataSize = 0;
+    if (LzmaDecompress(stream, size, bytes, &dataSize, &unpacked.streamSize) != U_SUCCESS) {
+        free(bytes);
+        return U_CUSTOMIZED_DECOMPRESSION_FAILED;
+    }
+    unpacked.data = UByteArray(reinterpret_cast<const char*>(bytes), (int)dataSize);
+    free(bytes);
+    unpacked.endsEarly = dataSize < statedSize;
+    // It is stored in bytes 1-4 of the header
+    unpacked.dictionarySize = readUnaligned(reinterpret_cast<const UINT32*>(stream + 1));
+    return U_SUCCESS;
+}
+
 // Compression routines
 USTATUS decompress(const UByteArray & compressedData, const UINT8 compressionType, UINT8 & algorithm,
-                   UINT32 & dictionarySize, UByteArray & decompressedData, const char** damage)
+                   UINT32 & dictionarySize, UByteArray & decompressedData, const char** damage, UINT32* streamSize)
 {
+    static const char* const LZMA_ENDS_EARLY = "the LZMA stream ends before the size in its header";
     const UINT8* data;
     UINT32 dataSize;
-    UINT8* decompressed;
     UINT32 decompressedSize = 0;
 
     if (compressedData.size() < 4) {
@@ -447,6 +479,8 @@ USTATUS decompress(const UByteArray & compressedData, const UINT8 compressionTyp
     dictionarySize = 0;
     if (damage)
         *damage = NULL;
+    if (streamSize)
+        *streamSize = (UINT32)compressedData.size();
 
     switch (compressionType) {
         case EFI_NOT_COMPRESSED: {
@@ -475,100 +509,58 @@ USTATUS decompress(const UByteArray & compressedData, const UINT8 compressionTyp
             return U_SUCCESS;
         }
         case EFI_CUSTOMIZED_COMPRESSION: {
-            // Set default algorithm to unknown
             algorithm = COMPRESSION_ALGORITHM_UNKNOWN;
-
-            // Get buffer sizes
             data = reinterpret_cast<const UINT8*>(compressedData.constData());
             dataSize = (UINT32)compressedData.size();
 
-            // Get info as normal LZMA section
-            if (U_SUCCESS != LzmaGetInfo(data, dataSize, &decompressedSize)) {
-                // Get info as Intel legacy LZMA section. In front of its LZMA header is a copy of the header of
-                // the first section inside
-                data += sizeof(UINT32);
-                dataSize -= sizeof(UINT32);
-                if (U_SUCCESS != LzmaGetInfo(data, dataSize, &decompressedSize)) {
-                    return U_CUSTOMIZED_DECOMPRESSION_FAILED;
-                }
-                else {
-                    algorithm = COMPRESSION_ALGORITHM_LZMA_INTEL_LEGACY;
-                }
-            }
-            else {
-                algorithm = COMPRESSION_ALGORITHM_LZMA;
-            }
-            if (decompressedSize > maxDecompressedSize(dataSize))
+            // An Intel legacy section has a copy of the header of the first section inside in front of its LZMA
+            // header
+            const UINT32 legacyOffset = sizeof(UINT32);
+            const bool isLegacy = LzmaGetInfo(data, dataSize, &decompressedSize) != U_SUCCESS;
+            if (isLegacy
+                && LzmaGetInfo(data + legacyOffset, dataSize - legacyOffset, &decompressedSize) != U_SUCCESS)
                 return U_CUSTOMIZED_DECOMPRESSION_FAILED;
+            const UINT32 streamOffset = isLegacy ? legacyOffset : 0;
+            algorithm = isLegacy ? COMPRESSION_ALGORITHM_LZMA_INTEL_LEGACY : COMPRESSION_ALGORITHM_LZMA;
 
-            // Allocate memory
-            decompressed = static_cast<UINT8*>(malloc(decompressedSize));
-            if (!decompressed) {
-                return U_OUT_OF_MEMORY;
-            }
-
-            // Decompress section data
-            if (U_SUCCESS != LzmaDecompress(data, dataSize, decompressed)) {
-                free(decompressed);
-                return U_CUSTOMIZED_DECOMPRESSION_FAILED;
-            }
-
-            if (decompressedSize > INT32_MAX) {
-                free(decompressed);
-                return U_CUSTOMIZED_DECOMPRESSION_FAILED;
-            }
-
-            // LZMA dictionary size is stored in bytes 1-4 of LZMA properties header
-            dictionarySize = readUnaligned(reinterpret_cast<const UINT32*>(data + 1));
-            decompressedData = UByteArray(reinterpret_cast<const char*>(decompressed), (int)decompressedSize);
-            free(decompressed);
-            if (algorithm == COMPRESSION_ALGORITHM_LZMA_INTEL_LEGACY
-                && joinSplitCode(decompressedData, decompressedData))
+            LzmaData unpacked = { };
+            const USTATUS result = lzmaDecompress(data + streamOffset, dataSize - streamOffset, unpacked);
+            if (result)
+                return result;
+            dictionarySize = unpacked.dictionarySize;
+            decompressedData = unpacked.data;
+            if (damage && unpacked.endsEarly)
+                *damage = LZMA_ENDS_EARLY;
+            if (streamSize)
+                *streamSize = streamOffset + unpacked.streamSize;
+            if (isLegacy && joinSplitCode(decompressedData, decompressedData))
                 algorithm = COMPRESSION_ALGORITHM_LZMA_SPLIT_CODE;
             return U_SUCCESS;
         }
         case EFI_CUSTOMIZED_COMPRESSION_LZMAF86: {
-            // Set default algorithm to unknown
             algorithm = COMPRESSION_ALGORITHM_UNKNOWN;
-
-            // Get buffer sizes
             data = reinterpret_cast<const UINT8*>(compressedData.constData());
             dataSize = (UINT32)compressedData.size();
-
-            // Get info as normal LZMA section
-            if (U_SUCCESS != LzmaGetInfo(data, dataSize, &decompressedSize)) {
+            if (LzmaGetInfo(data, dataSize, &decompressedSize) != U_SUCCESS)
                 return U_CUSTOMIZED_DECOMPRESSION_FAILED;
-            }
             algorithm = COMPRESSION_ALGORITHM_LZMAF86;
-            if (decompressedSize > maxDecompressedSize(dataSize))
-                return U_CUSTOMIZED_DECOMPRESSION_FAILED;
 
-            // Allocate memory
-            decompressed = static_cast<UINT8*>(malloc(decompressedSize));
-            if (!decompressed) {
-                return U_OUT_OF_MEMORY;
-            }
-
-            // Decompress section data
-            if (U_SUCCESS != LzmaDecompress(data, dataSize, decompressed)) {
-                free(decompressed);
-                return U_CUSTOMIZED_DECOMPRESSION_FAILED;
-            }
-
-            if (decompressedSize > INT32_MAX) {
-                free(decompressed);
-                return U_CUSTOMIZED_DECOMPRESSION_FAILED;
-            }
+            LzmaData unpacked = { };
+            const USTATUS result = lzmaDecompress(data, dataSize, unpacked);
+            if (result)
+                return result;
+            dictionarySize = unpacked.dictionarySize;
+            decompressedData = unpacked.data;
+            if (damage && unpacked.endsEarly)
+                *damage = LZMA_ENDS_EARLY;
+            if (streamSize)
+                *streamSize = unpacked.streamSize;
 
             // The x86 branch filter is part of what this GUID names, whatever the image's architecture: images
             // for other architectures use the plain LZMA GUID. The conversion undoes the filter after decoding
             UINT32 state = 0;
-            z7_BranchConvSt_X86_Dec(decompressed, decompressedSize, 0, &state);
-
-            // LZMA dictionary size is stored in bytes 1-4 of LZMA properties header
-            dictionarySize = readUnaligned(reinterpret_cast<const UINT32*>(data + 1));
-            decompressedData = UByteArray(reinterpret_cast<const char*>(decompressed), (int)decompressedSize);
-            free(decompressed);
+            z7_BranchConvSt_X86_Dec(reinterpret_cast<UINT8*>(decompressedData.data()),
+                                    (size_t)decompressedData.size(), 0, &state);
             return U_SUCCESS;
         }
         default: {

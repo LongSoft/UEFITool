@@ -119,12 +119,18 @@ first, and taken for other data when they don't fit it.
 | SEC-028 | error | GUID defined section can not be processed |  |
 | SEC-029 | error | Apriori file has size that is not a multiple of 16 |  |
 | SEC-030 | error | RSA2048/SHA256 signature of the GUIDed section is invalid |  |
+| SEC-031 | error | Compressed data is damaged: ... | GUIDed section, LZMA with the x86 filter or without it |
+| SEC-032 | warning | Section has ... (...) bytes behind the end of its LZMA stream | not blank ones |
 
 ## Decisions
 
 - **EFI 1.1 or Tiano:** the standard compression comes in two forms the stream doesn't name. The stream decides
   when only one form unpacks it, and otherwise the image's other sections of the same kind; a GUID defined Tiano
   section is always Tiano.
+- **An LZMA stream can end before the size in its header,** by a mark that the format has for its end. The section then
+  has the data up to there, and a message that some are missing.
+- **Bytes behind the end of an LZMA stream** are never unpacked, and packing the section again drops them. A fill with
+  00h or FFh is common there, anything else is worth a warning.
 - **The packed sections of HP's backup of the boot block** hold areas of the flash, not sections, and are parsed as
   such.
 - **A section that fails to parse** stays in the tree as non-UEFI data, and the parser goes on behind it.

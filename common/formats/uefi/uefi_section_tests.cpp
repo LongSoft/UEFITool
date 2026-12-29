@@ -19,6 +19,7 @@
 #include <utility>
 #include <vector>
 
+#include "../../../tests/unit/cbfs_images.h"
 #include "../../../tests/unit/image_helpers.h"
 #include "../../../tests/unit/parsed_image.h"
 #include "../../../tests/unit/unit_tests.h"
@@ -150,6 +151,80 @@ TEST_CASE("A damaged compressed section shows what could be unpacked of it, and 
     const UModelIndex section = model.index(0, 0, model.index(0, 0, firstItem(model, Types::Volume)));
     CHECK(model.uncompressedData(section) == toBytes(inner.substr(0, inner.size() - 10)));
     CHECK(model.rowCount(section) >= 1);
+}
+
+// Of the unpacked size in the header of a stream
+static const size_t LZMA_SIZE_OFFSET = 5;
+
+// A section of LZMA data: a compressed one, or a GUIDed one
+static std::string sectionOfStream(const std::string & stream, const bool isGuided, const UINT32 unpackedSize)
+{
+    if (isGuided)
+        return lzmaSection(stream);
+    std::string section = compressedSection(toBytes(stream), unpackedSize);
+    section[sizeof(EFI_COMMON_SECTION_HEADER) + offsetof(EFI_COMPRESSION_SECTION, CompressionType)] =
+        EFI_CUSTOMIZED_COMPRESSION;
+    return section;
+}
+
+TEST_CASE("A section whose LZMA stream ends early shows the data it has, and says that some are missing")
+{
+    const std::string inner =
+        ffsSection(EFI_SECTION_RAW, "Text") + ffsSection(EFI_SECTION_RAW, std::string(60, 'c'));
+    const UINT32 statedSize = (UINT32)inner.size() + 0x1000;
+    std::string stream = lzmaStream(inner, 1, true);
+    put(stream, LZMA_SIZE_OFFSET, statedSize, sizeof(UINT64));
+    for (int i = 0; i < 2; i++) {
+        CAPTURE(i);
+        const std::string section = sectionOfStream(stream, i == 1, statedSize);
+        const UByteArray image =
+            toBytes(ffsVolume(std::vector<std::string>(1, ffsFile(0x41, EFI_FV_FILETYPE_FREEFORM, section))));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        const std::string message =
+            "Compressed data is damaged: the LZMA stream ends before the size in its header";
+        CHECK(messageCount(parser, message) == 1);
+        CHECK(messageLevel(parser, message) == MessageLevels::Error);
+        CHECK_FALSE(hasMessage(parser, "Decompressed size stored in header"));
+        const UModelIndex index = firstItem(model, Types::Section);
+        REQUIRE(index.isValid());
+        CHECK(model.uncompressedData(index) == toBytes(inner));
+        CHECK(model.rowCount(index) == 2);
+    }
+}
+
+TEST_CASE("Data behind the end of an LZMA stream in a section are a warning, unless they are blank")
+{
+    const std::string inner = ffsSection(EFI_SECTION_RAW, std::string(60, 'c'));
+    const struct {
+        std::string rest;
+        bool isReported;
+    } cases[] = {
+        { std::string(), false },
+        { std::string(0x20, '\0'), false },
+        { std::string(0x20, '\xFF'), false },
+        { std::string(0x1F, '\0') + "x", true },
+    };
+    for (size_t i = 0; i < 2 * sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const std::string section =
+            sectionOfStream(lzmaStream(inner) + cases[i / 2].rest, i % 2 == 1, (UINT32)inner.size());
+        const UByteArray image =
+            toBytes(ffsVolume(std::vector<std::string>(1, ffsFile(0x41, EFI_FV_FILETYPE_FREEFORM, section))));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        const std::string message = "Section has 20h (32) bytes behind the end of its LZMA stream";
+        const size_t expected = cases[i / 2].isReported ? 1 : 0;
+        CHECK(messageCount(parser, message) == expected);
+        if (expected != 0)
+            CHECK(messageLevel(parser, message) == MessageLevels::Warning);
+        CHECK_FALSE(hasMessage(parser, "Compressed data is damaged"));
+        CHECK(model.uncompressedData(firstItem(model, Types::Section)) == toBytes(inner));
+    }
 }
 
 TEST_CASE("A compressed section whose header states another size than its data unpacks to says so")

@@ -47,7 +47,7 @@ std::string headersHash(const std::string & headers, const UINT32 algorithm = CB
 std::string headerOf(const std::string & file, const size_t dataSize);
 
 // An LZMA stream as coreboot has them: literals with a context of so many bits, and a window as large as the data
-std::string lzmaStream(const std::string & data, const int literalBits = 1);
+std::string lzmaStream(const std::string & data, const int literalBits = 1, const bool hasEndMark = false);
 
 // An LZ4 frame with one block that is stored
 std::string storedLz4Frame(const std::string & data, const char flags = '\x60');

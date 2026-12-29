@@ -95,7 +95,7 @@ static void release(ISzAllocPtr, void* bytes)
     free(bytes);
 }
 
-std::string lzmaStream(const std::string & data, const int literalBits)
+std::string lzmaStream(const std::string & data, const int literalBits, const bool hasEndMark)
 {
     static const size_t SETTINGS_SIZE = 5;
     static const size_t HEADER_SIZE = SETTINGS_SIZE + sizeof(UINT64);
@@ -111,8 +111,9 @@ std::string lzmaStream(const std::string & data, const int literalBits)
     std::vector<Byte> stream(HEADER_SIZE + 2 * data.size() + 0x100);
     SizeT size = stream.size() - HEADER_SIZE;
     SizeT settingsSize = SETTINGS_SIZE;
+    const int writeEndMark = hasEndMark ? 1 : 0;
     REQUIRE(LzmaEncode(&stream[HEADER_SIZE], &size, reinterpret_cast<const Byte*>(data.data()), data.size(),
-                       &settings, &stream[0], &settingsSize, 0, NULL, &allocator, &allocator)
+                       &settings, &stream[0], &settingsSize, writeEndMark, NULL, &allocator, &allocator)
             == SZ_OK);
     std::string bytes(stream.begin(), stream.begin() + (std::ptrdiff_t)(HEADER_SIZE + size));
     put(bytes, SETTINGS_SIZE, data.size(), sizeof(UINT64));
