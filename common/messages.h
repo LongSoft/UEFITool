@@ -416,6 +416,7 @@ enum AmiMessage {
     CapsuleSigningKeyLeaked = MessageFormats::Ami + 3,
     CapsuleRootKeyLeaked = MessageFormats::Ami + 4,
     HashedAreaChanged = MessageFormats::Ami + 5,
+    UncheckedAreaChanged = MessageFormats::Ami + 6,
 };
 }
 

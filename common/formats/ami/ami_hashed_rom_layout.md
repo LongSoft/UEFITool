@@ -88,19 +88,24 @@ the sizes and one of the algorithms above, and the hashes have to follow the are
 - **An area with the attribute 200h** is marked as signed, so other data in it makes its hash invalid.
 - **An area without it** changes after the build: variables do, and the table can't hold the hash of its own area. Its
   hash is valid while the area still has the data of the build, and not verified after that.
+- **The firmware itself compares only some of the signed areas.** An area with the attribute 8000h is one of them, and
+  so is one with any of 2h, 4h, 8h, 10h, 20h or 800h, unless it has both 2h and 400h. Some firmware also leaves out
+  areas with both 4h and 400h, with 8000h as well. Other data in an area that is left out is no more than an info.
 
 ## Messages
 
 | Number | Meaning |
 |--------|---------|
 | AMI-005 | a signed area of the image doesn't match its hash |
+| AMI-006 | the same for an area that the firmware leaves out by its attributes |
 
 ## Decisions
 
 - **The hashes are the tail of the table** and not items, as each belongs to an area in front of them. The info of the
   area has its result, and the Security tab its value.
-- **Other data in a signed area is a warning.** Vendors change the boot block after the table is made, so it is found
-  in genuine images too.
+- **Other data in a signed area is a warning,** and the hash is invalid. Vendors change the boot block after the table
+  is made, so it is found in genuine images too. The areas they change are those that the firmware leaves out, so there
+  the message is an info, while the hash stays invalid.
 - **At most 16 layouts of an image are verified,** as damaged data must not take forever. The others say "the image
   has too many AMI hashed ROM layouts".
 
@@ -110,7 +115,7 @@ Nothing.
 
 ## Not known
 
-- What the attributes but 200h mean.
+- Why the firmware leaves out some of the signed areas.
 - What the areas at the end with the size 0 are for.
 
 ## For the image builder

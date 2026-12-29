@@ -297,6 +297,7 @@ The builder has no messages yet. An earlier one used the numbers 001 to 019, so 
 | AMI-003 | warning | Aptio capsule header copy is signed with a leaked key (...), anyone can sign a modified image |
 | AMI-004 | warning | Aptio capsule header copy holds a leaked root key (...), anyone can sign capsules for firmware that trusts it |
 | AMI-005 | warning | Area at ... doesn't match its hash in the AMI hashed ROM layout |
+| AMI-006 | info | Area at ... doesn't match its hash in the AMI hashed ROM layout, but the firmware doesn't check it |
 
 ## INS: Insyde's smaller formats
 

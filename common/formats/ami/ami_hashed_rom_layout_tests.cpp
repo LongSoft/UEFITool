@@ -279,15 +279,63 @@ TEST_CASE("Other data in an area of a hashed ROM layout is reported only for a s
         size_t found = 0;
         const std::vector<Message> messages = parser.getMessages();
         for (size_t j = 0; j < messages.size(); j++) {
-            if (messages[j].number != AmiMessages::HashedAreaChanged)
+            if (messages[j].number != AmiMessages::UncheckedAreaChanged)
                 continue;
             found++;
-            CHECK(messages[j].level == MessageLevels::Warning);
+            CHECK(messages[j].level == MessageLevels::Info);
             CHECK(messages[j].index == area);
             CHECK(str(messages[j].text).find("h doesn't match its hash in the AMI hashed ROM layout")
                   != std::string::npos);
         }
         CHECK(found == cases[i].messages);
+    }
+}
+
+TEST_CASE("Other data in an area that the firmware doesn't check is no warning")
+{
+    const UINT32 early = AMI_ROM_AREA_EARLY_PEI | AMI_ROM_AREA_VITAL;
+    const struct {
+        UINT32 attributes;
+        UINT32 message;
+        UINT8 level;
+    } cases[] = {
+        { AMI_ROM_AREA_MEASURED, AmiMessages::HashedAreaChanged, MessageLevels::Warning },
+        { AMI_ROM_AREA_PEI_COPIED, AmiMessages::HashedAreaChanged, MessageLevels::Warning },
+        { AMI_ROM_AREA_EARLY_PEI, AmiMessages::HashedAreaChanged, MessageLevels::Warning },
+        { AMI_ROM_AREA_PEI_MEMORY | AMI_ROM_AREA_VITAL, AmiMessages::HashedAreaChanged, MessageLevels::Warning },
+        { early | AMI_ROM_AREA_MEASURED, AmiMessages::HashedAreaChanged, MessageLevels::Warning },
+        { early, AmiMessages::UncheckedAreaChanged, MessageLevels::Info },
+        { early | AMI_ROM_AREA_DXE_IPL, AmiMessages::UncheckedAreaChanged, MessageLevels::Info },
+        { AMI_ROM_AREA_BOOT_UPDATE | AMI_ROM_AREA_RUN_UPDATE, AmiMessages::UncheckedAreaChanged,
+          MessageLevels::Info },
+        { 0, AmiMessages::UncheckedAreaChanged, MessageLevels::Info },
+    };
+    const int changed = 2;
+    const size_t entry = sizeof(AMI_HASHED_ROM_LAYOUT_HEADER) + changed * sizeof(AMI_ROM_AREA);
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string table = layoutTable(false);
+        const UINT32 attributes = cases[i].attributes | AMI_ROM_AREA_SIGNED;
+        put(table, entry + offsetof(AMI_ROM_AREA, Attributes), attributes, 4);
+        std::string image = imageWith(headerCopy(table, std::string()));
+        image[IMAGE_SIZE - 1] ^= 1;
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(toBytes(image)) == U_SUCCESS);
+        const UModelIndex area = model.index(changed, 0, firstItem(model, Types::AmiHashedRomLayout));
+        CHECK(resultOf(model, area) == "invalid");
+        // Only the messages of this format count, as the changed byte lies in the free space of a volume
+        const std::vector<Message> messages = parser.getMessages();
+        size_t found = 0;
+        for (size_t j = 0; j < messages.size(); j++) {
+            if (messages[j].number / MESSAGES_PER_FORMAT != MessageFormats::Ami / MESSAGES_PER_FORMAT)
+                continue;
+            found++;
+            CHECK(messages[j].number == cases[i].message);
+            CHECK(messages[j].level == cases[i].level);
+            CHECK(messages[j].index == area);
+        }
+        CHECK(found == 1);
     }
 }
 

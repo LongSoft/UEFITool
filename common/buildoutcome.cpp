@@ -1445,6 +1445,7 @@ static bool isAboutOwnHash(const UINT32 message)
         case PspMessages::KeySignatureInvalid:
         case PspMessages::BiosSignatureInvalid:
         case AmiMessages::HashedAreaChanged:
+        case AmiMessages::UncheckedAreaChanged:
         case DellMessages::SignatureInvalid:
         case DellMessages::MeRangeHashInvalid:
         case DellMessages::RangeHashInvalid:

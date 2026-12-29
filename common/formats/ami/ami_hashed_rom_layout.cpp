@@ -155,6 +155,34 @@ static LayoutImage imageOf(const TreeModel* model, const UModelIndex & layout)
     return image;
 }
 
+// The firmware compares only some of the signed areas with their hashes: those that are measured, and those that
+// it makes known to one of its phases. It leaves out vital ones of the early PEI phase that aren't measured. Some
+// firmware leaves out more
+static bool isCheckedArea(const UINT32 attributes)
+{
+    const UINT32 phases = AMI_ROM_AREA_EARLY_PEI
+        | AMI_ROM_AREA_PEI_MEMORY
+        | AMI_ROM_AREA_DXE_IPL
+        | AMI_ROM_AREA_BDS
+        | AMI_ROM_AREA_PEI_COPIED
+        | AMI_ROM_AREA_EARLY_DXE;
+    const UINT32 vitalEarly = AMI_ROM_AREA_EARLY_PEI | AMI_ROM_AREA_VITAL;
+    if ((attributes & AMI_ROM_AREA_MEASURED) != 0)
+        return true;
+    return (attributes & phases) != 0 && (attributes & vitalEarly) != vitalEarly;
+}
+
+static void reportChangedArea(ParserContext & context, const UModelIndex & item, const UINT32 base,
+                              const UINT32 attributes)
+{
+    const UString text = usprintf("Area at %Xh doesn't match its hash in the AMI hashed ROM layout", base);
+    if (isCheckedArea(attributes))
+        context.msgWarning(AmiMessages::HashedAreaChanged, text, item);
+    else
+        context.msgInfo(AmiMessages::UncheckedAreaChanged, text + UString(", but the firmware doesn't check it"),
+                        item);
+}
+
 // Areas without the mark of signed ones hold what changes after the build: variables, and the copy of the layout.
 // Their hash fits only in an image that was never used
 static ItemInfo verifyArea(ParserContext & context, const UModelIndex & layout, const UModelIndex & item,
@@ -188,9 +216,7 @@ static ItemInfo verifyArea(ParserContext & context, const UModelIndex & layout, 
     const UINT32 base = image.base + area.Offset;
     info.result(label, valid);
     if (!valid)
-        context.msgWarning(AmiMessages::HashedAreaChanged,
-                           usprintf("Area at %Xh doesn't match its hash in the AMI hashed ROM layout", base),
-                           item);
+        reportChangedArea(context, item, base, area.Attributes);
     context.integrityGroups++;
     context.addIntegrity(layout, IntegrityMechanisms::AmiHashedRomLayout, algorithm, integrityResultOf(valid),
                          context.integrityGroups, base, area.Size);
