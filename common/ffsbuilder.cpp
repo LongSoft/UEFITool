@@ -1193,6 +1193,7 @@ void FfsBuilder::linkCode(const UModelIndex & index, BuiltBytes & item)
     const UINT32 headerSize = model->headerSize(index);
     UByteArray body = item.bytes.mid((int)headerSize, (int)model->bodySize(index));
     const UINT32 linkedFurther = linkDistance(index, distance);
+    const bool isUnaligned = losesTeAlignment(body, linkedFurther);
     if (linkedFurther == 0 || !rebaseImage(body, linkedFurther))
         return;
     item.bytes = item.bytes.left((int)headerSize) + body + item.bytes.mid((int)headerSize + body.size());
@@ -1205,6 +1206,11 @@ void FfsBuilder::linkCode(const UModelIndex & index, BuiltBytes & item)
     else
         item.changed = index;
     addLogEntry(index, BuildResults::Linked, text, causes);
+    if (isUnaligned)
+        addLogEntry(
+            index, BuildResults::Unaligned,
+            UString("Was aligned to 10h and isn't any more, which code for a 64-bit processor can count on"),
+            causes);
 }
 
 // Whether an image states the base that the one at the same offset of the item it replaces stated. That one was

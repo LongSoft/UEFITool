@@ -57,7 +57,7 @@ enum : UINT8 {
     Inserted = 11,
     Removed = 12,
     NotLinked = 13,   // New code that can't run in its place, as it can't be linked for it
-    Unaligned = 14,   // New code that is linked for its place, but asks for more alignment than that has
+    Unaligned = 14,   // Code that is linked for its place, but asks for more alignment than that has, or had more
     Renewed = 15,     // A hash that no signature covers, calculated anew over a change
     Passed = 16,      // A file that is on the other side of one that has to stay now. That one is the cause. For a
                       // new file, the volume stands for it

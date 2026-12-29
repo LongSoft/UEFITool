@@ -40,4 +40,8 @@ bool imageBaseOf(const UByteArray & image, UINT64 & base);
 // such field, so it is 0 for them, as it is for other data
 UINT32 imageAlignment(const UByteArray & image);
 
+// Whether a TE image for a 64-bit processor begins at a multiple of 10h, and wouldn't any more that much further
+// up. Its header doesn't say whether the code counts on that, as instructions for 16 aligned bytes do
+bool losesTeAlignment(const UByteArray & image, const UINT32 distance);
+
 #endif // REBASEIMAGE_H

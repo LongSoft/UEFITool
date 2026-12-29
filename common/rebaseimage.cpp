@@ -311,3 +311,19 @@ UINT32 imageAlignment(const UByteArray & image)
     (void)readPeLinks(ByteReader(image), links);
     return links.alignment;
 }
+
+bool losesTeAlignment(const UByteArray & image, const UINT32 distance)
+{
+    static const UINT32 alignment = 0x10;
+    EFI_IMAGE_TE_HEADER header;
+    if (!ByteReader(image).read(0, header) || header.Signature != EFI_IMAGE_TE_SIGNATURE)
+        return false;
+    switch (header.Machine) {
+        case EFI_IMAGE_FILE_MACHINE_AMD64:
+        case EFI_IMAGE_FILE_MACHINE_AARCH64:
+        case EFI_IMAGE_FILE_MACHINE_RISCV64:
+        case EFI_IMAGE_FILE_MACHINE_LOONGARCH64: break;
+        default:                                 return false;
+    }
+    return header.ImageBase % alignment == 0 && distance % alignment != 0;
+}

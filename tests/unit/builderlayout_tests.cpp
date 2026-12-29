@@ -496,6 +496,37 @@ TEST_CASE("Code that runs in place is linked for the address it moves to")
     }
 }
 
+TEST_CASE("A TE image for a 64-bit processor that isn't aligned to 10h any more is told")
+{
+    const size_t headers = sizeof(EFI_FFS_FILE_HEADER) + 2 * sizeof(EFI_COMMON_SECTION_HEADER);
+    const UINT16 machines[] = { EFI_IMAGE_FILE_MACHINE_AMD64, EFI_IMAGE_FILE_MACHINE_I386 };
+    const size_t sizes[] = { 0x108, 0x110, 0x118 };
+    for (size_t i = 0; i < 2; i++) {
+        for (size_t k = 0; k < 3; k++) {
+            CAPTURE(i);
+            CAPTURE(k);
+            // The base is aligned with a first file of 100h bytes, and not with one of 108h
+            const std::string first = fileWith('A', 0x100);
+            const size_t module = 0x48 + ALIGN8(first.size());
+            std::string te = teLinkedFor(0U - 0x10000U + (UINT32)(module + headers));
+            put(te, sizeof(EFI_COMMON_SECTION_HEADER) + offsetof(EFI_IMAGE_TE_HEADER, Machine), machines[i], 2);
+            const std::string sections = ffsSection(EFI_SECTION_RAW, std::string()) + te;
+            const Parsed before(topVolume({ first, ffsFile('M', EFI_FV_FILETYPE_PEIM, sections) }));
+            std::vector<BuildLogEntry> log;
+            (void)withSize(before, 'A', sizes[k], &log);
+            CHECK(countOf(log, BuildResults::Linked) == 1);
+            const bool isTold = i == 0 && k != 1;
+            CHECK((countOf(log, BuildResults::Unaligned) == 1) == isTold);
+            const std::string text =
+                "Was aligned to 10h and isn't any more, which code for a 64-bit processor can count on";
+            for (size_t n = 0; n < log.size(); n++) {
+                if (log[n].result == BuildResults::Unaligned)
+                    CHECK(str(log[n].text) == text);
+            }
+        }
+    }
+}
+
 TEST_CASE("Code that can't be linked for another address stays, and so do the cores")
 {
     const std::string images[] = {
