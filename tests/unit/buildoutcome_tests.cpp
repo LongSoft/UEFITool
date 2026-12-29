@@ -23,6 +23,7 @@
 #include "../../common/formats/misc/fasr_manifest.h"
 #include "../../common/formats/uefi/uefi_capsule.h"
 #include "../../common/formats/uefi/uefi_file.h"
+#include "../../common/formats/uefi/uefi_pe.h"
 #include "../../common/formats/uefi/uefi_section.h"
 #include "../../common/formats/uefi/uefi_volume.h"
 #include "../../common/messages.h"
@@ -571,6 +572,63 @@ TEST_CASE("A core of the firmware that isn't there any more is a question")
     const std::string without = volumeOf(fileWith('C', 0x20), fileWith('B', 0x20));
     CHECK(summary(outcomeOf(nested, replacing(nested.raw('P'), without, true))) == "recovery 1 ");
     CHECK(summary(outcomeOf(nested, replacing(nested.raw('P'), inner + std::string(8, '\xFF'), true))) == "");
+}
+
+// A section with an executable image for a processor
+static std::string codeFor(const UINT16 machine)
+{
+    std::string section = pe32Section(0, 0x2022, 0);
+    const size_t fileHeader = sizeof(EFI_COMMON_SECTION_HEADER) + 0x44;
+    put(section, fileHeader + offsetof(EFI_IMAGE_FILE_HEADER, Machine), machine, 2);
+    return section;
+}
+
+TEST_CASE("Code for another processor in place of the old one, or none in a core, is a question")
+{
+    const std::string code = codeFor(EFI_IMAGE_FILE_MACHINE_AMD64);
+    const std::string other = codeFor(EFI_IMAGE_FILE_MACHINE_I386);
+    std::string same = code;
+    same[same.size() - 1] = '\x90';
+    const std::string bytecode = codeFor(EFI_IMAGE_FILE_MACHINE_EBC);
+    const std::string text = ffsSection(EFI_SECTION_USER_INTERFACE, std::string("n\0\0\0", 4));
+    const size_t header = sizeof(EFI_COMMON_SECTION_HEADER);
+    const struct {
+        UINT8 type;
+        const char* lostCode; // The question when the code goes, and when it is for another processor
+        const char* otherCode;
+    } files[] = {
+        { EFI_FV_FILETYPE_DXE_CORE, "recovery 1 ", "recovery 1 " },
+        { EFI_FV_FILETYPE_DRIVER, "", "own-file 1 " },
+    };
+    for (size_t i = 0; i < 2; i++) {
+        CAPTURE(i);
+        const Parsed before(volumeOf(ffsFile('D', files[i].type, text + code), fileWith('A', 0x20)));
+        const UModelIndex file = before.file('D');
+        const UModelIndex section = before.model.index(1, 0, file);
+        REQUIRE(before.model.subtype(section) == EFI_SECTION_PE32);
+        CHECK(summary(outcomeOf(before, removing(section))) == files[i].lostCode);
+        CHECK(summary(outcomeOf(before, replacing(section, text, false))) == files[i].lostCode);
+        CHECK(summary(outcomeOf(before, replacing(file, ffsFile('D', files[i].type, text), false)))
+              == files[i].lostCode);
+
+        const std::string newFile = ffsFile('D', files[i].type, text + other);
+        const BuildOutcome outcomes[] = {
+            outcomeOf(before, replacing(section, other, false)),
+            outcomeOf(before, replacing(section, other.substr(header), true)),
+            outcomeOf(before, replacing(file, newFile, false)),
+        };
+        for (size_t k = 0; k < 3; k++) {
+            CAPTURE(k);
+            CHECK(summary(outcomes[k]) == files[i].otherCode);
+            REQUIRE(outcomes[k].questions.size() == 1);
+            CHECK(outcomes[k].questions[0].items[0].index == file);
+            CHECK(holds(outcomes[k].questions[0].items[0].text, "has code for x86 now, and had it for x86-64"));
+        }
+
+        // The same processor, or code that any one runs
+        CHECK(summary(outcomeOf(before, replacing(section, same, false))) == "");
+        CHECK(summary(outcomeOf(before, replacing(section, bytecode, false))) == "");
+    }
 }
 
 TEST_CASE("A microcode update for another CPU than the old one is noted")

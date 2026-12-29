@@ -40,6 +40,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "formats/qualcomm/qualcomm_image.h"
 #include "formats/uefi/uefi_capsule.h"
 #include "formats/uefi/uefi_file.h"
+#include "formats/uefi/uefi_pe.h"
 #include "formats/uefi/uefi_section.h"
 #include "formats/uefi/uefi_volume.h"
 #include "itemplaces.h"
@@ -172,17 +173,85 @@ static std::vector<UModelIndex> changedItems(const ItemChanges & changes)
     return items;
 }
 
-// The files that load the others, one for each phase of the start
+// Whether an item is a file that loads others, of which there is one for each phase of the start
+static bool isCore(const TreeModel & model, const UModelIndex & index)
+{
+    if (model.type(index) != Types::File)
+        return false;
+    switch (model.subtype(index)) {
+        case EFI_FV_FILETYPE_SECURITY_CORE:
+        case EFI_FV_FILETYPE_PEI_CORE:
+        case EFI_FV_FILETYPE_DXE_CORE:
+        case EFI_FV_FILETYPE_MM_CORE:
+        case EFI_FV_FILETYPE_MM_CORE_STANDALONE: return true;
+        default:                                 return false;
+    }
+}
+
 static void collectCores(const TreeModel & model, const UModelIndex & index, std::vector<UModelIndex> & cores)
 {
-    const UINT8 fileType = model.subtype(index);
-    bool isCore = fileType == EFI_FV_FILETYPE_SECURITY_CORE || fileType == EFI_FV_FILETYPE_PEI_CORE;
-    isCore |= fileType == EFI_FV_FILETYPE_DXE_CORE;
-    isCore |= fileType == EFI_FV_FILETYPE_MM_CORE || fileType == EFI_FV_FILETYPE_MM_CORE_STANDALONE;
-    if (isCore && model.type(index) == Types::File)
+    if (isCore(model, index))
         cores.push_back(index);
     for (int i = 0; i < model.rowCount(index); i++)
         collectCores(model, model.index(i, 0, index), cores);
+}
+
+// The processor that an executable image is for, or 0 if it can't be told
+static UINT16 machineOf(const UByteArray & image)
+{
+    const ByteReader reader(image);
+    EFI_IMAGE_TE_HEADER teHeader = { };
+    EFI_IMAGE_DOS_HEADER dosHeader = { };
+    EFI_IMAGE_PE_HEADER peHeader = { };
+    EFI_IMAGE_FILE_HEADER fileHeader = { };
+    UINT16 machine = 0;
+    if (reader.read(0, teHeader) && teHeader.Signature == EFI_IMAGE_TE_SIGNATURE) {
+        machine = teHeader.Machine;
+    }
+    else if (reader.read(0, dosHeader) && dosHeader.e_magic == EFI_IMAGE_DOS_SIGNATURE) {
+        const bool isPe =
+            reader.read(dosHeader.e_lfanew, peHeader) && peHeader.Signature == EFI_IMAGE_PE_SIGNATURE;
+        if (isPe && reader.read((UINT64)dosHeader.e_lfanew + sizeof(peHeader), fileHeader))
+            machine = fileHeader.Machine;
+    }
+    // These are names for one kind of processor
+    const bool isArm = machine == EFI_IMAGE_FILE_MACHINE_THUMB || machine == EFI_IMAGE_FILE_MACHINE_ARMNT;
+    return isArm ? (UINT16)EFI_IMAGE_FILE_MACHINE_ARM : machine;
+}
+
+// The processors that the code of a file is for, without the files in it
+static void collectMachines(const TreeModel & model, const UModelIndex & index, std::set<UINT16> & machines)
+{
+    const UINT8 subtype = model.subtype(index);
+    const bool isCode = subtype == EFI_SECTION_PE32 || subtype == EFI_SECTION_TE;
+    if (isCode && model.type(index) == Types::Section)
+        machines.insert(machineOf(model.body(index)));
+    for (int i = 0; i < model.rowCount(index); i++) {
+        const UModelIndex child = model.index(i, 0, index);
+        if (model.type(child) != Types::File)
+            collectMachines(model, child, machines);
+    }
+}
+
+// Whether none of the new code is for a processor that the old code was for. Any processor runs byte code
+static bool isForOthers(const std::set<UINT16> & newMachines, const std::set<UINT16> & oldMachines)
+{
+    for (std::set<UINT16>::const_iterator i = newMachines.begin(); i != newMachines.end(); ++i) {
+        if (*i == 0 || *i == EFI_IMAGE_FILE_MACHINE_EBC || oldMachines.count(*i) > 0)
+            return false;
+    }
+    return !newMachines.empty() && oldMachines.count(0) == 0 && oldMachines.count(EFI_IMAGE_FILE_MACHINE_EBC) == 0;
+}
+
+static UString machineNames(const std::set<UINT16> & machines)
+{
+    UString names;
+    for (std::set<UINT16>::const_iterator i = machines.begin(); i != machines.end(); ++i) {
+        if (i != machines.begin())
+            names += UString(" and ");
+        names += machineTypeToUString(*i);
+    }
+    return names;
 }
 
 // The volumes that hold the reset vector, in the order of the tree
@@ -784,6 +853,10 @@ private:
     void judgeCopiedRanges();
     void judgeBootBlockCopies();
     void judgeCores();
+    std::vector<ItemPair> changedFiles() const;
+    void addFilesAround(const UModelIndex & index, const std::set<const void*> & around,
+                        std::set<const void*> & found, std::vector<ItemPair> & files) const;
+    void judgeCode();
     bool hasGapInFront(const UModelIndex & update, int updatesInFront) const;
     void judgeMicrocodeGap(const UModelIndex & update, std::set<const void*> & behindGaps);
     void judgeOtherUpdates(std::set<const void*> & behindGaps);
@@ -1112,6 +1185,79 @@ void BuildJudge::judgeCores()
     for (size_t i = 0; i < lost.size(); i++)
         questions[RiskKinds::Recovery].push_back(lineOf(
             lost[i], nameOf(before.model, lost[i]) + UString(", a core of the firmware, isn't there any more")));
+}
+
+// The files that changes put something into or took something from, each with what became of it. Of the files that
+// changes take away or put anywhere, only those that replace a single one
+std::vector<ItemPair> BuildJudge::changedFiles() const
+{
+    std::vector<ItemPair> files;
+    std::set<const void*> found;
+    for (size_t i = 0; i < changes.replacements.size(); i++) {
+        const std::vector<UModelIndex> newItems = comparison.replacedItems(i);
+        const UModelIndex & oldItem = changes.replacements[i].index;
+        const bool isFile = before.model.type(oldItem) == Types::File;
+        if (isFile && newItems.size() == 1 && after.model.type(newItems[0]) == Types::File) {
+            const ItemPair file = { oldItem, newItems[0] };
+            files.push_back(file);
+        }
+        if (isFile)
+            found.insert(oldItem.internalPointer());
+    }
+    std::set<const void*> around;
+    const std::vector<UModelIndex> items = changedItems(changes);
+    for (size_t i = 0; i < items.size(); i++) {
+        UModelIndex file = items[i];
+        while (file.isValid() && before.model.type(file) != Types::File)
+            file = before.model.parent(file);
+        if (file.isValid() && file != items[i])
+            around.insert(file.internalPointer());
+    }
+    if (!around.empty())
+        addFilesAround(after.model.index(0, 0), around, found, files);
+    return files;
+}
+
+// Adds the files of the new tree that were one of those given, the outermost first
+void BuildJudge::addFilesAround(const UModelIndex & index, const std::set<const void*> & around,
+                                std::set<const void*> & found, std::vector<ItemPair> & files) const
+{
+    if (after.model.type(index) == Types::File) {
+        const ItemPair file = { comparison.itemBefore(index), index };
+        const void* const oldFile = file.before.internalPointer();
+        if (around.count(oldFile) > 0 && found.insert(oldFile).second)
+            files.push_back(file);
+    }
+    for (int i = 0; i < after.model.rowCount(index); i++)
+        addFilesAround(after.model.index(i, 0, index), around, found, files);
+}
+
+// The code of a changed file can be for another processor than before, which is easily overlooked, and nothing
+// else tells when the code of a core is gone
+void BuildJudge::judgeCode()
+{
+    const std::vector<ItemPair> files = changedFiles();
+    for (size_t i = 0; i < files.size(); i++) {
+        std::set<UINT16> oldMachines;
+        std::set<UINT16> newMachines;
+        collectMachines(before.model, files[i].before, oldMachines);
+        collectMachines(after.model, files[i].after, newMachines);
+        const bool isOfCore = isCore(before.model, files[i].before);
+        UString text = nameOf(before.model, files[i].before);
+        if (isOfCore)
+            text += UString(", a core of the firmware,");
+        if (isOfCore && !oldMachines.empty() && newMachines.empty())
+            text += UString(" has no code any more");
+        else if (isForOthers(newMachines, oldMachines) && !oldMachines.empty())
+            text += UString(" has code for ")
+                + machineNames(newMachines)
+                + UString(" now, and had it for ")
+                + machineNames(oldMachines);
+        else
+            continue;
+        const UINT8 kind = isOfCore ? RiskKinds::Recovery : RiskKinds::OwnFile;
+        questions[kind].push_back(lineOf(files[i].before, text));
+    }
 }
 
 // Whether anything but updates is among the items in front of an update that no FIT leads to, up to a number of
@@ -1777,6 +1923,7 @@ BuildOutcome BuildJudge::judge()
     judgeCopiedRanges();
     judgeBootBlockCopies();
     judgeCores();
+    judgeCode();
     judgeMicrocode();
     for (size_t i = 0; i < effects.size(); i++) {
         if (effects[i].kind == BuildEffectKinds::NewMessage)
