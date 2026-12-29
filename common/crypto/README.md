@@ -48,8 +48,10 @@ hashes.
 | Modulus | odd, the first byte not 0 | `RSA_SIGNATURE_INVALID` |
 | Modulus for PSS | the highest bit set | `RSA_SIGNATURE_NOT_SUPPORTED` |
 | Signature | as long as the modulus, and a smaller number | `RSA_SIGNATURE_INVALID` |
+| Exponent | odd, at least 3 | `RSA_SIGNATURE_INVALID` |
 
-- **Exponent:** any 32-bit number, as the image has it.
+- **Exponent:** the one that the image has, with up to 32 bits. No private key fits an even one, and with 1 every
+  padded hash is its own signature.
 - **PKCS#1 v1.5:** all bytes of the opened signature are compared, the padding included.
 - **PSS:** the mask uses the same hash as the data, and the salt can have any length.
 

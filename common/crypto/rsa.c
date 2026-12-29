@@ -20,6 +20,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 // Keys go up to 8192 bits, well above Boot Guard's 2048 and 3072, and the longest hash is SHA512's
 #define RSA_MAX_SIZE      MODULAR_MAX_SIZE
 #define RSA_MAX_HASH_SIZE SHA512_HASH_SIZE
+#define RSA_MIN_EXPONENT  3
 
 // Hashes the data with an algorithm that signatures are made with, and returns the hash size, or 0 for another
 static uint32_t rsa_hash(uint16_t algorithm, const uint8_t* U_COUNTED_BY(size) U_NONNULL data, uint32_t size,
@@ -135,6 +136,10 @@ static enum rsa_signature_check rsa_open(const uint8_t* U_COUNTED_BY(modulus_siz
     struct modular_modulus n;
     struct modular_number s;
     struct modular_number e;
+
+    // No private key fits an even exponent, and with 1 every message is its own signature
+    if (exponent < RSA_MIN_EXPONENT || exponent % 2 == 0)
+        return RSA_SIGNATURE_INVALID;
 
     // An RSA modulus is odd. Some keys have fewer bits than their field, but the message is as long as the field
     // only if the first byte isn't 0

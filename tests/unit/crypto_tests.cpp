@@ -633,6 +633,34 @@ TEST_CASE("RSA keys and schemes the check can't handle are told apart from signa
           == RSA_SIGNATURE_INVALID);
 }
 
+// The message that a PKCS#1 v1.5 signature of the data with SHA-256 holds
+static UByteArray pkcs1Message(const UByteArray & data, const int size)
+{
+    // The name of SHA-256 in front of its hash
+    static const char NAME[] = "\x30\x31\x30\x0D\x06\x09\x60\x86\x48\x01\x65\x03\x04\x02\x01\x05\x00\x04\x20";
+    UINT8 hash[SHA256_HASH_SIZE];
+    sha256(data.constData(), (unsigned long)data.size(), hash);
+    const UByteArray named =
+        UByteArray(NAME, (int)sizeof(NAME) - 1) + UByteArray(reinterpret_cast<const char*>(hash), sizeof(hash));
+    return UByteArray("\x00\x01", 2) + UByteArray(size - 3 - named.size(), '\xFF') + UByteArray(1, '\0') + named;
+}
+
+TEST_CASE("An RSA signature isn't valid for an exponent that no private key can have")
+{
+    const UByteArray n = fromHex(rsaModulus);
+    const UByteArray data("UEFITool RSA test", 17);
+    // With the exponent 1 every message is its own signature, whoever has the key
+    const UByteArray message = pkcs1Message(data, n.size());
+    REQUIRE(message.size() == n.size());
+    const UINT32 exponents[] = { 0, 1, 2, 65536 };
+    for (size_t i = 0; i < sizeof(exponents) / sizeof(exponents[0]); i++) {
+        CAPTURE(i);
+        CHECK(
+            checkRsa(n, exponents[i], message, TCG_SIGNATURE_SCHEME_ID_RSASSA, TCG_HASH_ALGORITHM_ID_SHA256, data)
+            == RSA_SIGNATURE_INVALID);
+    }
+}
+
 TEST_CASE("ECDSA signatures on both curves verify, also where points meet on the way, and wrong ones fail")
 {
     const struct {
