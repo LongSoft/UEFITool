@@ -245,10 +245,9 @@ static bool findSignedRanges(ParserContext & context, const UByteArray & header,
     UINT64 total = 0;
     for (size_t i = 0; i < signature.ranges.size(); i++)
         total += signature.ranges[i].size;
-    if (reason == NULL && !context.mayHashJoined(total)) {
-        context.imageState.romLayoutsNotHashed = true;
+    signature.isTooMuch = reason == NULL && !context.mayHashJoined(total);
+    if (signature.isTooMuch)
         reason = "there is too much to hash";
-    }
     if (reason == NULL)
         return true;
     signature.ranges.clear();
@@ -510,6 +509,8 @@ USTATUS parseAmiCapsuleHeader(ParserContext & context, const UModelIndex & index
     // Without its image a copy has no signed ranges, and the Security tab lists its result alone
     const UINT32 imageBase = image.isValid() ? model->base(image) : 0;
     addAptioSignatureFacts(context, signature, headerIndex, model->base(headerIndex), imageBase);
+    if (signature.isTooMuch)
+        context.imageState.romLayoutsNotHashed.push_back(headerIndex);
     if (hasCertificate && certificateType == EFI_CERT_TYPE_RSA2048_SHA256_GUID)
         checkKeys(context, reader, headerIndex);
 

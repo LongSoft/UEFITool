@@ -405,7 +405,7 @@ TEST_CASE("An older hash that only the signed layout in its range makes wrong is
     context.openedImage = toBytes(otherSignature);
     context.hashingBudget = 0;
     verifyAmiHashedRomLayouts(context);
-    CHECK(context.imageState.romLayoutsNotHashed);
+    CHECK_FALSE(context.imageState.romLayoutsNotHashed.empty());
     CHECK(onlyHashedRomLayoutDiffers(context, 0, IMAGE_SIZE) == IntegrityResults::NotVerified);
     CHECK(onlyHashedRomLayoutDiffers(context, 0, 0x10) == IntegrityResults::Invalid);
 
@@ -413,6 +413,30 @@ TEST_CASE("An older hash that only the signed layout in its range makes wrong is
               .find("\nRange address: FFFED000h\n"
                     "Range hash: not verified\n  only the hashed ROM layout in it differs")
           != std::string::npos);
+}
+
+TEST_CASE(
+    "Only a layout in the range of an older hash that is too much to hash keeps the hash from being verified")
+{
+    std::string image = signedImage();
+    image[image.find(bytesOfHex(SIGNATURE))] ^= 1;
+    const UByteArray images = toBytes(image + image);
+    TreeModel model;
+    REQUIRE(FfsParser(&model).parse(images) == U_SUCCESS);
+    ParserContext context(&model);
+    context.openedImage = images;
+    const UModelIndex root = model.index(0, 0);
+    for (int i = 0; i < model.rowCount(root); i++) {
+        const UModelIndex layout = firstItem(model, Types::AmiHashedRomLayout, model.index(i, 0, root));
+        if (layout.isValid())
+            context.verifyLater(ItemLists::AmiHashedRomLayouts, layout);
+    }
+    REQUIRE(context.itemsToVerify[ItemLists::AmiHashedRomLayouts].size() == 2);
+    context.hashingBudget = IMAGE_SIZE; // For the areas of the first one
+    verifyAmiHashedRomLayouts(context);
+    CHECK(context.hashingBudget < IMAGE_SIZE);
+    CHECK(onlyHashedRomLayoutDiffers(context, 0, IMAGE_SIZE) == IntegrityResults::Invalid);
+    CHECK(onlyHashedRomLayoutDiffers(context, IMAGE_SIZE, IMAGE_SIZE) == IntegrityResults::NotVerified);
 }
 
 TEST_CASE("A table of another layout behind an AMI capsule header isn't parsed, and the signature not verified")

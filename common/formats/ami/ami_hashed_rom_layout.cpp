@@ -172,7 +172,7 @@ static ItemInfo verifyArea(ParserContext & context, const UModelIndex & layout, 
         return info;
     }
     if (!context.takeHashingBudget(area.Size)) {
-        context.imageState.romLayoutsNotHashed = true;
+        context.imageState.romLayoutsNotHashed.push_back(layout.parent());
         info.notVerified(label, "there is too much to hash");
         return info;
     }
@@ -261,14 +261,15 @@ UINT8 onlyHashedRomLayoutDiffers(const ParserContext & context, const UINT32 sta
     if (found == context.itemsToVerify.end())
         return IntegrityResults::Invalid;
     const std::vector<UModelIndex> & layouts = found->second;
-    bool isLayoutInRange = false;
+    const std::vector<UModelIndex> & notHashed = context.imageState.romLayoutsNotHashed;
+    bool isNotHashed = false;
     for (size_t i = 0; i < layouts.size() && i < MAX_VERIFIED_ITEMS; i++) {
         const UModelIndex copy = layouts[i].parent();
         const UINT64 copyStart = model->base(copy);
         const UINT64 copyEnd = copyStart + model->fullSize(copy);
         if (copyStart < start || copyEnd > end)
             continue;
-        isLayoutInRange = true;
+        isNotHashed = isNotHashed || std::find(notHashed.begin(), notHashed.end(), copy) != notHashed.end();
         if (validRanges(model, copy).empty())
             continue;
         std::vector<std::pair<UINT64, UINT64>> ranges = validRanges(model, layouts[i]);
@@ -280,7 +281,5 @@ UINT8 onlyHashedRomLayoutDiffers(const ParserContext & context, const UINT32 sta
         if (proven >= end)
             return IntegrityResults::Valid;
     }
-    if (isLayoutInRange && context.imageState.romLayoutsNotHashed)
-        return IntegrityResults::NotVerified;
-    return IntegrityResults::Invalid;
+    return isNotHashed ? IntegrityResults::NotVerified : IntegrityResults::Invalid;
 }

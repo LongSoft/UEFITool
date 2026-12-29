@@ -79,10 +79,11 @@ struct AptioSignedRange {
 // What verifying the signatures of the header found. The signing key signs the image, and the root key the
 // firmware trusts signs the signing key, unless the certificate holds no root key
 struct AptioSignature {
-    AptioSignature() : result(0), rootResult(0), reason(NULL) { }
+    AptioSignature() : result(0), rootResult(0), reason(NULL), isTooMuch(false) { }
     UINT8 result;       // One of IntegrityResults for the signature of the image, 0 when it isn't set
     UINT8 rootResult;   // The same for the root key's signature, 0 when there is no root key or it isn't set
     const char* reason; // Why the signature of the image isn't verified, NULL when it is
+    bool isTooMuch;     // It isn't verified because there is too much to hash
     ItemInfo info;      // A line for each signature
     std::vector<AptioSignedRange> ranges;     // What the signature of the image covers
     std::vector<AptioSignedRange> rootRanges; // What the root key's signature covers
