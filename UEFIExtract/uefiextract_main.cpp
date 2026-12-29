@@ -41,8 +41,9 @@ void print_usage()
         << "       UEFIExtract imagefile guids  - only generate GUID database, no dump or report needed." << std::endl
         << "         --brute-force after imagefile also searches the data no parser explained," << std::endl
         << "         in every mode, and the report lists the items it found." << std::endl
-        << "         Dumping the tree also saves its Boot Guard public keys into the .dump folder as PEM files."
+        << "         Dumping the tree also saves its Boot Guard public keys into the .dump folder as PEM files,"
         << std::endl
+        << "         except with unpack." << std::endl
         << "       UEFIExtract imagefile ITEM_1 ... [ -o FILE_1 ... ] [ -m MODE_1 ... ] [ -t TYPE_1 ... ]"
         << std::endl
         << "                             [ -p PATTERN_1 ... ]" << std::endl
@@ -310,7 +311,7 @@ static int run(int argc, const char* const* argv)
         if (!db.empty() && guidDatabaseExportToFile(path + UString(".guids.csv"), db))
             return fail(U_FILE_WRITE, usprintf("cannot write \"%s.guids.csv\"", path.toLocal8Bit()));
 
-        // Dump all non-leaf elements, with report and GUID database, default
+        // Dump only leaf elements, with report and GUID database, default
         if (argc == 2) {
             return dumpTree(ffsDumper, ffsParser, model.index(0, 0), path + UString(".dump"),
                             FfsDumper::DUMP_CURRENT);
