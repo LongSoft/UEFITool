@@ -54,7 +54,7 @@ USTATUS UtefCommand::readArguments(const std::vector<UString> & arguments, UStri
 USTATUS UtefCommand::run(const ParsedImage & image, const UString & imagePath, UString & problem) const
 {
     if (!dataPath.isEmpty() && isSameFile(uToUtf8(dataPath), uToUtf8(imagePath))) {
-        problem = usprintf("\"%s\" is the image itself, which stays as it is", dataPath.toLocal8Bit());
+        problem = UString("the data file is the image itself, which stays as it is");
         return U_FILE_WRITE;
     }
     const UtefTreeWriter writer(image, programName, utefVersion(PROGRAM_VERSION), hasInfo);
