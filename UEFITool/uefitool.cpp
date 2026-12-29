@@ -983,8 +983,11 @@ void UEFITool::extract(const UINT8 mode)
     if (path.trimmed().isEmpty())
         return;
 
-    if (!writeFile(uToUtf8(path), extracted)) {
-        QMessageBox::critical(this, tr("Extraction failed"), tr("Can't write %1").arg(path), QMessageBox::Ok);
+    QString problem = uFromUtf8(problemWithOutput(path, false));
+    if (problem.isEmpty() && !writeFile(uToUtf8(path), extracted))
+        problem = tr("Can't write %1").arg(path);
+    if (!problem.isEmpty()) {
+        QMessageBox::critical(this, tr("Extraction failed"), problem, QMessageBox::Ok);
         return;
     }
 

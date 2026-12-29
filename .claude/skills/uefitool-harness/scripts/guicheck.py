@@ -2244,6 +2244,20 @@ SCENARIOS = {
         tell tree
           > tree: current 0.0.0 | AAAAAAAA-0000-0000-0000-000000000000 | File
         '''),
+    'extract over the opened image': (files_of_volume, '''
+        open image.bin
+        select 0.0.0
+        do actionExtract
+        file image.bin
+        answer Yes
+        tell dialog
+          > dialog: message | */image.bin is the image the changes are for, which stays as it is | OK*
+        answer OK
+        do actionExtract
+        file file.ffs
+        tell status
+          > status: Opened: image.bin
+        '''),
     'extract to a full disk': (files_of_volume, '''
         open image.bin
         write older.bin kept
