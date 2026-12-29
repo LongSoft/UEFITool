@@ -610,6 +610,7 @@ static UModelIndex addDeferredFile(ParserContext & context, const UByteArray & a
     const USTATUS result = pspAddFile(context, amdImage, file, index, fileIndex);
     if (result == U_SUCCESS) {
         context.addPin(fileIndex, PinReasons::LocatedByAddress);
+        parseAmdRawAreas(context, fileIndex);
         parseGaps(context, context.model->parent(fileIndex), false, false);
         return UModelIndex();
     }
@@ -682,6 +683,7 @@ void pspAddDeferredFiles(ParserContext & context, const UByteArray & amdImage, c
             model->setText(found, file.text);
             model->setInfo(found, file.info);
             pspParseFile(context, amdImage, file, found);
+            parseAmdRawAreas(context, found);
             context.addPin(found, PinReasons::LocatedByAddress);
             continue;
         }

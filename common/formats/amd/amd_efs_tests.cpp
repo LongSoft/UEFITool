@@ -25,6 +25,7 @@
 #include "../../parserinvariants.h"
 #include "../../treemodel.h"
 #include "../../types.h"
+#include "../uefi/uefi_file.h"
 #include "amd_efs.h"
 
 namespace {
@@ -157,6 +158,40 @@ TEST_CASE("A backup of the structure that ends before its first directory pointe
         CHECK(itemsWithMessage(parser, AmdImageMessages::EmbeddedFirmwareTooSmall)
               == std::vector<UModelIndex>((size_t)isCut, file));
         CHECK((model.rowCount(file) == 0) == (size < 0x14));
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
+TEST_CASE("A backup of the structure in a volume has items for all of its bytes")
+{
+    const UINT32 directoryPlace = 0x1000;
+    std::string directory = amdDirectory(AMD_PSP_DIRECTORY_HEADER_SIGNATURE, std::vector<std::string>());
+    // With a right checksum it would be found as a directory of the image that no table names
+    put(directory, offsetof(AMD_PSPBIOS_COMMON_HEADER, Checksum), 0, 4);
+    std::string backup(0x2000, '\xFF');
+    backup.replace(directoryPlace, directory.size(), directory);
+    put(backup, 0, AMD_EMBEDDED_FIRMWARE_SIGNATURE, 4);
+    put(backup, offsetof(AMD_EMBEDDED_FIRMWARE, PSP_Directory), AMD_FLASH_MAPPING_BASE + directoryPlace, 4);
+    // In a file of the volume, and at the end of its free space
+    const std::string file = ffsFile(0x53, EFI_FV_FILETYPE_RAW, std::string(0xFA0, 'x') + backup);
+    std::string freeSpace = ffsVolume(std::vector<std::string>(), 0x1000 + backup.size());
+    freeSpace.replace(0x1000, backup.size(), backup);
+    const std::string volumes[] = { ffsVolume(std::vector<std::string>(1, file)), freeSpace };
+    for (size_t i = 0; i < sizeof(volumes) / sizeof(volumes[0]); i++) {
+        CAPTURE(i);
+        std::string bytes = amdImageWithPspFile(backup, (UINT32)backup.size(), AMD_EFS_BACKUP);
+        bytes.replace(0x23000, volumes[i].size(), volumes[i]);
+        const UByteArray image = toBytes(bytes);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        REQUIRE(countItems(model, Types::Volume) == 1);
+        const UModelIndex pspFile = firstItem(model, Types::PspFile);
+        REQUIRE(pspFile.isValid());
+        CHECK(model.base(pspFile) == 0x24000);
+        const UModelIndex copy = model.index(0, 0, pspFile);
+        CHECK(model.type(copy) == Types::Image);
+        CHECK(model.rowCount(copy) == 4); // The two tables, and a padding behind each
         CHECK(ParserInvariants(&model).verify(image).empty());
     }
 }
