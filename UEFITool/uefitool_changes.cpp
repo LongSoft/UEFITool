@@ -252,8 +252,7 @@ static FileDialogTexts dialogForItem(const UINT8 type)
 static FileDialogTexts dialogForSectionBody(const UINT8 subtype)
 {
     switch (subtype) {
-        case EFI_SECTION_COMPRESSION:
-        case EFI_SECTION_GUID_DEFINED:
+        // Sections that can be packed get the bytes as they are, so any file can be right for them
         case EFI_SECTION_DISPOSABLE:
             return { UEFITool::tr("Select FFS file body file to replace body"),
                      UEFITool::tr("FFS file body files (*.fbd *.bin)") };
