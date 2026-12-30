@@ -193,29 +193,9 @@ struct ItemProtection {
 };
 
 struct ParserContext : public MessageSource {
-    explicit ParserContext(TreeModel* treeModel)
-        : model(treeModel),
-          bruteForce(false),
-          pfrRootKeyHashAlgorithm(0),
-          firstPassProgress(NULL),
-          firstPassProgressOwner(NULL),
-          maxItems(MAX_ITEMS),
-          itemsStopped(false),
-          hashingBudget(0),
-          unpackedBlocks(0),
-          unpackingBudget(MIN_UNPACKING_BUDGET),
-          unpackingStopped(false),
-          rangeHashingStopped(false),
-          rowBudget(MAX_LISTED_ROWS),
-          pspProbeBudget(MAX_PROBED_PSP_ENTRIES),
-          verifiedAcms(0),
-          verifiedSignatures(0),
-          verifiedHashFiles(0),
-          verifiedVolumes(0),
-          verifiedQualcommImages(0),
-          verifiedManifests(0),
-          integrityGroups(0)
-    { }
+    // Nothing is hashed or verified in a context until reset gives it an image. The scratch contexts that only
+    // find out what an item is have none, as each of them would start with the limits of a whole image
+    explicit ParserContext(TreeModel* treeModel);
     virtual ~ParserContext() { }
 
     // Forgets what was found in the last image

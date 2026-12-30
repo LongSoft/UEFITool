@@ -605,6 +605,22 @@ TEST_CASE("Only so many images are verified, as signatures take time")
     CHECK(skipped == 1);
 }
 
+TEST_CASE("A signature is verified only for an opened image, not where a search tries what its data is")
+{
+    const UByteArray signedImage = toBytes(TestSignedImage(QUALCOMM_HASH_VERSION_7).make());
+    for (int isOpened = 0; isOpened < 2; isOpened++) {
+        CAPTURE(isOpened);
+        TreeModel model;
+        ParserContext context(&model);
+        if (isOpened)
+            context.reset(signedImage);
+        REQUIRE(parseQualcommImage(context, signedImage, 0, UModelIndex()) == U_SUCCESS);
+        const std::string info = str(model.info(firstItem(model, Types::QualcommHashSegment)));
+        CHECK((info.find("Vendor's signature: valid\n") != std::string::npos) == (isOpened == 1));
+        CHECK((info.find("Vendor's signature: not verified") != std::string::npos) == (isOpened == 0));
+    }
+}
+
 TEST_CASE("An image without a signature says so")
 {
     const Parsed image(AROUND + hashedElfFile(elfFileWith(volumeWithFile()), uefiHashes()));

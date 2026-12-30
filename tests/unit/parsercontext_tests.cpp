@@ -18,9 +18,13 @@
 #include "../../common/parsercontext.h"
 #include "../../common/parserinvariants.h"
 #include "../../common/records.h"
+#include "../../common/formats/intel/intel_acm.h"
+#include "../../common/formats/intel/intel_me_manifest.h"
+#include "../../common/formats/qualcomm/qualcomm_image.h"
 #include "../../common/formats/uefi/uefi_file.h"
 #include "../../common/formats/uefi/uefi_section.h"
 #include "../../common/formats/uefi/uefi_volume.h"
+#include "../../common/formats/uefi/uefi_volume_entry.h"
 
 namespace {
 
@@ -42,6 +46,29 @@ TEST_CASE("All formats share one limit for the bytes they hash")
     // Each image has a limit of its own
     context.reset(UByteArray(imageSize, '\xFF'));
     CHECK(context.takeHashingBudget(limit));
+}
+
+// The scratch contexts that find out what an item is have no image, and nobody reads what they verify
+TEST_CASE("A context without an image hashes and verifies nothing")
+{
+    TreeModel model;
+    ParserContext context(&model);
+    CHECK_FALSE(context.takeHashingBudget(1));
+    CHECK_FALSE(context.mayVerifySignature());
+    CHECK_FALSE(context.mayVerifyHashFile());
+    CHECK(context.verifiedAcms == MAX_VERIFIED_ACMS);
+    CHECK(context.verifiedVolumes == MAX_VERIFIED_VOLUMES);
+    CHECK(context.verifiedQualcommImages == MAX_VERIFIED_QUALCOMM_IMAGES);
+    CHECK(context.verifiedManifests == MAX_VERIFIED_ME_MANIFESTS);
+
+    context.reset(UByteArray(0x100, '\xFF'));
+    CHECK(context.takeHashingBudget(1));
+    CHECK(context.mayVerifySignature());
+    CHECK(context.mayVerifyHashFile());
+    CHECK(context.verifiedAcms == 0);
+    CHECK(context.verifiedVolumes == 0);
+    CHECK(context.verifiedQualcommImages == 0);
+    CHECK(context.verifiedManifests == 0);
 }
 
 TEST_CASE("Packed data is kept up to a limit, and nothing is unpacked once it is reached")

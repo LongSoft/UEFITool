@@ -285,6 +285,7 @@ TEST_CASE("The signatures of Microchip controller firmware aren't verified behin
     TreeModel model;
     ParserContext context(&model);
     const UByteArray firmware = toBytes(microchipFirmware(microchipCases[9]));
+    context.reset(firmware);
     const UModelIndex image = model.addItem(0, Types::Image, Subtypes::UefiImage, UString("Image"), UString(),
                                             UString(), UByteArray(), firmware, UByteArray());
     for (int i = 0; i < MAX_VERIFIED_SIGNATURES; i++)

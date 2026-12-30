@@ -17,12 +17,40 @@
 #include <algorithm>
 
 #include "bytereader.h"
+#include "formats/intel/intel_acm.h"
+#include "formats/intel/intel_me_manifest.h"
+#include "formats/qualcomm/qualcomm_image.h"
 #include "formats/uefi/uefi_pe.h"
+#include "formats/uefi/uefi_volume_entry.h"
 #include "messages.h"
 #include "rawarea.h"
 #include "resolver.h"
 #include "types.h"
 #include "utility.h"
+
+ParserContext::ParserContext(TreeModel* treeModel)
+    : model(treeModel),
+      bruteForce(false),
+      pfrRootKeyHashAlgorithm(0),
+      firstPassProgress(NULL),
+      firstPassProgressOwner(NULL),
+      maxItems(MAX_ITEMS),
+      itemsStopped(false),
+      hashingBudget(0),
+      unpackedBlocks(0),
+      unpackingBudget(MIN_UNPACKING_BUDGET),
+      unpackingStopped(false),
+      rangeHashingStopped(false),
+      rowBudget(MAX_LISTED_ROWS),
+      pspProbeBudget(MAX_PROBED_PSP_ENTRIES),
+      verifiedAcms(MAX_VERIFIED_ACMS),
+      verifiedSignatures(MAX_VERIFIED_SIGNATURES),
+      verifiedHashFiles(MAX_VERIFIED_HASH_FILES),
+      verifiedVolumes(MAX_VERIFIED_VOLUMES),
+      verifiedQualcommImages(MAX_VERIFIED_QUALCOMM_IMAGES),
+      verifiedManifests(MAX_VERIFIED_ME_MANIFESTS),
+      integrityGroups(0)
+{ }
 
 void ParserContext::reset(const UByteArray & image)
 {

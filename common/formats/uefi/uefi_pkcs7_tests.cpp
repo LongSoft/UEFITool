@@ -38,6 +38,7 @@ static Pkcs7Signature verify(const std::string & signature, const std::string & 
 {
     TreeModel model;
     ParserContext context(&model);
+    context.reset(toBytes(signature));
     return verifyPkcs7Signature(context, toBytes(signature), toBytes(data));
 }
 
@@ -188,6 +189,7 @@ TEST_CASE("A signature that holds the data it signs is valid for it, and gives i
     const UByteArray signature = toBytes(pkcs7SignatureHolding(SIGNED_DATA));
     TreeModel model;
     ParserContext context(&model);
+    context.reset(signature);
     const Pkcs7Signature result = verifyPkcs7SignatureOfContent(context, signature);
     CHECK(result.result == IntegrityResults::Valid);
     CHECK(str(result.signer) == "TestCert");
@@ -197,9 +199,11 @@ TEST_CASE("A signature that holds the data it signs is valid for it, and gives i
 TEST_CASE("A signature that holds other data than it signed is invalid")
 {
     const std::string other = std::string("Payload of an update image signed for a tesT") + SIGNED_DATA.substr(45);
+    const UByteArray signature = toBytes(pkcs7SignatureHolding(other));
     TreeModel model;
     ParserContext context(&model);
-    const Pkcs7Signature result = verifyPkcs7SignatureOfContent(context, toBytes(pkcs7SignatureHolding(other)));
+    context.reset(signature);
+    const Pkcs7Signature result = verifyPkcs7SignatureOfContent(context, signature);
     CHECK(result.result == IntegrityResults::Invalid);
 }
 
@@ -208,6 +212,7 @@ TEST_CASE("A signature without the data inside isn't verified as one that holds 
     const UByteArray signature = toBytes(SIGNATURE_WITH_ATTRIBUTES);
     TreeModel model;
     ParserContext context(&model);
+    context.reset(signature);
     const Pkcs7Signature result = verifyPkcs7SignatureOfContent(context, signature);
     CHECK(result.result == IntegrityResults::NotVerified);
     CHECK(std::string(result.notVerified) == "it doesn't hold the data it signs");
