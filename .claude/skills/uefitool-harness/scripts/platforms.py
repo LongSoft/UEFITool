@@ -219,18 +219,6 @@ JOBS = {
 }
 
 ALLOWED = [
-    Allowed(('build_release_windows_32',), 'common/third-party/brotli/dec/bit_reader.c', 'C4028',
-            "Brotli's own code declares a parameter const in one place and not in the other; the copy stays as "
-            'upstream has it'),
-    Allowed(('build_release_windows_32',), 'common/third-party/zstd/compress/zstd_compress.c', 'C4028',
-            "Zstandard's own code declares a parameter const in one place and not in the other; the copy stays as "
-            'upstream has it'),
-    Allowed(('build_release_windows_32',), 'common/third-party/brotli/dec/bit_reader.h', 'C4100',
-            "Qt 5's qmake turns this warning on, and Brotli uses the parameter only in 64-bit builds; the copy "
-            'stays as upstream has it'),
-    Allowed(('build_release_windows_32',), 'common/third-party/brotli/enc/hash_longest_match_quickly_inc.h',
-            'C4189', "Qt 5's qmake turns this warning on, and only some of the variants Brotli builds from this "
-            'header read the variable; the copy stays as upstream has it'),
     Allowed(('build_release_macos',), '', 'ld: ignoring duplicate libraries',
             "Qt's static CMake package names some plugin libraries twice when it links them; the linker uses "
             'each once'),

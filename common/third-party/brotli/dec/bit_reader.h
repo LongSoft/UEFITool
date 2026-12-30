@@ -48,21 +48,23 @@ typedef struct {
   size_t avail_in;
 } BrotliBitReaderState;
 
+/* UEFITool: the const of br in the next three declarations, which their definitions have. MSVC warns of the
+   difference */
 /* Initializes the BrotliBitReader fields. */
-BROTLI_INTERNAL void BrotliInitBitReader(BrotliBitReader* br);
+BROTLI_INTERNAL void BrotliInitBitReader(BrotliBitReader* const br);
 
 /* Ensures that accumulator is not empty.
    May consume up to sizeof(brotli_reg_t) - 1 bytes of input.
    Returns BROTLI_FALSE if data is required but there is no input available.
    For !BROTLI_UNALIGNED_READ_FAST this function also prepares bit reader for
    aligned reading. */
-BROTLI_INTERNAL BROTLI_BOOL BrotliWarmupBitReader(BrotliBitReader* br);
+BROTLI_INTERNAL BROTLI_BOOL BrotliWarmupBitReader(BrotliBitReader* const br);
 
 /* Fallback for BrotliSafeReadBits32. Extracted as noninlined method to unburden
    the main code-path. Never called for RFC brotli streams, required only for
    "large-window" mode and other extensions. */
 BROTLI_INTERNAL BROTLI_NOINLINE BROTLI_BOOL BrotliSafeReadBits32Slow(
-    BrotliBitReader* br, brotli_reg_t n_bits, brotli_reg_t* val);
+    BrotliBitReader* const br, brotli_reg_t n_bits, brotli_reg_t* val);
 
 static BROTLI_INLINE size_t
 BrotliBitReaderGetAvailIn(BrotliBitReader* const br) {
@@ -135,6 +137,8 @@ static BROTLI_INLINE brotli_reg_t BrotliBitReaderLoadBits(brotli_reg_t val,
    non-64-bit little-endian build only 16 bits are safe to request. */
 static BROTLI_INLINE void BrotliFillBitWindow(
     BrotliBitReader* const br, brotli_reg_t n_bits) {
+  /* UEFITool: BROTLI_IS_CONSTANT is always 0 for MSVC, which then warns that nothing reads n_bits */
+  BROTLI_UNUSED(n_bits);
 #if (BROTLI_64_BITS)
   if (BROTLI_UNALIGNED_READ_FAST && BROTLI_IS_CONSTANT(n_bits) &&
       (n_bits <= 8)) {

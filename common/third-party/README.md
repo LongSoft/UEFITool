@@ -58,6 +58,10 @@ it packs with, and `enc/static_init_lazy.cc` isn't built.
   `BROTLI_COLD` is defined again when the build defines it. This is upstream's commit
   [`e230f47`](https://github.com/google/brotli/commit/e230f474b87134e8c6c85b630084c612057f253e), which came after
   the release.
+- **`dec/bit_reader.h`:** three declarations have the `const` that their definitions have, and `BrotliFillBitWindow`
+  marks `n_bits` as unused. MSVC warns of both otherwise.
+- **`enc/hash_longest_match_quickly_inc.h`:** `min_score` is marked as unused, as only some of the variants made from
+  this file read it.
 - **`enc/encoder_static_init.c`:** a file of ours that includes `enc/static_init.c`. The decoder has a file of that
   name too, and qmake would give both the same object.
 
@@ -129,6 +133,8 @@ thread needs. The dictionary builder, the formats of versions before 1.0, the th
 builds with the image builder need `compress`, which it packs with.
 
 - **`common/portability_macros.h`:** `ZSTD_DISABLE_ASM` is defined, as the file with assembler isn't here.
+- **`compress/zstd_compress.c`:** the definition of `ZSTD_convertBlockSequences` has the `const` that its declaration
+  has, as MSVC warns of the difference.
 
 `common/compression/zstandard.*` has the calls the engine makes.
 

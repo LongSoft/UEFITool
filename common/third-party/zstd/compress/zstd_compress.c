@@ -7314,10 +7314,11 @@ static size_t convertSequences_noRepcodes(
  * Note: Sequence validation functionality has been disabled (removed).
  * This is helpful to generate a lean main pipeline, improving performance.
  * It may be re-inserted later.
+ * UEFITool: the const of repcodeResolution, which the declaration has. MSVC warns of the difference
  */
 size_t ZSTD_convertBlockSequences(ZSTD_CCtx* cctx,
                 const ZSTD_Sequence* const inSeqs, size_t nbSequences,
-                int repcodeResolution)
+                int const repcodeResolution)
 {
     Repcodes_t updatedRepcodes;
     size_t seqNb = 0;

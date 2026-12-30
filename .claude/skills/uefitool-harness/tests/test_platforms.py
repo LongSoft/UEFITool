@@ -263,10 +263,12 @@ class Warnings(unittest.TestCase):
         self.assertIsNotNone(platforms.allowed_by(warnings[1], 'job', allowed))
 
     def test_only_listed_warnings_are_allowed(self):
-        brotli = LogWarning('common/third-party/brotli/dec/bit_reader.c', 29, 'C4028', '')
-        self.assertIsNotNone(platforms.allowed_by(brotli, 'build_release_windows_32'))
-        self.assertIsNone(platforms.allowed_by(brotli, 'build_release_windows_64'))
-        self.assertIsNone(platforms.allowed_by(brotli._replace(key='C4029'), 'build_release_windows_32'))
+        warning = LogWarning('common/a.c', 29, 'C4028', '')
+        allowed = [Allowed(('job',), 'common/a.c', 'C4028', '')]
+        self.assertIsNotNone(platforms.allowed_by(warning, 'job', allowed))
+        self.assertIsNone(platforms.allowed_by(warning, 'other_job', allowed))
+        self.assertIsNone(platforms.allowed_by(warning._replace(key='C4029'), 'job', allowed))
+        self.assertIsNone(platforms.allowed_by(warning._replace(path='common/b.c'), 'job', allowed))
 
 
 ROOT_COMMIT = ('tree %s\nauthor Test <test@example.invalid> 0 +0000\n'
