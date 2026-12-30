@@ -31,9 +31,10 @@ LIST(APPEND COMMON_SOURCES ${COMMON_BUILDER_SOURCES})
 
 # LzmaCompress packs the images the tests make, no program needs it
 ADD_LIBRARY(uefitool_common STATIC ${COMMON_SOURCES} ${COMMON}/third-party/LZMA/LzmaCompress.c)
-# The warnings qmake turns on by default, so every build shows a new warning, not only the qmake one
+# The warnings qmake turns on by default, and all of those about format strings, which uefitool.pro adds. So every
+# build shows a new warning, not only the qmake one
 IF(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-  TARGET_COMPILE_OPTIONS(uefitool_common PUBLIC -Wall -Wextra)
+  TARGET_COMPILE_OPTIONS(uefitool_common PUBLIC -Wall -Wextra -Wformat=2)
 ENDIF()
 # The decoder of WebP pictures, which only the picture window needs, with the options of the library above
 ADD_LIBRARY(uefitool_webp STATIC EXCLUDE_FROM_ALL ${COMMON_WEBP_SOURCES})

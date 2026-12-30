@@ -42,10 +42,11 @@ TARGET_LINK_LIBRARIES(uefitool_builder PUBLIC uefitool_common)
 ADD_LIBRARY(uefitool_webp STATIC EXCLUDE_FROM_ALL ${COMMON_WEBP_SOURCES})
 TARGET_INCLUDE_DIRECTORIES(uefitool_webp PRIVATE "${CMAKE_CURRENT_LIST_DIR}/third-party/libwebp")
 
-# The warnings qmake turns on by default, so every build shows a new warning, not only the qmake one
+# The warnings qmake turns on by default, and all of those about format strings, which uefitool.pro adds. So every
+# build shows a new warning, not only the qmake one
 IF(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
- TARGET_COMPILE_OPTIONS(uefitool_c PRIVATE -Wall -Wextra)
- TARGET_COMPILE_OPTIONS(uefitool_common PRIVATE -Wall -Wextra)
- TARGET_COMPILE_OPTIONS(uefitool_builder PRIVATE -Wall -Wextra)
- TARGET_COMPILE_OPTIONS(uefitool_webp PRIVATE -Wall -Wextra)
+ TARGET_COMPILE_OPTIONS(uefitool_c PRIVATE -Wall -Wextra -Wformat=2)
+ TARGET_COMPILE_OPTIONS(uefitool_common PRIVATE -Wall -Wextra -Wformat=2)
+ TARGET_COMPILE_OPTIONS(uefitool_builder PRIVATE -Wall -Wextra -Wformat=2)
+ TARGET_COMPILE_OPTIONS(uefitool_webp PRIVATE -Wall -Wextra -Wformat=2)
 ENDIF()

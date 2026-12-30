@@ -14,6 +14,12 @@ macx:equals(QT_MAJOR_VERSION, 5): QMAKE_MACOSX_DEPLOYMENT_TARGET = 11.0
 # Windows gives a 32-bit program 2 GB of memory unless it says that it can use more
 win32-msvc*: QMAKE_LFLAGS += /LARGEADDRESSAWARE
 
+# All warnings about format strings, also about one that can't be checked. MSVC has no such option
+!win32-msvc* {
+ QMAKE_CFLAGS_WARN_ON += -Wformat=2
+ QMAKE_CXXFLAGS_WARN_ON += -Wformat=2
+}
+
 HEADERS += uefitool.h \
  searchdialog.h \
  hexbars.h \

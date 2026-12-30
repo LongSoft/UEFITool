@@ -8,6 +8,11 @@ project('UEFITool', ['c', 'cpp'],
   default_options : ['c_std=c11', 'cpp_std=c++11', 'warning_level=2', 'buildtype=release'],
 )
 
+# All warnings about format strings, also about one that can't be checked. MSVC has no such option
+foreach language : ['c', 'cpp']
+  add_project_arguments(meson.get_compiler(language).get_supported_arguments(['-Wformat=2']), language: language)
+endforeach
+
 zlib = dependency('zlib')
 
 subdir('common')

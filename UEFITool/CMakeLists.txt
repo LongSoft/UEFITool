@@ -93,10 +93,11 @@ TARGET_LINK_LIBRARIES(UEFITool PRIVATE uefitool_c uefitool_webp Qt6::Widgets)
 ADD_SUBDIRECTORY(QHexView)
 TARGET_LINK_LIBRARIES(UEFITool PRIVATE QHexView)
 
-# The warnings qmake turns on by default, so every build shows a new warning, not only the qmake one
+# The warnings qmake turns on by default, and all of those about format strings, which uefitool.pro adds. So every
+# build shows a new warning, not only the qmake one
 IF(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
- TARGET_COMPILE_OPTIONS(UEFITool PRIVATE -Wall -Wextra)
- TARGET_COMPILE_OPTIONS(QHexView PRIVATE -Wall -Wextra)
+ TARGET_COMPILE_OPTIONS(UEFITool PRIVATE -Wall -Wextra -Wformat=2)
+ TARGET_COMPILE_OPTIONS(QHexView PRIVATE -Wall -Wextra -Wformat=2)
 ENDIF()
 
 IF(APPLE)
