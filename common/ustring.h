@@ -193,10 +193,13 @@ inline bool operator<(const UString & a, const UString & b)
 #endif
 
 #ifdef U_LITTLE_ENDIAN_IS_CLASS
-// The integers of structures are classes here, which a variadic function can't take. Formats are checked
-// where usprintf is that function, which is on the little-endian hosts.
-UString usprintfOfValues(const char* fmt, ...);
-template <typename... Arguments> inline UString usprintf(const char* fmt, const Arguments... arguments)
+// The integers of structures are classes here, which a variadic function can't take. The values are checked
+// against the format where usprintf is that function, which is on the little-endian hosts. Here the attribute
+// only makes the compiler warn of a format that isn't a literal.
+UString usprintfOfValues(const char* fmt, ...) ATTRIBUTE_FORMAT_(printf, 1, 0);
+template <typename... Arguments>
+ATTRIBUTE_FORMAT_(printf, 1, 0)
+inline UString usprintf(const char* fmt, const Arguments... arguments)
 {
     return usprintfOfValues(fmt, variadicValue(arguments)...);
 }

@@ -119,6 +119,8 @@ fails. The commit is newer than the last version the project gave a number. Noth
 The C files of the library, without the project's folders of examples, tests and ports.
 
 - **`gzguts.h`:** it includes `unistd.h` everywhere but on Windows, as macOS needs it.
+- **`gzwrite.c`:** `gzprintf` and `gzvprintf` have the attribute for functions that take a format, so that `-Wformat=2`
+  doesn't warn of them.
 
 ## zstd
 

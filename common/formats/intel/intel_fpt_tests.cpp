@@ -159,31 +159,33 @@ TEST_CASE(
         UINT8 version;
         UINT8 headerLength;
         size_t changed;
-        const char* info;
+        const char* result;
     } cases[] = {
-        { 0x20, 0x20, 0x2000, "\nChecksum: %02Xh, valid" },
-        { 0x20, 0x20, 0x10 + offsetof(FPT_HEADER, UmaSize), "\nChecksum: %02Xh, invalid, should be " },
-        { 0x20, 0x20, 0x0F, "\nChecksum: %02Xh, valid" },
-        { 0x20, 0x30, 0x2000, "\nChecksum: %02Xh, valid" }, // With the ROM bypass vector in the sum
-        { 0x20, 0x30, 0x10 + offsetof(FPT_HEADER, UmaSize), "\nChecksum: %02Xh, invalid, should be " },
-        { 0x20, 0x1F, 0x2000, "\nChecksum: %02Xh\n" },
-        { 0x20, 0x31, 0x2000, "\nChecksum: %02Xh\n" },
-        { FPT_HEADER_VERSION_21, 0x20, 0x2000, "\nCRC32 checksum: %08Xh, valid" },
-        { FPT_HEADER_VERSION_21, 0x20, 0x30 + 0x1F, "\nCRC32 checksum: %08Xh, invalid, should be " },
+        { 0x20, 0x20, 0x2000, ", valid" },
+        { 0x20, 0x20, 0x10 + offsetof(FPT_HEADER, UmaSize), ", invalid, should be " },
+        { 0x20, 0x20, 0x0F, ", valid" },
+        { 0x20, 0x30, 0x2000, ", valid" }, // With the ROM bypass vector in the sum
+        { 0x20, 0x30, 0x10 + offsetof(FPT_HEADER, UmaSize), ", invalid, should be " },
+        { 0x20, 0x1F, 0x2000, "\n" },
+        { 0x20, 0x31, 0x2000, "\n" },
+        { FPT_HEADER_VERSION_21, 0x20, 0x2000, ", valid" },
+        { FPT_HEADER_VERSION_21, 0x20, 0x30 + 0x1F, ", invalid, should be " },
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         CAPTURE(i);
         const UINT8 usualLength = cases[i].headerLength == 0x30 ? 0x30 : 0x20;
         std::string file = meRegionFile(std::string(0x10, '\xFF'), usualLength) + '\0';
         file[0x10 + offsetof(FPT_HEADER, HeaderLength)] = (char)cases[i].headerLength;
-        UINT32 checksum = (UINT8)file[0x10 + offsetof(FPT_HEADER, HeaderChecksum)];
+        const UINT8 checksum = (UINT8)file[0x10 + offsetof(FPT_HEADER, HeaderChecksum)];
+        std::string line = str(usprintf("\nChecksum: %02Xh", checksum));
         if (cases[i].version == FPT_HEADER_VERSION_21) {
             const size_t place = 0x10 + offsetof(FPT_HEADER_21, HeaderCrc32);
             file[0x10 + offsetof(FPT_HEADER, HeaderVersion)] = (char)cases[i].version;
             put(file, place, 0, 4);
-            checksum = (UINT32)crc32(0, reinterpret_cast<const UINT8*>(file.data()) + 0x10,
-                                     sizeof(FPT_HEADER) + sizeof(FPT_HEADER_ENTRY));
-            put(file, place, checksum, 4);
+            const UINT32 crc = (UINT32)crc32(0, reinterpret_cast<const UINT8*>(file.data()) + 0x10,
+                                             sizeof(FPT_HEADER) + sizeof(FPT_HEADER_ENTRY));
+            put(file, place, crc, 4);
+            line = str(usprintf("\nCRC32 checksum: %08Xh", crc));
         }
         file[cases[i].changed] ^= 1; // The byte behind the region stands for no change
         TreeModel model;
@@ -191,7 +193,7 @@ TEST_CASE(
         REQUIRE(parser.parse(toBytes(file.substr(0, 0x2000))) == U_SUCCESS);
         const UModelIndex table = firstItem(model, Types::FptStore);
         REQUIRE(table.isValid());
-        CHECK((str(model.info(table)) + "\n").find(str(usprintf(cases[i].info, checksum))) != std::string::npos);
+        CHECK((str(model.info(table)) + "\n").find(line + cases[i].result) != std::string::npos);
         CHECK(messageCount(parser, "hecksum") == 0);
     }
 }

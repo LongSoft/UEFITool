@@ -416,6 +416,13 @@ local int gz_vacate(gz_statep state) {
 #if defined(STDC) || defined(Z_HAVE_STDARG_H)
 #include <stdarg.h>
 
+/* UEFITool: both functions take the format of their caller. Without the attribute, the compiler warns that it
+   isn't a literal */
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((format(printf, 2, 0))) int ZEXPORTVA gzvprintf(gzFile file, const char *format, va_list va);
+__attribute__((format(printf, 2, 3))) int ZEXPORTVA gzprintf(gzFile file, const char *format, ...);
+#endif
+
 /* -- see zlib.h -- */
 int ZEXPORTVA gzvprintf(gzFile file, const char *format, va_list va) {
 #if defined(NO_vsnprintf) && !defined(ZLIB_INSECURE)

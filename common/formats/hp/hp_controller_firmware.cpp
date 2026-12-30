@@ -250,8 +250,10 @@ static void describeVersion(const UINT32 version, const ControllerKind & kind, C
         item.info.hex("Version", version, 8);
         return;
     }
-    const char* format = kind.superIo ? "%X.%X.%X" : "%02X.%02X.%02X";
-    item.text = usprintf(format, version >> 16, (UINT8)(version >> 8), (UINT8)version);
+    if (kind.superIo)
+        item.text = usprintf("%X.%X.%X", version >> 16, (UINT8)(version >> 8), (UINT8)version);
+    else
+        item.text = usprintf("%02X.%02X.%02X", version >> 16, (UINT8)(version >> 8), (UINT8)version);
     item.info.text("Version", item.text + usprintf(" (%08Xh)", version));
 }
 

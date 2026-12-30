@@ -600,8 +600,7 @@ TEST_CASE("A new stream for a CBFS file unpacks to what its memory holds")
     static const UINT32 sizes[] = { VOLUME_SIZE - 0x1000, VOLUME_SIZE, MEMORY_SIZE - 0x800, MEMORY_SIZE + 0x1000 };
     static const size_t SIZES = sizeof(sizes) / sizeof(sizes[0]);
     // By whether it is about an FSP
-    static const char* const reasons[] = { "Has %Xh bytes of code, but memory for 5000h",
-                                           "Has %Xh bytes of code instead of 4000h" };
+    static const char* const limits[] = { ", but memory for 5000h", " instead of 4000h" };
     static const char* const waysOut[] = { "Use one that unpacks to 5000h bytes at most",
                                            "Use one that unpacks to 4000h bytes" };
     std::string streams[PACKERS];
@@ -633,7 +632,8 @@ TEST_CASE("A new stream for a CBFS file unpacks to what its memory holds")
                 CHECK(result.error == ReplaceErrors::OtherUnpackedSize);
                 const BuildRefusal refusal = refusalOf(before.model, replacing(packed, fresh, true), result, log);
                 CHECK(refusal.inTheWay.index == packed);
-                CHECK(str(refusal.inTheWay.text) == str(usprintf(reasons[isOtherFsp], sizes[k])));
+                const std::string size = str(usprintf("Has %Xh bytes of code", sizes[k]));
+                CHECK(str(refusal.inTheWay.text) == size + limits[isOtherFsp]);
                 std::string wayOut = waysOut[isOtherFsp];
                 if (i % PACKERS == 1 && (kind == CBFS_FILE_STAGE || kind == CBFS_FILE_OLD_STAGE))
                     wayOut = "Use one that unpacks to 4FF3h bytes at most"; // What no stream does without
