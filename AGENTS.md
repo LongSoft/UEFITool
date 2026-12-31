@@ -137,6 +137,16 @@ The engine is in `common/`. It builds with Qt types (`QByteArray`, `QString`) or
   items of its body, which stay in the tree marked for removal.
   The normal parse makes one exception too: the file in HP's backup of the boot block that holds the end of an
   AMD flash is an AMD image.
+- **Scope:** UEFITool shows what is in an image, where it lies and whether it is intact, and it changes images. How
+  contents look, sound or behave in use is for other programs to show.
+  - It decodes data only to find items in it or to check it. Decompression finds items, so it belongs here; turning
+    a JPEG file into pixels does neither.
+  - Contents in a common format, such as pictures, sound or documents, get an item with their kind and the main
+    facts of their header. The user extracts them, or opens them with the program the system has for them.
+  - There are no viewers, players or editors of contents. To change an item, extract it, edit it elsewhere and
+    replace it.
+  - What a module does when it runs, such as the menus of the setup, is for UEFIEmulate to show.
+  - A third-party library comes in only if the parser or the builder needs it.
 - **Real samples first:** support for a new format, variant, compression or signature scheme lands only once a
   real image uses it, even when crafted images and test vectors could prove the code. Without a real image,
   what a specification leaves open is a guess, and a wrong guess reports genuine images as broken.
