@@ -31,6 +31,7 @@
 #include <QStyleHints>
 #endif
 #include <QProxyStyle>
+#include <QDesktopServices>
 #include <QDialogButtonBox>
 #include <QFontMetrics>
 #include <QGridLayout>
@@ -113,6 +114,7 @@ static void sortOnHeaderClick(QTableWidget* table)
 UEFITool::UEFITool(QWidget* parent)
     : QMainWindow(parent),
       ui(new Ui::UEFITool),
+      openedContentsCount(0),
       version(tr(PROGRAM_VERSION)),
       darkMode(false),
       bruteForceRequested(false),
@@ -131,7 +133,6 @@ UEFITool::UEFITool(QWidget* parent)
     searchDialog = new SearchDialog(this);
     hexViewDialog = new HexViewDialog(this);
     hashesDialog = new HashesDialog(this);
-    pictureViewer = new PictureViewer(this);
     goToAddressDialog = new GoToAddressDialog(this);
     referencedItemsMenu = new QMenu(ui->actionSelectReferencedItem->text(), this);
     goToBaseDialog = new GoToBaseDialog(this);
@@ -155,11 +156,12 @@ UEFITool::UEFITool(QWidget* parent)
     connect(ui->actionHexView, SIGNAL(triggered()), this, SLOT(hexView()));
     connect(ui->actionBodyHexView, SIGNAL(triggered()), this, SLOT(bodyHexView()));
     connect(ui->actionUncompressedHexView, SIGNAL(triggered()), this, SLOT(uncompressedHexView()));
-    connect(ui->actionViewPicture, SIGNAL(triggered()), this, SLOT(viewPicture()));
     connect(ui->actionHashes, SIGNAL(triggered()), this, SLOT(showHashes()));
     connect(ui->actionExtract, SIGNAL(triggered()), this, SLOT(extractAsIs()));
     connect(ui->actionExtractBody, SIGNAL(triggered()), this, SLOT(extractBody()));
     connect(ui->actionExtractUncompressed, SIGNAL(triggered()), this, SLOT(extractUncompressed()));
+    connect(ui->actionViewPicture, SIGNAL(triggered()), this, SLOT(openContents()));
+    connect(ui->actionPlaySound, SIGNAL(triggered()), this, SLOT(openContents()));
     connect(ui->actionMessagesCopy, SIGNAL(triggered()), this, SLOT(copyMessage()));
     connect(ui->actionMessagesCopyAll, SIGNAL(triggered()), this, SLOT(copyAllMessages()));
     connect(ui->actionMessagesClear, SIGNAL(triggered()), this, SLOT(clearMessages()));
@@ -459,8 +461,9 @@ void UEFITool::showNoItem()
     enableDock(ui->hexViewDock, false);
     for (QAction* action :
          { ui->actionHashes, ui->actionHexView, ui->actionBodyHexView, ui->actionUncompressedHexView,
-           ui->actionViewPicture, ui->actionExtract, ui->actionExtractBody, ui->actionExtractUncompressed,
-           ui->actionCopyItemName, ui->actionExpandItemRecursively, ui->actionCollapseItemRecursively })
+           ui->actionExtract, ui->actionExtractBody, ui->actionExtractUncompressed, ui->actionViewPicture,
+           ui->actionPlaySound, ui->actionCopyItemName, ui->actionExpandItemRecursively,
+           ui->actionCollapseItemRecursively })
         action->setEnabled(false);
     fillReferencedItems(QModelIndex());
     ui->menuItemActions->setEnabled(true);
@@ -504,7 +507,6 @@ void UEFITool::populateUi(const QModelIndex & shown)
     ui->actionHexView->setDisabled(empty);
     ui->actionBodyHexView->setDisabled(model->hasEmptyBody(current));
     ui->actionUncompressedHexView->setDisabled(model->hasEmptyUncompressedData(current));
-    ui->actionViewPicture->setEnabled(PictureViewer::holdsPicture(current));
     ui->actionExtract->setDisabled(empty);
     fillReferencedItems(current);
     ui->actionCopyItemName->setDisabled(model->name(current).isEmpty());
@@ -513,6 +515,9 @@ void UEFITool::populateUi(const QModelIndex & shown)
 
     ui->actionExtractBody->setDisabled(model->hasEmptyBody(current));
     ui->actionExtractUncompressed->setDisabled(model->hasEmptyUncompressedData(current));
+    const bool isOpenable = !itemFileExtension(type, model->subtype(current)).isEmpty();
+    ui->actionViewPicture->setEnabled(isOpenable && type == Types::Picture);
+    ui->actionPlaySound->setEnabled(isOpenable && type == Types::Sound);
 
     ui->menuMessageActions->setEnabled(false);
 }
@@ -650,13 +655,6 @@ void UEFITool::uncompressedHexView()
 
     hexViewDialog->setItem(index, HexViewDialog::HexViewType::uncompressedHexView);
     hexViewDialog->exec();
-}
-
-void UEFITool::viewPicture()
-{
-    const QModelIndex index = currentItem();
-    if (index.isValid())
-        pictureViewer->showPicture(index);
 }
 
 void UEFITool::showHashes()
@@ -844,25 +842,14 @@ void UEFITool::extractUncompressed()
     extract(EXTRACT_MODE_UNCOMPRESSED);
 }
 
-static QString pictureExtension(const UINT8 subtype)
+// The path to save a file of a common kind to, which gets the extension that other programs know it by
+static QString savedContentsPath(QWidget* const parent, const QString & name, const UINT8 type,
+                                 const QString & extension)
 {
-    switch (subtype) {
-        case Subtypes::GifPicture: return ".gif";
-        case Subtypes::PcxPicture: return ".pcx";
-        case Subtypes::TgaPicture: return ".tga";
-        case Subtypes::BmpPicture: return ".bmp";
-        case Subtypes::PngPicture: return ".png";
-        case Subtypes::WebpPicture: return ".webp";
-        default:                   return ".jpg";
-    }
-}
-
-// The name of a file for a picture, with or without what its container puts in front of it
-static QString savedPicturePath(QWidget* const parent, const QString & name, const QString & extension)
-{
-    return QFileDialog::getSaveFileName(
-        parent, UEFITool::tr("Save picture to file"), name + extension,
-        UEFITool::tr("Picture files (*.png *.bmp *.jpg *.gif *.pcx *.tga *.webp);;All files (*)"));
+    const QString kind = itemTypeToUString(type);
+    return QFileDialog::getSaveFileName(parent, UEFITool::tr("Save %1 to file").arg(kind.toLower()),
+                                        name + extension,
+                                        UEFITool::tr("%1 files (*%2);;All files (*)").arg(kind, extension));
 }
 
 void UEFITool::extract(const UINT8 mode)
@@ -886,7 +873,12 @@ void UEFITool::extract(const UINT8 mode)
     UINT8 type = model->type(index);
     UINT8 subtype = model->subtype(index);
     QString path;
-    if (mode == EXTRACT_MODE_AS_IS) {
+    const QString extension = itemFileExtension(type, subtype);
+    // With a header in front of them, no program knows the contents
+    const bool isBodyAlone = mode == EXTRACT_MODE_BODY || model->headerSize(index) == 0;
+    if (!extension.isEmpty() && isBodyAlone)
+        path = savedContentsPath(this, name, type, extension);
+    else if (mode == EXTRACT_MODE_AS_IS) {
         switch (type) {
             case Types::Capsule:
                 path = QFileDialog::getSaveFileName(this, tr("Save capsule to file"), name + ".cap",
@@ -928,12 +920,6 @@ void UEFITool::extract(const UINT8 mode)
                                                  name + (subtype == Subtypes::TeExecutableImage ? ".te" : ".efi"),
                                                  tr("Executable image files (*.efi *.te *.bin);;All files (*)"));
                 break;
-            case Types::Picture:
-                if (model->headerSize(index) == 0) {
-                    path = savedPicturePath(this, name, pictureExtension(subtype));
-                    break;
-                }
-                // Falls through - with a header in front of it, no program knows the file as a picture
             default:
                 path = QFileDialog::getSaveFileName(this, tr("Save object to file"), name + ".bin",
                                                     tr("Binary files (*.bin);;All files (*)"));
@@ -941,7 +927,6 @@ void UEFITool::extract(const UINT8 mode)
     }
     else if (mode == EXTRACT_MODE_BODY) {
         switch (type) {
-            case Types::Picture: path = savedPicturePath(this, name, pictureExtension(subtype)); break;
             case Types::Capsule:
                 path = QFileDialog::getSaveFileName(this, tr("Save capsule body to image file"), name + ".rom",
                                                     tr("Image files (*.rom *.bin);;All files (*)"));
@@ -992,6 +977,37 @@ void UEFITool::extract(const UINT8 mode)
     }
 
     extractDir = QFileInfo(path).absolutePath();
+}
+
+// Opens a copy of a picture or a sound in the program that the system has for such files. Its name and extension
+// come from the kind that the parser found, never from a name in the image, as an extension can make it a program
+void UEFITool::openContents()
+{
+    const QModelIndex index = currentItem();
+    if (!index.isValid())
+        return;
+    const UINT8 type = model->type(index);
+    const QString extension = itemFileExtension(type, model->subtype(index));
+    if (extension.isEmpty())
+        return;
+
+    if (!openedContents)
+        openedContents.reset(new QTemporaryDir());
+    openedContentsCount++;
+    const QString name = QString("%1 %2").arg(itemTypeToUString(type)).arg(openedContentsCount) + extension;
+    const QString path = QDir(openedContents->path()).filePath(name);
+    QString problem;
+    if (!openedContents->isValid() || !writeFile(uToUtf8(path), model->body(index))) {
+        problem = tr("Can't write %1").arg(path);
+    }
+    else {
+        // What is changed in the copy doesn't come back into the image, so nobody should be able to save it there
+        QFile::setPermissions(path, QFile::ReadOwner | QFile::ReadUser);
+        if (!QDesktopServices::openUrl(QUrl::fromLocalFile(path)))
+            problem = tr("The system has no program that opens %1 files").arg(extension);
+    }
+    if (!problem.isEmpty())
+        QMessageBox::critical(this, tr("Opening failed"), problem, QMessageBox::Ok);
 }
 
 // A message box is so narrow that this text would need a window higher than some screens. Here the lines with the

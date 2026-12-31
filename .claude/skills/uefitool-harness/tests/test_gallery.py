@@ -130,13 +130,16 @@ class Judging(unittest.TestCase):
                           'Extract body... is offered, but there is nothing to show'])
         self.assertEqual(self.judged(self.card(menu=ENTRIES[1:])), ['Hex view... is gray'])
 
-    def test_pictures(self):
-        offered = ENTRIES + ['View picture...']
-        self.assertEqual(self.judged(self.card(type='File', subtype='Raw', menu=offered), kind=('File', 'Raw')),
-                         ['View picture... is offered, but there is nothing to show'])
-        self.assertEqual(self.judged(self.card(menu=offered)), [])  # A section can hold a picture
-        self.assertEqual(self.judged(self.card(type='Picture', subtype='PNG'), kind=('Picture', 'PNG')),
-                         ['View picture... is gray'])
+    def test_only_pictures_and_sounds_open_in_other_programs(self):
+        view, play = 'View picture...', 'Play sound...'
+        useless = ' is offered, but there is nothing to show'
+        self.assertEqual(self.judged(self.card(menu=ENTRIES + [view, play])), [play + useless, view + useless])
+        for kind, entry, other in ((('Picture', 'PNG'), view, play), (('Sound', ''), play, view)):
+            card = {'type': kind[0], 'subtype': kind[1]}
+            self.assertEqual(self.judged(self.card(menu=ENTRIES + [entry], **card), kind=kind), [])
+            self.assertEqual(self.judged(self.card(menu=ENTRIES, **card), kind=kind), [entry + ' is gray'])
+            self.assertEqual(self.judged(self.card(menu=ENTRIES + [entry, other], **card), kind=kind),
+                             [other + useless])
 
     def test_free_space_has_no_menu(self):
         kind = ('Free space', '')

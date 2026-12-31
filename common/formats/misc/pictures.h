@@ -126,12 +126,9 @@ typedef struct PICTURE_COLOR_ {
 #define GIF_SIGNATURE             0x38464947 // GIF8
 #define GIF_HAS_PALETTE           0x80       // In the flags of the header, and in those of a picture
 #define GIF_PALETTE_SIZE          0x07       // The colors are 2 to the power of this and one more
-#define GIF_INTERLACED            0x40       // In the flags of a picture
 #define GIF_EXTENSION             0x21
 #define GIF_PICTURE_START         0x2C
 #define GIF_END                   0x3B
-#define GIF_GRAPHIC_CONTROL_LABEL 0xF9
-#define GIF_HAS_TRANSPARENT_COLOR 0x01
 
 typedef struct GIF_HEADER_ {
     LE_UINT32 Signature;
@@ -150,13 +147,6 @@ typedef struct GIF_PICTURE_ {
     LE_UINT16 Height;
     UINT8 Flags;
 } GIF_PICTURE;
-
-typedef struct GIF_GRAPHIC_CONTROL_ {
-    UINT8 Size; // Of the rest
-    UINT8 Flags;
-    LE_UINT16 Delay; // Of an animation, in hundredths of a second
-    UINT8 TransparentColor;
-} GIF_GRAPHIC_CONTROL;
 
 // A PCX picture is a header, the pixels in runs, and a palette at the end if there is one plane of 8 bits
 #define PCX_SIGNATURE      0x01050A // The manufacturer, version 5, and that the pixels are in runs
@@ -196,8 +186,6 @@ typedef struct PCX_PALETTE_ {
 // A TGA picture has no signature. Its pixels are behind the header and an ID of any bytes
 #define TGA_COLORS         2 // Pixels with colors of their own, not of a palette
 #define TGA_PACKED_COLORS  10
-#define TGA_RIGHT_TO_LEFT  0x10
-#define TGA_TOP_TO_BOTTOM  0x20 // Else the lowest row is the first
 #define TGA_PACKET_IS_RUN  0x80 // In the byte in front of some pixels: they are all the same, and stored once
 #define TGA_PACKET_LENGTH  0x7F // How many they are, less one
 #define TGA_FOOTER_SIZE    0x1A
@@ -265,15 +253,6 @@ typedef struct WEBP_EXTENDED_HEADER_ {
 
 // Restore previous packing rules
 #pragma pack(pop)
-
-// The picture for a program that knows neither the marker nor the header of 38h bytes. What follows the first 28h
-// bytes of that header lies where it would behind the shortest one
-UByteArray simplifiedBmp(const UByteArray & picture);
-
-// The byte behind the prefix of a marker of a JPEG picture
-bool readJpegMarker(const ByteReader & reader, const UINT64 offset, UINT8 & marker);
-// The offset of the marker behind the coded data of a scan, which starts at the offset
-UINT32 jpegScanEnd(const ByteReader & reader, UINT32 offset, const UINT32 end);
 
 // The size of the picture at the offset, or 0 if there is none
 UINT32 jpegPictureSize(RawAreaSearch & search, const UINT32 offset);

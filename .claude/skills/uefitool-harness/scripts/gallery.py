@@ -65,7 +65,7 @@ def stops(normal, brute):
 PART = re.compile(r'(header|body|tail|uncompressed)=(?:([0-9A-F]+)h:([0-9A-F]{8})|0)(?= |$)')
 SHOWN_PARTS = {'as is': ('Hex view...', 'Extract as is...'), 'body': ('Body hex view...', 'Extract body...'),
                'uncompressed': ('Uncompressed hex view...', 'Extract uncompressed...')}
-PICTURE_ENTRY = 'View picture...'
+OPENING_ENTRIES = {'View picture...': 'Picture', 'Play sound...': 'Sound'}
 
 
 def items_of(text):
@@ -112,8 +112,7 @@ def judge_menu(card, item):
     """What the menu lacks, or offers without a use. Free space has no menu"""
     found = []
     offers = {entry: size_of(item, part) > 0 for part, entries in SHOWN_PARTS.items() for entry in entries}
-    if item['type'] != 'Section':  # Whether one holds a picture isn't in the baseline
-        offers[PICTURE_ENTRY] = item['type'] == 'Picture'
+    offers.update({entry: item['type'] == kind for entry, kind in OPENING_ENTRIES.items()})
     for entry, is_useful in sorted(offers.items()) if item['type'] != 'Free space' else ():
         if entry in card['menu'] and not is_useful:
             found.append(entry + ' is offered, but there is nothing to show')

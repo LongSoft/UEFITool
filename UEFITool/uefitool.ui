@@ -335,13 +335,15 @@
      <addaction name="actionHexView"/>
      <addaction name="actionBodyHexView"/>
      <addaction name="actionUncompressedHexView"/>
-     <addaction name="actionViewPicture"/>
      <addaction name="actionHashes"/>
      <addaction name="actionSelectReferencedItem"/>
      <addaction name="separator"/>
      <addaction name="actionExtract"/>
      <addaction name="actionExtractBody"/>
      <addaction name="actionExtractUncompressed"/>
+     <addaction name="separator"/>
+     <addaction name="actionViewPicture"/>
+     <addaction name="actionPlaySound"/>
      <addaction name="separator"/>
      <addaction name="actionInsertInto"/>
      <addaction name="actionInsertBefore"/>
@@ -737,6 +739,17 @@
    </property>
    <property name="shortcut">
     <string>Ctrl+P</string>
+   </property>
+  </action>
+  <action name="actionPlaySound">
+   <property name="enabled">
+    <bool>false</bool>
+   </property>
+   <property name="text">
+    <string>Pla&amp;y sound...</string>
+   </property>
+   <property name="shortcut">
+    <string>Ctrl+Shift+P</string>
    </property>
   </action>
   <action name="actionLoadGuidDatabase">

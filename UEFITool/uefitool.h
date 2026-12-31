@@ -32,11 +32,13 @@
 #include <QPalette>
 #include <QPlainTextEdit>
 #include <QProcess>
+#include <QScopedPointer>
 #include <QSettings>
 #include <QSplitter>
 #include <QStyleFactory>
 #include <QString>
 #include <QTableWidget>
+#include <QTemporaryDir>
 #include <QTimer>
 #include <QTreeView>
 #include <QUrl>
@@ -56,7 +58,6 @@
 #include "gotoaddressdialog.h"
 #include "hashesdialog.h"
 #include "hexviewdialog.h"
-#include "pictureviewer.h"
 #include "ffsfinder.h"
 
 
@@ -103,7 +104,6 @@ private slots:
     void hexView();
     void bodyHexView();
     void uncompressedHexView();
-    void viewPicture();
     void selectReferencedItem();
     void goBack();
     void goForward();
@@ -112,6 +112,7 @@ private slots:
     void extractAsIs();
     void extractBody();
     void extractUncompressed();
+    void openContents();
 
     void copyMessage();
     void copyAllMessages();
@@ -162,7 +163,6 @@ private:
     SearchDialog* searchDialog;
     HexViewDialog* hexViewDialog;
     HashesDialog* hashesDialog;
-    PictureViewer* pictureViewer;
     GoToBaseDialog* goToBaseDialog;
     GoToAddressDialog* goToAddressDialog;
     QMenu* referencedItemsMenu;
@@ -182,6 +182,8 @@ private:
     QString openGuidDatabaseDir;
     QString openKeyDatabaseDir;
     QString extractDir;
+    QScopedPointer<QTemporaryDir> openedContents; // The copies that other programs were told to open
+    int openedContentsCount;
     QFont currentFont;
     const QString version;
     bool darkMode;

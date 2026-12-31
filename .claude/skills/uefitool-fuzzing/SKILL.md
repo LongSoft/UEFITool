@@ -28,8 +28,6 @@ The sources and dictionaries are in `tests/fuzz/`.
 | `deflate` | a byte of options, then up to 64 KB to pack | data that images hold packed, such as drivers |
 | `lz4` | a byte that repeats the data, then up to 8 KB to pack | the same |
 | `zstd` | a stream to unpack, or up to 8 KB to pack | the same, frames with and without size and checksum |
-| `jpeg` | a picture for the window's reader | up to 64 KB: progressive, gray, with restarts |
-| `pictures` | a GIF, PCX, TGA or WebP picture | few pixels, every variant of each format |
 | `changelist` | a list of changes for one small image | each form of line in `common/changelist.md` |
 
 - **The first six** parse an image and abort on the first violation of the tree contract. Their findings become

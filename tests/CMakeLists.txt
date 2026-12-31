@@ -111,19 +111,15 @@ IF(UEFITOOL_TESTS_FUZZ)
   TARGET_LINK_LIBRARIES(uefitool_bruteforce_fuzzer PRIVATE uefitool_common)
   TARGET_LINK_OPTIONS(uefitool_bruteforce_fuzzer PRIVATE -fsanitize=fuzzer)
   # Targets that wrap the input into an image where the NVRAM, ME, FIT or AMD parser finds it, and the targets
-  # of the joiner of split code, of the verifier of PKCS#7 signatures, of the packers of Deflate, LZ4 and
-  # Zstandard and of the readers of pictures
-  FOREACH(WRAPPED nvram me fit amd splitcode pkcs7 deflate lz4 zstd jpeg pictures)
+  # of the joiner of split code, of the verifier of PKCS#7 signatures and of the packers of Deflate, LZ4
+  # and Zstandard
+  FOREACH(WRAPPED nvram me fit amd splitcode pkcs7 deflate lz4 zstd)
     STRING(TOUPPER ${WRAPPED} WRAPPED_UPPER)
     ADD_EXECUTABLE(uefitool_${WRAPPED}_fuzzer fuzz/wrapped_fuzzer.cpp)
     TARGET_COMPILE_DEFINITIONS(uefitool_${WRAPPED}_fuzzer PRIVATE FUZZ_TARGET_${WRAPPED_UPPER})
     TARGET_LINK_LIBRARIES(uefitool_${WRAPPED}_fuzzer PRIVATE uefitool_common)
     TARGET_LINK_OPTIONS(uefitool_${WRAPPED}_fuzzer PRIVATE -fsanitize=fuzzer)
   ENDFOREACH()
-  TARGET_SOURCES(uefitool_jpeg_fuzzer PRIVATE ../UEFITool/jpegreader.cpp)
-  TARGET_SOURCES(uefitool_pictures_fuzzer PRIVATE ../UEFITool/gifreader.cpp ../UEFITool/pcxreader.cpp
-                 ../UEFITool/tgareader.cpp ../UEFITool/webpreader.cpp)
-  TARGET_LINK_LIBRARIES(uefitool_pictures_fuzzer PRIVATE uefitool_webp)
   # The target of the lists of changes, on an image made with the helpers of the unit tests, whose checks are off
   ADD_EXECUTABLE(uefitool_changelist_fuzzer fuzz/changelist_fuzzer.cpp unit/image_helpers.cpp
                  unit/parsed_image.cpp)
@@ -181,6 +177,7 @@ ENDIF()
 ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/image_helpers.cpp
                unit/parsed_image.cpp unit/hashed_images.cpp unit/qualcomm_images.cpp unit/cbfs_images.cpp
                unit/ubytearray_tests.cpp unit/ustring_tests.cpp
+               unit/types_tests.cpp
                unit/treemodel_tests.cpp unit/parserinvariants_tests.cpp unit/utility_tests.cpp
                unit/certificate_chains.cpp unit/certificates_tests.cpp
                unit/crypto_tests.cpp unit/bytereader_tests.cpp unit/databases_tests.cpp
@@ -207,9 +204,6 @@ ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/image_helpers.cpp
                unit/buildoutcome_tests.cpp unit/buildreport_tests.cpp
                ../UEFIBuild/arguments.cpp unit/builderarguments_tests.cpp
                ../common/console.cpp unit/console_tests.cpp
-               ../UEFITool/jpegreader.cpp unit/jpegreader_tests.cpp
-               ../UEFITool/gifreader.cpp ../UEFITool/pcxreader.cpp ../UEFITool/tgareader.cpp
-               ../UEFITool/webpreader.cpp unit/picturereaders_tests.cpp
                unit/files_tests.cpp
                ../UEFIBuild/uefibuild.cpp unit/uefibuild_tests.cpp
                unit/buildsession_tests.cpp

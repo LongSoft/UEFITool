@@ -38,6 +38,9 @@
 //   tell field FIELD            prints the text of a field of the dialog in front
 //   program-extract             makes UEFIExtract the program that opens an image in a new window
 //   program FILE                makes another file that program, also one that isn't there
+//   tell opened FILE            prints the name of the file that another program was last told to open, and copies
+//                               it to FILE. No program is started, the steps take what would open there
+//   no-program                  lets the system have no program for files from here on
 //   needs-screen WIDTH HEIGHT   ends the scenario here if the screen has less room for a window
 //   sweep [keys]                takes every action that isn't gray, from its menu or by its keys, with the same
 //                               item selected, and closes what it opens. Prints the gray ones and which keys fail
@@ -118,12 +121,20 @@ public:
                 say("used " + name);
             });
         }
+        QObject::connect(&otherProgram, &QFileDialog::urlSelected, &window,
+                         [this](const QUrl & url) { openedFile = url.toLocalFile(); });
+        QDesktopServices::setUrlHandler("file", &otherProgram, "urlSelected");
         tellOffersOfTypes();
         goOn();
     }
 
 private:
     friend class Gallery;
+
+    // Takes the files that other programs are to open, and is never shown. Qt gives them only to a class with a
+    // slot or signal for them, and of those the static Qt of the releases has this one
+    QFileDialog otherProgram;
+    QString openedFile;
 
     UEFITool & window;
     const QString folder;
@@ -314,6 +325,8 @@ private:
             window.setProgramPath(QString::fromLocal8Bit(qgetenv("UEFIEXTRACT")));
         else if (step == "program")
             window.setProgramPath(QDir::current().absoluteFilePath(rest));
+        else if (step == "no-program")
+            QDesktopServices::setUrlHandler("file", &otherProgram, "noSuchSlot");
         else if (step == "needs-screen")
             endWithoutRoom(rest.section(' ', 0, 0).toInt(), rest.section(' ', 1).toInt());
         else if (step == "file")
@@ -643,7 +656,7 @@ private:
             else if (name != "actionQuit" && name != "actionBruteForce")
                 names << name;
         }
-        const int inLine = 5;
+        const int inLine = 4;
         for (int i = 0; i < gray.size(); i += inLine)
             say("gray: " + QStringList(gray.mid(i, inLine)).join(", "));
         if (!gray.contains("BruteForce"))
@@ -1119,6 +1132,8 @@ private:
             return tellHashes();
         else if (what == "file")
             tellFile(rest);
+        else if (what == "opened")
+            return tellOpened(rest);
         else if (what == "clipboard")
             say("clipboard: " + QApplication::clipboard()->text().replace("\n", " / "));
         else
@@ -1197,6 +1212,16 @@ private:
         while (!QFile::exists(name) && timer.elapsed() < FILE_LIMIT_MS)
             QThread::msleep(STEP_MS);
         return QFile::exists(name) ? "" : "the file doesn't come";
+    }
+
+    QString tellOpened(const QString & name) const
+    {
+        const QFileInfo file(openedFile);
+        if (!file.isFile() || !QFile::copy(file.filePath(), name))
+            return "no other program has got a file, or there is one with the name of the copy";
+        const bool isReadOnly = !(file.permissions() & QFile::WriteOwner);
+        say("opened: " + file.fileName() + (isReadOnly ? " | read-only" : ""));
+        return "";
     }
 
     static void tellFile(const QString & name)
@@ -1384,11 +1409,6 @@ private:
             if (!box->informativeText().isEmpty())
                 text += "\n" + box->informativeText();
             parts << text.replace("\n", " / ");
-        }
-        if (QWidget* const picture = dialog->findChild<QWidget*>("picture")) {
-            const QString firstPixel = picture->grab().toImage().pixelColor(0, 0).name();
-            const QString size = QString("%1 x %2").arg(picture->width()).arg(picture->height());
-            parts << size + ", first pixel " + firstPixel;
         }
         for (QAbstractButton* button : dialog->findChildren<QAbstractButton*>()) {
             const bool isDefault = box && box->defaultButton() == button;

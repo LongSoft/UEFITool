@@ -16,7 +16,6 @@ import shutil
 import struct
 import subprocess
 import sys
-import zlib
 
 import buildertool
 import make_crafted
@@ -412,30 +411,11 @@ def files_of_packed_sections():
     return files
 
 
-# A gray picture of 19 x 13 pixels, whose first one is black
+# A gray picture of 19 x 13 pixels
 JPEG = base64.b64decode(
     '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAA0JCgsKCA0LCgsODg0PEyAVExISEyccHhcgLikxMC4pLSwzOko+MzZGNywtQFdBRkxOUlNS'
     'Mj5aYVpQYEpRUk//wAALCAANABMBAREA/8QAFgABAQEAAAAAAAAAAAAAAAAABgQF/8QAIxAAAAQFBAMAAAAAAAAAAAAAAAQFEgECAyIx'
     'BhMhURQVI//aAAgBAQAAPwAuRS8WhERS8WjbkS7IWiMiTp8BGRJ0+Ae1DrqmgrZhM9Rv7Dfp5DXOlhNhse+x/9k=')
-# A lossless one of 19 x 13 pixels, whose first one is #14283C
-WEBP = base64.b64decode(
-    'UklGRlQAAABXRUJQVlA4TEgAAAAvEgADEB8gEEj8LYYYIUiBaONfxznCwE5LLCAoes70KDh7oJC2tqaJsCWKZiL8ai2EP6QAIoggov9F'
-    'APlAqttVPDudgI2i/2w=')
-# Two pictures as an animation
-ANIMATED_WEBP = base64.b64decode(
-    'UklGRqIAAABXRUJQVlA4WAoAAAACAAAAEgAADAAAQU5JTQYAAAD/////AABBTk1GOAAAAAAAAAAAABIAAAwAAGQAAAJWUDhMHwAAAC8S'
-    'AAMAuYzof+yi6NH/gJCA8MH/v5o6DYMcE4AUyiIAQU5NRjYAAAAAAAAAAAASAAAMAABkAAAAVlA4TB4AAAAvEgADALmM6H/sIgrS/4CQ'
-    'gOD/cU3t/xzEBBChFgE=')
-JPEG_SCAN = JPEG.index(b'\xff\xda') + 10  # Where the coded data begin
-
-
-def png(width, height, pixels):
-    """A PNG picture of red, green, blue and alpha, whose header can claim another size than it has"""
-    chunks = ((b'IHDR', struct.pack('>IIBBBBB', width, height, 8, 6, 0, 0, 0)), (b'IDAT', zlib.compress(pixels)),
-              (b'IEND', b''))
-    return b'\x89PNG\r\n\x1a\n' + b''.join(
-        struct.pack('>I', len(data)) + name + data + struct.pack('>I', zlib.crc32(name + data))
-        for name, data in chunks)
 
 
 def bmp(width, height, pixel):
@@ -443,6 +423,13 @@ def bmp(width, height, pixel):
     rows = (pixel * width + bytes(-3 * width % 4)) * height
     return struct.pack('<2sIIIIiiHHIIiiII', b'BM', 54 + len(rows), 0, 54, 40, width, height, 1, 24, 0, len(rows),
                        0, 0, 0, 0) + rows
+
+
+def wave(samples):
+    """A WAVE sound with one channel of 8 bits"""
+    chunks = b'fmt ' + struct.pack('<IHHIIHH', 16, 1, 1, 8000, 8000, 1, 8) + b'data' + struct.pack(
+        '<I', len(samples)) + samples
+    return b'RIFF' + struct.pack('<I', 4 + len(chunks)) + b'WAVE' + chunks
 
 
 def files_of_all_parts():
@@ -482,15 +469,13 @@ def files_of_references():
     return {'one.bin': image, 'two.bin': image[:-4] + volume_address}
 
 
-def files_of_pictures():
-    """An image with a picture of each kind, a damaged one, one that claims to be larger than any screen, and a BMP
-    with a marker in its header"""
-    row = b'\0' + b'\x10\x20\x30\xff' * 5
-    plain = bmp(6, 3, b'\x30\x20\x10')
-    pictures = [png(5, 2, row * 2), plain, JPEG, JPEG[:JPEG_SCAN] + b'\x12\xff\xd9', png(0xFFFF, 0xFFFF, row),
-                plain[:0x1D] + b'IMA' + plain[0x20:], WEBP, ANIMATED_WEBP]
-    files = [ffs(letter, picture) for letter, picture in zip('ABCDEF98', pictures)]
-    return {'image.bin': make_crafted.volume(files), 'image.jpg': JPEG}
+def files_of_contents():
+    """An image with two pictures and a sound. The file of the first picture has the name of a program"""
+    picture, sound = bmp(6, 3, b'\x30\x20\x10'), wave(b'\x80\x90' * 8)
+    named = make_crafted.sections(make_crafted.raw_section(JPEG),
+                                  make_crafted.section(0x15, 'run.exe'.encode('utf-16-le') + bytes(2)))
+    files = [make_crafted.ffs_file(A, FREEFORM_FILE, named), ffs('B', picture), ffs('C', sound)]
+    return {'image.bin': make_crafted.volume(files), 'image.jpg': JPEG, 'image.bmp': picture, 'image.wav': sound}
 
 
 def proven(name, risks=()):
@@ -655,66 +640,71 @@ SCENARIOS = {
         tell dialog
           > dialog: none
         '''),
-    'pictures': (files_of_pictures, '''
-        tell action actionViewPicture
-          > action: View picture... gray
+    'pictures and sounds are saved with their extension': (files_of_contents, '''
         open image.bin
-        select 0.0.0
-        tell action actionViewPicture
-          > action: View picture... gray
-        # The body of this section is the picture
-        select 0.0.0.0
-        do actionViewPicture
-        tell dialog
-          > dialog: Picture: * | 5 x 2, first pixel #102030 | *
-        answer close
         select 0.0.0.0.0
-        tell action actionViewPicture
-          > action: View picture...
-        do actionViewPicture
-        tell dialog
-          > dialog: Picture: PNG picture | 5 x 2 | 5 x 2, first pixel #102030 | *
-        answer close
-        select 0.0.1.0.0
-        do actionViewPicture
-        tell dialog
-          > dialog: Picture: BMP picture | 6 x 3 | 6 x 3, first pixel #102030 | *
-        answer close
-        select 0.0.2.0.0
-        do actionViewPicture
-        tell dialog
-          > dialog: Picture: JPEG picture | 19 x 13 | 19 x 13, first pixel #0*0*0* | *
-        answer close
         do actionExtract
         tell dialog
-          > dialog: Save picture to file | Picture files (*.png *.bmp *.jpg *.gif *.pcx *.tga *.webp);;*
+          > dialog: Save picture to file | Picture files (*.jpg);;All files (*)
         file out.jpg
         compare out.jpg image.jpg
           > compare: same
-        select 0.0.3.0.0
-        do actionViewPicture
+        select 0.0.2.0.0
+        do actionExtractBody
         tell dialog
-          > dialog: message | The picture can't be shown / Its data are damaged, or of a kind that * | OK*
-        answer OK
-        select 0.0.4.0.0
+          > dialog: Save sound to file | Sound files (*.wav);;All files (*)
+        file out.wav
+        compare out.wav image.wav
+          > compare: same
+        '''),
+    'pictures and sounds are opened in other programs': (files_of_contents, '''
+        tell action actionViewPicture
+          > action: View picture... gray
+        tell action actionPlaySound
+          > action: Play sound... gray
+        open image.bin
+        # Neither the file with the name of a program nor its section is of a kind that others open
+        select 0.0.0
+        tell action actionViewPicture
+          > action: View picture... gray
+        tell action actionPlaySound
+          > action: Play sound... gray
+        select 0.0.0.0
+        tell action actionViewPicture
+          > action: View picture... gray
+        tell action actionPlaySound
+          > action: Play sound... gray
+        select 0.0.0.0.0
+        tell action actionViewPicture
+          > action: View picture...
+        tell action actionPlaySound
+          > action: Play sound... gray
         do actionViewPicture
+        tell opened first
+          > opened: Picture 1.jpg | read-only
+        compare first image.jpg
+          > compare: same
+        select 0.0.1.0.0
+        key Ctrl+P
+        tell opened second
+          > opened: Picture 2.bmp | read-only
+        compare second image.bmp
+          > compare: same
+        select 0.0.2.0.0
+        tell action actionViewPicture
+          > action: View picture... gray
+        tell action actionPlaySound
+          > action: Play sound...
+        key Ctrl+Shift+P
+        tell opened third
+          > opened: Sound 3.wav | read-only
+        compare third image.wav
+          > compare: same
+        # A system without a program for such files
+        no-program
+        do actionPlaySound
         tell dialog
-          > dialog: message | The picture can't be shown / It has more pixels than UEFITool reads | OK*
-        answer OK
-        select 0.0.5.0.0
-        do actionViewPicture
-        tell dialog
-          > dialog: Picture: BMP picture | 6 x 3 | 6 x 3, first pixel #102030 | *
-        answer close
-        select 0.0.6.0.0
-        do actionViewPicture
-        tell dialog
-          > dialog: Picture: WebP picture | 19 x 13 | 19 x 13, first pixel #14283c | *
-        answer close
-        select 0.0.7.0.0
-        do actionViewPicture
-        tell dialog
-          > dialog: message | The picture can't be shown / It is an animation, or * | OK*
+          > dialog: message | The system has no program that opens .wav files | OK*
         answer OK
         '''),
     'search in the hex view': (files_of_volume, '''
@@ -2777,26 +2767,30 @@ SCENARIOS = {
         '''),
     'all actions while nothing is open': (files_of_volume, '''
         sweep
-          > gray: InsertAfter, InsertBefore, Replace, Extract, ExtractBody
-          > gray: Remove, InsertInto, SaveImageFile, LoadChanges, SaveChanges
-          > gray: KeepInPlace, TakeBack, TakeBackLast, Search, MessagesClear
-          > gray: ReplaceBody, MessagesCopy, MessagesCopyAll, ExtractUncompressed, GoBack
-          > gray: GoForward, SelectReferencedItem, HexView, GoToBase, BodyHexView
-          > gray: UncompressedHexView, ViewPicture, GoToAddress, BruteForce, GenerateReport
-          > gray: ExportTree, ExportDiscoveredGuids, ExportDiscoveredKeys, CopyItemName, ExpandItemRecursively
+          > gray: InsertAfter, InsertBefore, Replace, Extract
+          > gray: ExtractBody, Remove, InsertInto, SaveImageFile
+          > gray: LoadChanges, SaveChanges, KeepInPlace, TakeBack
+          > gray: TakeBackLast, Search, MessagesClear, ReplaceBody
+          > gray: MessagesCopy, MessagesCopyAll, ExtractUncompressed, GoBack
+          > gray: GoForward, SelectReferencedItem, HexView, GoToBase
+          > gray: BodyHexView, UncompressedHexView, ViewPicture, PlaySound
+          > gray: GoToAddress, BruteForce, GenerateReport, ExportTree
+          > gray: ExportDiscoveredGuids, ExportDiscoveredKeys, CopyItemName, ExpandItemRecursively
           > gray: CollapseItemRecursively, ClearRecentlyOpenedFilesList, Hashes
         tell dialog
           > dialog: none
         '''),
     'all keys while nothing is open': (files_of_volume, '''
         sweep keys
-          > gray: InsertAfter, InsertBefore, Replace, Extract, ExtractBody
-          > gray: Remove, InsertInto, SaveImageFile, LoadChanges, SaveChanges
-          > gray: KeepInPlace, TakeBack, TakeBackLast, Search, MessagesClear
-          > gray: ReplaceBody, MessagesCopy, MessagesCopyAll, ExtractUncompressed, GoBack
-          > gray: GoForward, SelectReferencedItem, HexView, GoToBase, BodyHexView
-          > gray: UncompressedHexView, ViewPicture, GoToAddress, BruteForce, GenerateReport
-          > gray: ExportTree, ExportDiscoveredGuids, ExportDiscoveredKeys, CopyItemName, ExpandItemRecursively
+          > gray: InsertAfter, InsertBefore, Replace, Extract
+          > gray: ExtractBody, Remove, InsertInto, SaveImageFile
+          > gray: LoadChanges, SaveChanges, KeepInPlace, TakeBack
+          > gray: TakeBackLast, Search, MessagesClear, ReplaceBody
+          > gray: MessagesCopy, MessagesCopyAll, ExtractUncompressed, GoBack
+          > gray: GoForward, SelectReferencedItem, HexView, GoToBase
+          > gray: BodyHexView, UncompressedHexView, ViewPicture, PlaySound
+          > gray: GoToAddress, BruteForce, GenerateReport, ExportTree
+          > gray: ExportDiscoveredGuids, ExportDiscoveredKeys, CopyItemName, ExpandItemRecursively
           > gray: CollapseItemRecursively, ClearRecentlyOpenedFilesList, Hashes
         tell dialog
           > dialog: none
@@ -2805,9 +2799,10 @@ SCENARIOS = {
         open image.bin
         select 0.0.0
         sweep
-          > gray: SaveImageFile, SaveChanges, TakeBack, TakeBackLast, MessagesClear
-          > gray: MessagesCopy, MessagesCopyAll, ExtractUncompressed, GoBack, GoForward
-          > gray: SelectReferencedItem, UncompressedHexView, ViewPicture, GoToAddress, ExportDiscoveredGuids
+          > gray: SaveImageFile, SaveChanges, TakeBack, TakeBackLast
+          > gray: MessagesClear, MessagesCopy, MessagesCopyAll, ExtractUncompressed
+          > gray: GoBack, GoForward, SelectReferencedItem, UncompressedHexView
+          > gray: ViewPicture, PlaySound, GoToAddress, ExportDiscoveredGuids
           > gray: ExportDiscoveredKeys
         tell dialog
           > dialog: none
@@ -2816,9 +2811,10 @@ SCENARIOS = {
         open image.bin
         select 0.0.0
         sweep keys
-          > gray: SaveImageFile, SaveChanges, TakeBack, TakeBackLast, MessagesClear
-          > gray: MessagesCopy, MessagesCopyAll, ExtractUncompressed, GoBack, GoForward
-          > gray: SelectReferencedItem, UncompressedHexView, ViewPicture, GoToAddress, ExportDiscoveredGuids
+          > gray: SaveImageFile, SaveChanges, TakeBack, TakeBackLast
+          > gray: MessagesClear, MessagesCopy, MessagesCopyAll, ExtractUncompressed
+          > gray: GoBack, GoForward, SelectReferencedItem, UncompressedHexView
+          > gray: ViewPicture, PlaySound, GoToAddress, ExportDiscoveredGuids
           > gray: ExportDiscoveredKeys
         tell dialog
           > dialog: none
@@ -2827,9 +2823,10 @@ SCENARIOS = {
         open image.bin
         select 0.0.0.0
         sweep
-          > gray: InsertInto, SaveImageFile, SaveChanges, TakeBack, TakeBackLast
-          > gray: MessagesClear, MessagesCopy, MessagesCopyAll, ExtractUncompressed, GoBack
-          > gray: GoForward, SelectReferencedItem, UncompressedHexView, ViewPicture, GoToAddress
+          > gray: InsertInto, SaveImageFile, SaveChanges, TakeBack
+          > gray: TakeBackLast, MessagesClear, MessagesCopy, MessagesCopyAll
+          > gray: ExtractUncompressed, GoBack, GoForward, SelectReferencedItem
+          > gray: UncompressedHexView, ViewPicture, PlaySound, GoToAddress
           > gray: ExportDiscoveredGuids, ExportDiscoveredKeys, ExpandItemRecursively, CollapseItemRecursively
         tell dialog
           > dialog: none
@@ -2838,9 +2835,10 @@ SCENARIOS = {
         open image.bin
         select 0.0.0.0
         sweep keys
-          > gray: InsertInto, SaveImageFile, SaveChanges, TakeBack, TakeBackLast
-          > gray: MessagesClear, MessagesCopy, MessagesCopyAll, ExtractUncompressed, GoBack
-          > gray: GoForward, SelectReferencedItem, UncompressedHexView, ViewPicture, GoToAddress
+          > gray: InsertInto, SaveImageFile, SaveChanges, TakeBack
+          > gray: TakeBackLast, MessagesClear, MessagesCopy, MessagesCopyAll
+          > gray: ExtractUncompressed, GoBack, GoForward, SelectReferencedItem
+          > gray: UncompressedHexView, ViewPicture, PlaySound, GoToAddress
           > gray: ExportDiscoveredGuids, ExportDiscoveredKeys, ExpandItemRecursively, CollapseItemRecursively
         tell dialog
           > dialog: none
@@ -2849,11 +2847,12 @@ SCENARIOS = {
         open image.bin
         select 0
         sweep
-          > gray: InsertAfter, InsertBefore, Replace, Remove, InsertInto
-          > gray: SaveImageFile, SaveChanges, KeepInPlace, TakeBack, TakeBackLast
-          > gray: MessagesClear, ReplaceBody, MessagesCopy, MessagesCopyAll, ExtractUncompressed
-          > gray: GoBack, GoForward, SelectReferencedItem, UncompressedHexView, ViewPicture
-          > gray: GoToAddress, ExportDiscoveredGuids, ExportDiscoveredKeys
+          > gray: InsertAfter, InsertBefore, Replace, Remove
+          > gray: InsertInto, SaveImageFile, SaveChanges, KeepInPlace
+          > gray: TakeBack, TakeBackLast, MessagesClear, ReplaceBody
+          > gray: MessagesCopy, MessagesCopyAll, ExtractUncompressed, GoBack
+          > gray: GoForward, SelectReferencedItem, UncompressedHexView, ViewPicture
+          > gray: PlaySound, GoToAddress, ExportDiscoveredGuids, ExportDiscoveredKeys
         tell dialog
           > dialog: none
         '''),
@@ -2861,11 +2860,12 @@ SCENARIOS = {
         open image.bin
         select 0
         sweep keys
-          > gray: InsertAfter, InsertBefore, Replace, Remove, InsertInto
-          > gray: SaveImageFile, SaveChanges, KeepInPlace, TakeBack, TakeBackLast
-          > gray: MessagesClear, ReplaceBody, MessagesCopy, MessagesCopyAll, ExtractUncompressed
-          > gray: GoBack, GoForward, SelectReferencedItem, UncompressedHexView, ViewPicture
-          > gray: GoToAddress, ExportDiscoveredGuids, ExportDiscoveredKeys
+          > gray: InsertAfter, InsertBefore, Replace, Remove
+          > gray: InsertInto, SaveImageFile, SaveChanges, KeepInPlace
+          > gray: TakeBack, TakeBackLast, MessagesClear, ReplaceBody
+          > gray: MessagesCopy, MessagesCopyAll, ExtractUncompressed, GoBack
+          > gray: GoForward, SelectReferencedItem, UncompressedHexView, ViewPicture
+          > gray: PlaySound, GoToAddress, ExportDiscoveredGuids, ExportDiscoveredKeys
         tell dialog
           > dialog: none
         '''),
@@ -2875,9 +2875,10 @@ SCENARIOS = {
         do actionRemove
         settle
         sweep
-          > gray: MessagesClear, MessagesCopy, MessagesCopyAll, ExtractUncompressed, GoBack
-          > gray: GoForward, SelectReferencedItem, UncompressedHexView, ViewPicture, GoToAddress
-          > gray: ExportDiscoveredGuids, ExportDiscoveredKeys
+          > gray: MessagesClear, MessagesCopy, MessagesCopyAll, ExtractUncompressed
+          > gray: GoBack, GoForward, SelectReferencedItem, UncompressedHexView
+          > gray: ViewPicture, PlaySound, GoToAddress, ExportDiscoveredGuids
+          > gray: ExportDiscoveredKeys
           > sweep: actionTakeBackLast became gray
         tell dialog
           > dialog: none
@@ -2888,9 +2889,10 @@ SCENARIOS = {
         do actionRemove
         settle
         sweep keys
-          > gray: MessagesClear, MessagesCopy, MessagesCopyAll, ExtractUncompressed, GoBack
-          > gray: GoForward, SelectReferencedItem, UncompressedHexView, ViewPicture, GoToAddress
-          > gray: ExportDiscoveredGuids, ExportDiscoveredKeys
+          > gray: MessagesClear, MessagesCopy, MessagesCopyAll, ExtractUncompressed
+          > gray: GoBack, GoForward, SelectReferencedItem, UncompressedHexView
+          > gray: ViewPicture, PlaySound, GoToAddress, ExportDiscoveredGuids
+          > gray: ExportDiscoveredKeys
           > sweep: actionTakeBackLast became gray
         tell dialog
           > dialog: none
@@ -2900,11 +2902,13 @@ SCENARIOS = {
         do actionBruteForce
         select 0.0.0
         sweep
-          > gray: InsertAfter, InsertBefore, Replace, Remove, InsertInto
-          > gray: SaveImageFile, LoadChanges, SaveChanges, KeepInPlace, TakeBack
-          > gray: TakeBackLast, MessagesClear, ReplaceBody, MessagesCopy, MessagesCopyAll
-          > gray: ExtractUncompressed, GoBack, GoForward, SelectReferencedItem, UncompressedHexView
-          > gray: ViewPicture, GoToAddress, BruteForce, ExportDiscoveredGuids, ExportDiscoveredKeys
+          > gray: InsertAfter, InsertBefore, Replace, Remove
+          > gray: InsertInto, SaveImageFile, LoadChanges, SaveChanges
+          > gray: KeepInPlace, TakeBack, TakeBackLast, MessagesClear
+          > gray: ReplaceBody, MessagesCopy, MessagesCopyAll, ExtractUncompressed
+          > gray: GoBack, GoForward, SelectReferencedItem, UncompressedHexView
+          > gray: ViewPicture, PlaySound, GoToAddress, BruteForce
+          > gray: ExportDiscoveredGuids, ExportDiscoveredKeys
         tell dialog
           > dialog: none
         '''),
@@ -2913,11 +2917,13 @@ SCENARIOS = {
         do actionBruteForce
         select 0.0.0
         sweep keys
-          > gray: InsertAfter, InsertBefore, Replace, Remove, InsertInto
-          > gray: SaveImageFile, LoadChanges, SaveChanges, KeepInPlace, TakeBack
-          > gray: TakeBackLast, MessagesClear, ReplaceBody, MessagesCopy, MessagesCopyAll
-          > gray: ExtractUncompressed, GoBack, GoForward, SelectReferencedItem, UncompressedHexView
-          > gray: ViewPicture, GoToAddress, BruteForce, ExportDiscoveredGuids, ExportDiscoveredKeys
+          > gray: InsertAfter, InsertBefore, Replace, Remove
+          > gray: InsertInto, SaveImageFile, LoadChanges, SaveChanges
+          > gray: KeepInPlace, TakeBack, TakeBackLast, MessagesClear
+          > gray: ReplaceBody, MessagesCopy, MessagesCopyAll, ExtractUncompressed
+          > gray: GoBack, GoForward, SelectReferencedItem, UncompressedHexView
+          > gray: ViewPicture, PlaySound, GoToAddress, BruteForce
+          > gray: ExportDiscoveredGuids, ExportDiscoveredKeys
         tell dialog
           > dialog: none
         '''),

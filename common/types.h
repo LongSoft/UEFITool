@@ -665,6 +665,9 @@ enum : UINT8 { Hash = 1, Signature = 2 };
 extern UString actionTypeToUString(const UINT8 action);
 extern UString itemTypeToUString(const UINT8 type);
 extern UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype);
+// The extension of a file with the body of such an item, for the kinds that every system has programs for. Nothing
+// for all others. The system runs or shows a file by its extension, so none of these may be that of a program
+extern UString itemFileExtension(const UINT8 type, const UINT8 subtype);
 extern UString compressionTypeToUString(const UINT8 algorithm);
 extern UString regionTypeToUString(const UINT8 type);
 // What hashes and signatures cover of an item and the worst of their results, nothing for an item without any

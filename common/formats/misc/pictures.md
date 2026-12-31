@@ -3,11 +3,6 @@
 JPEG, BMP, PNG, GIF, PCX, TGA and WebP pictures, such as the logo shown at startup and the parts of a setup screen.
 
 - **Code:** `pictures.h` has the structures, `pictures.cpp` the parser, `pictures_tests.cpp` the tests.
-- **Window:** `UEFITool/pictureviewer.*` shows a picture. Qt reads PNG and BMP, the latter once `simplifiedBmp`
-  took out what Qt doesn't know. For the kinds that not every Qt reads there are `UEFITool/jpegreader.*`,
-  `gifreader.*`, `pcxreader.*`, `tgareader.*` and `webpreader.*`, which calls
-  [libwebp](../../third-party/README.md#libwebp). Of an animated GIF the window shows the first picture, and it
-  shows no animated WebP picture.
 - **Items:** one item for each picture, without children.
 
 | Item type | Subtype | Shown as |
@@ -54,10 +49,6 @@ Bits per pixel: 24
 - A frame (C0h to C2h) has the dimensions, see `JPEG_FRAME`.
 - Behind a scan (DAh) come coded data without a size. They end at the next marker that isn't a stuffed byte (00h)
   or a restart (D0h to D7h).
-
-- To show the picture, the window reads the tables too: how much each number was divided by (DBh), the codes (C4h),
-  and how often restarts come (DDh). Pictures have 8 bits per color and are baseline (C0h) or, rarely, progressive
-  (C2h).
 
 **PNG.** The signature of 8 bytes, then a row of chunks up to the one named `IEND`. The first one, `IHDR`, holds
 `PNG_HEADER` with the dimensions, the bits of each channel and the color type, which says how many channels a pixel

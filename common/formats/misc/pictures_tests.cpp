@@ -230,20 +230,6 @@ TEST_CASE("A BMP picture with IMA in place of parts of its bit count and compres
     }
 }
 
-TEST_CASE("A simplified BMP picture has the shortest header and no marker, with everything else in its place")
-{
-    const std::string plain = bmpPicture(0x28, 32, BMP_COMPRESSION_MASKS, 0x10);
-    CHECK(simplifiedBmp(toBytes(plain)) == toBytes(plain));
-    CHECK(simplifiedBmp(toBytes(bmpPicture(0x38, 32, BMP_COMPRESSION_MASKS))) == toBytes(plain));
-    CHECK(simplifiedBmp(toBytes("BM")) == toBytes("BM"));
-    const std::string longer = bmpPicture(0x6C, 32, BMP_COMPRESSION_MASKS);
-    CHECK(simplifiedBmp(toBytes(longer)) == toBytes(longer));
-
-    std::string marked = plain;
-    marked.replace(offsetof(BMP_HEADER, BitsPerPixel) + 1, 5, std::string("IMA\3\0", 5));
-    CHECK(simplifiedBmp(toBytes(marked)) == toBytes(plain));
-}
-
 static std::string bigEndianBytes(const UINT32 value)
 {
     std::string bytes;

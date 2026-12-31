@@ -50,7 +50,8 @@ struct Picture {
     bool checksumsValid; // Of all chunks of a PNG picture, once they are verified
 };
 
-bool readJpegMarker(const ByteReader & reader, const UINT64 offset, UINT8 & marker)
+// The byte behind the prefix of a marker
+static bool readJpegMarker(const ByteReader & reader, const UINT64 offset, UINT8 & marker)
 {
     UINT8 prefix = 0;
     return reader.read(offset, prefix)
@@ -58,7 +59,8 @@ bool readJpegMarker(const ByteReader & reader, const UINT64 offset, UINT8 & mark
         && reader.read(offset + sizeof(prefix), marker);
 }
 
-UINT32 jpegScanEnd(const ByteReader & reader, UINT32 offset, const UINT32 end)
+// The offset of the marker behind the coded data of a scan, which starts at the offset
+static UINT32 jpegScanEnd(const ByteReader & reader, UINT32 offset, const UINT32 end)
 {
     for (; offset + 1 < end; offset++) {
         UINT8 marker = 0;
@@ -122,17 +124,6 @@ static bool clearBmpMarker(BMP_HEADER & header)
     header.BitsPerPixel = (UINT8)header.BitsPerPixel;
     header.Compression = header.Compression >> 16;
     return true;
-}
-
-UByteArray simplifiedBmp(const UByteArray & picture)
-{
-    BMP_HEADER header;
-    if (!ByteReader(picture).read(0, header))
-        return picture;
-    clearBmpMarker(header);
-    if (header.InfoSize == BMP_INFO_SIZE_3)
-        header.InfoSize = BMP_INFO_SIZE;
-    return UByteArray(reinterpret_cast<const char*>(&header), sizeof(header)) + picture.mid(sizeof(header));
 }
 
 static bool isBmpInfoSize(const UINT32 size)

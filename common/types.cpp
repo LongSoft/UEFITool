@@ -670,6 +670,24 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
     return UString();
 }
 
+UString itemFileExtension(const UINT8 type, const UINT8 subtype)
+{
+    if (type == Types::Sound)
+        return UString(".wav");
+    if (type != Types::Picture)
+        return UString();
+    switch (subtype) {
+        case Subtypes::GifPicture:  return UString(".gif");
+        case Subtypes::PcxPicture:  return UString(".pcx");
+        case Subtypes::TgaPicture:  return UString(".tga");
+        case Subtypes::WebpPicture: return UString(".webp");
+        case Subtypes::JpegPicture: return UString(".jpg");
+        case Subtypes::BmpPicture:  return UString(".bmp");
+        case Subtypes::PngPicture:  return UString(".png");
+        default:                    return UString();
+    }
+}
+
 UString compressionTypeToUString(const UINT8 algorithm)
 {
     switch (algorithm) {
