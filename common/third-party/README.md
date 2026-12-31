@@ -13,7 +13,6 @@ The code here keeps the style of its project: it is neither formatted nor checke
 | `brotli` | [Brotli](https://github.com/google/brotli) | 1.2.1 | Sections compressed with Brotli |
 | `csehuffman` | See `csehuffman/LICENSE` | - | Huffman tables of the modules of Intel ME 11 and later |
 | `mehuffman` | See `mehuffman/LICENSE` | 2.4.2 | Huffman tables of the modules of Intel ME 6 to 10 |
-| `libwebp` | [libwebp](https://github.com/webmproject/libwebp) | 1.6.0 | WebP pictures in the picture window |
 | `LZMA/SDK` | [LZMA SDK](https://github.com/ip7z/7zip) | 26.06 | LZMA and the x86 filter |
 | `LZMA` | [EDK2](https://github.com/tianocore/edk2) | adapted | LZMA streams of firmware sections |
 | `xz` | [XZ Embedded](https://github.com/tukaani-project/xz-embedded) | commit `52f2742` | XZ streams |
@@ -77,22 +76,6 @@ the only part that was taken, the code that uses them is in `common/utility.cpp`
 `common/utility.cpp`. A symbol that the project doesn't know has no bytes, and a module that needs one isn't unpacked.
 
 - **Symbols:** one symbol for code and six for data were added to the tables of ME 6. The comment in the file lists them.
-
-## libwebp
-
-The decoder alone: the files that `libwebpdecoder` is made of, in the folders they have in the project's `src`,
-without `idec_dec.c`, which decodes pictures that are still being loaded. The encoder, the tools for animations and
-the files with code for single kinds of processors are left out. `encode.h` is only here because other files
-include it.
-
-- **`COPYING`:** the empty line at its end is gone.
-- **`src/dsp/cpu.h`:** what says which of these processors the code is compiled for is taken back, as their files
-  aren't here. The plain C code gives the same pixels.
-- **Include folder:** the files include each other from the top of the folder, so a build that compiles them needs
-  it as an include folder.
-
-Only the GUI and the tests link the library, so its files are in a list of their own in `common/sources.cmake`, and
-`common/meson.build` has none of them.
 
 ## LZMA
 

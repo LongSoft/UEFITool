@@ -56,16 +56,6 @@ class SourceLists(unittest.TestCase):
                           'common/meson.build has other.cpp, which is not in common/sources.cmake',
                           'UEFITool/uefitool.pro lacks types.cpp'])
 
-    def test_the_decoder_of_webp_pictures_belongs_only_into_the_build_of_the_window(self):
-        name = 'third-party/libwebp/src/dec/webp_dec.c'
-        self.write('common/' + name, '')
-        self.write('common/sources.cmake', sourcelists.read(self.repo, 'common/sources.cmake')
-                   + 'SET(COMMON_WEBP_SOURCES\n %s\n)\n' % name)
-        self.assertEqual(sourcelists.faults(self.repo), ['UEFITool/uefitool.pro lacks ' + name])
-        self.change('UEFITool/uefitool.pro', ' ../common/ops.cpp\n',
-                    ' ../common/ops.cpp \\\n ../common/%s\n' % name)
-        self.assertEqual(sourcelists.faults(self.repo), [])
-
     def test_a_source_listed_twice_or_not_there_is_found(self):
         self.change('UEFITool/uefitool.pro', ' ../common/types.cpp \\\n', ' ../common/types.cpp \\\n' * 2)
         os.remove(os.path.join(self.repo, 'common', 'string.cpp'))

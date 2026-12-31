@@ -56,8 +56,8 @@ source folders.
   Release` instead.
 
 Programs built together link the same libraries (`common/CMakeLists.txt`): `uefitool_common` for the engine without
-Qt, `uefitool_c` for the C sources, `uefitool_builder` for what changes images, and `uefitool_webp` for the WebP
-pictures the GUI shows. The GUI compiles the engine's C++ sources itself, with Qt's types.
+Qt, `uefitool_c` for the C sources, and `uefitool_builder` for what changes images. The GUI compiles the engine's
+C++ sources itself, with Qt's types.
 
 The parsing engine in `common/` builds with Qt types or with its own replacements, `ubytearray.h` and
 `ustring.h`. Every change must build both ways: the GUI uses the first, the command-line tools the second.

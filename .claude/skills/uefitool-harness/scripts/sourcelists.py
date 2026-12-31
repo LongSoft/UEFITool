@@ -62,7 +62,6 @@ def faults(repo):
         return []
     shared, builder = lists.get('COMMON_SOURCES', []), lists.get('COMMON_BUILDER_SOURCES', [])
     without_qt = lists.get('COMMON_NONQT_SOURCES', [])
-    webp = lists.get('COMMON_WEBP_SOURCES', [])  # For the GUI alone, which Meson doesn't build
     out = []
     for name, files in sorted(lists.items()):
         out += ['%s names %s, which is not there' % (name, f) for f in files
@@ -72,8 +71,7 @@ def faults(repo):
     wanted = [f for f in shared + without_qt + builder if not f.startswith(MESON_LEAVES_OUT) or f in meson]
     out += difference(wanted, meson, MESON, SOURCES)
     qmake = read(repo, QMAKE)
-    out += difference(shared + builder + webp, re.findall(r'\.\./common/(\S+\.(?:c|cpp))(?=\s)', qmake), QMAKE,
-                      SOURCES)
+    out += difference(shared + builder, re.findall(r'\.\./common/(\S+\.(?:c|cpp))(?=\s)', qmake), QMAKE, SOURCES)
 
     own = set(shared + builder + without_qt)
     for folder, _, names in sorted(os.walk(os.path.join(repo, 'common', 'formats'))):

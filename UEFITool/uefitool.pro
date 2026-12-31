@@ -598,34 +598,6 @@ SOURCES += uefitool_main.cpp \
  ../common/third-party/zstd/compress/zstd_ldm.c \
  ../common/third-party/zstd/compress/zstd_opt.c \
  ../common/third-party/zstd/compress/zstd_preSplit.c \
- ../common/third-party/libwebp/src/dec/alpha_dec.c \
- ../common/third-party/libwebp/src/dec/buffer_dec.c \
- ../common/third-party/libwebp/src/dec/frame_dec.c \
- ../common/third-party/libwebp/src/dec/io_dec.c \
- ../common/third-party/libwebp/src/dec/quant_dec.c \
- ../common/third-party/libwebp/src/dec/tree_dec.c \
- ../common/third-party/libwebp/src/dec/vp8_dec.c \
- ../common/third-party/libwebp/src/dec/vp8l_dec.c \
- ../common/third-party/libwebp/src/dec/webp_dec.c \
- ../common/third-party/libwebp/src/dsp/alpha_processing.c \
- ../common/third-party/libwebp/src/dsp/cpu.c \
- ../common/third-party/libwebp/src/dsp/dec.c \
- ../common/third-party/libwebp/src/dsp/dec_clip_tables.c \
- ../common/third-party/libwebp/src/dsp/filters.c \
- ../common/third-party/libwebp/src/dsp/lossless.c \
- ../common/third-party/libwebp/src/dsp/rescaler.c \
- ../common/third-party/libwebp/src/dsp/upsampling.c \
- ../common/third-party/libwebp/src/dsp/yuv.c \
- ../common/third-party/libwebp/src/utils/bit_reader_utils.c \
- ../common/third-party/libwebp/src/utils/color_cache_utils.c \
- ../common/third-party/libwebp/src/utils/filters_utils.c \
- ../common/third-party/libwebp/src/utils/huffman_utils.c \
- ../common/third-party/libwebp/src/utils/palette.c \
- ../common/third-party/libwebp/src/utils/quant_levels_dec_utils.c \
- ../common/third-party/libwebp/src/utils/random_utils.c \
- ../common/third-party/libwebp/src/utils/rescaler_utils.c \
- ../common/third-party/libwebp/src/utils/thread_utils.c \
- ../common/third-party/libwebp/src/utils/utils.c \
  ../common/third-party/LZMA/LzmaDecompress.c \
  ../common/third-party/LZMA/SDK/C/CpuArch.c \
  ../common/third-party/LZMA/SDK/C/Bra86.c \
@@ -688,8 +660,6 @@ SOURCES += uefitool_main.cpp \
  QHexView/src/qhexview.cpp
 
 INCLUDEPATH += QHexView/include/
-# The files of the decoder of WebP pictures include each other from the top of its folder
-INCLUDEPATH += ../common/third-party/libwebp
 
 FORMS += uefitool.ui \
  searchdialog.ui \

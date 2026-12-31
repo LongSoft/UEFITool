@@ -36,10 +36,6 @@ ADD_LIBRARY(uefitool_common STATIC ${COMMON_SOURCES} ${COMMON}/third-party/LZMA/
 IF(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
   TARGET_COMPILE_OPTIONS(uefitool_common PUBLIC -Wall -Wextra -Wformat=2)
 ENDIF()
-# The decoder of WebP pictures, which only the picture window needs, with the options of the library above
-ADD_LIBRARY(uefitool_webp STATIC EXCLUDE_FROM_ALL ${COMMON_WEBP_SOURCES})
-TARGET_INCLUDE_DIRECTORIES(uefitool_webp PRIVATE ${COMMON}/third-party/libwebp)
-TARGET_COMPILE_OPTIONS(uefitool_webp PRIVATE $<TARGET_PROPERTY:uefitool_common,INTERFACE_COMPILE_OPTIONS>)
 # Apple clang checks the bounds annotations of the LZMA decoder, hashes and crypto, which read image data with
 # raw pointers, and traps on a violation. Other compilers don't have the flag, and it is C only.
 INCLUDE(CheckCCompilerFlag)
@@ -84,10 +80,6 @@ IF(UEFITOOL_TESTS_SANITIZE)
                               PROPERTIES COMPILE_OPTIONS -fno-sanitize=alignment)
   SET_SOURCE_FILES_PROPERTIES(${COMMON}/third-party/LZMA/SDK/C/LzmaEnc.c
                               PROPERTIES COMPILE_OPTIONS -fno-sanitize=undefined)
-  # The inverse transform of libwebp overflows for coefficients that only a damaged picture has. The result is a
-  # wrong color, which is limited to a byte
-  SET_SOURCE_FILES_PROPERTIES(${COMMON}/third-party/libwebp/src/dsp/dec.c
-                              PROPERTIES COMPILE_OPTIONS -fno-sanitize=signed-integer-overflow)
 ENDIF()
 
 IF(UEFITOOL_TESTS_SANITIZE_THREADS)
@@ -386,7 +378,7 @@ ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/image_helpers.cpp
                ${COMMON}/formats/uefi/uefi_file_tests.cpp
                ${COMMON}/formats/uefi/uefi_volume_entry_tests.cpp
                ${COMMON}/formats/uefi/uefi_vss_tests.cpp)
-TARGET_LINK_LIBRARIES(uefitool_unit_tests PRIVATE uefitool_common uefitool_webp)
+TARGET_LINK_LIBRARIES(uefitool_unit_tests PRIVATE uefitool_common)
 IF(UEFITOOL_TESTS_USE_QT)
   # The searches and threads of the GUI, which only Qt builds have
   SET_TARGET_PROPERTIES(uefitool_unit_tests PROPERTIES AUTOMOC ON)
