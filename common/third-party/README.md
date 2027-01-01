@@ -13,7 +13,7 @@ The code here keeps the style of its project: it is neither formatted nor checke
 | `brotli` | [Brotli](https://github.com/google/brotli) | 1.2.1 | Sections compressed with Brotli |
 | `csehuffman` | See `csehuffman/LICENSE` | - | Huffman tables of the modules of Intel ME 11 and later |
 | `mehuffman` | See `mehuffman/LICENSE` | 2.4.2 | Huffman tables of the modules of Intel ME 6 to 10 |
-| `LZMA/SDK` | [LZMA SDK](https://github.com/ip7z/7zip) | 26.06 | LZMA and the x86 filter |
+| `LZMA/SDK` | [LZMA SDK](https://github.com/ip7z/7zip) | 26.07 | LZMA and the x86 filter |
 | `LZMA` | [EDK2](https://github.com/tianocore/edk2) | adapted | LZMA streams of firmware sections |
 | `xz` | [XZ Embedded](https://github.com/tukaani-project/xz-embedded) | commit `52f2742` | XZ streams |
 | `zlib` | [zlib](https://github.com/madler/zlib) | 1.4 | zlib and GZip data, CRC-32 |
