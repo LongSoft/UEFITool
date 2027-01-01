@@ -63,7 +63,8 @@ the bytes back. To judge its findings:
 - **Hashes that no signature covers** are calculated anew. `hashread.py` finds them from the `stored-hash` records,
   without the builder. A covered hash stays, and so does the one at the same place of another boot block.
 - **Checksums:** the CRC32 of a volume has no "invalid", as the parser only knows a right one, so a volume that had
-  one must still have it. The checksum of an ACPI or Video BIOS table that was wrong stays wrong.
+  one must still have it. The checksum of an ACPI or Video BIOS table that was wrong stays wrong. One in an item of
+  its own, which the byte can change, gets its right value again, so that byte can stay the same.
 - **Bytes put back:** the image is as it was, but for fields that had been wrong and the ones over them. A volume
   that states more than its place has also gets another length.
 - **`packed too large`** lists data that no longer fits its place. That is no fault, but many images with it mean

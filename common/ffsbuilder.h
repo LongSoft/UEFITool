@@ -539,9 +539,15 @@ private:
     bool takeBytesBehind(const std::vector<VolumePart> & parts, const size_t part);
     bool usePaddingBehind(const std::vector<VolumePart> & parts, BuiltBytes & data);
     void buildSplitItems(const UModelIndex & index);
-    bool hadField(const UModelIndex & index, const FieldCalculator calculate, const FieldFacts & facts) const;
-    bool wasRight(const UModelIndex & index, const FieldCalculator calculate, const FieldFacts & facts,
-                  const UINT64 value) const;
+    // A field before the change. Some only begin to exist with one, such as a checksum that says it isn't set
+    // until it is, and one that lies in an item of its own can be written over by it
+    struct OldField {
+        bool exists;
+        UINT64 stored;
+        UINT64 right; // For the bytes as they were
+    };
+    OldField oldFieldOf(const UModelIndex & index, const FieldCalculator calculate,
+                        const FieldFacts & facts) const;
     bool buildFields(const UModelIndex & index, BuiltBytes & item, BuildLogEntry & blocked);
     UByteArray buildAlignmentBytes(const UModelIndex & index, const UINT32 position) const;
     VOLUME_RECORD volumeAround(const UModelIndex & index) const;

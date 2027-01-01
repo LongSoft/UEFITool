@@ -205,6 +205,27 @@ class Unexplained(unittest.TestCase):
         self.check(['[0.0.0.0.0] the byte at 87h is the same'], changed=CHANGED[:2])
         self.check(['[0.0.0.0.0] was not replaced'], build=BUILD[1:])
 
+    def test_a_checksum_that_a_change_writes_over_gets_its_right_value(self):
+        # The checksum is the last word of the volume and of its version block, whose last byte is replaced
+        def check(expected, line, state, changed=('1FCh+3h',)):
+            block = ('0.0.2', 'HP version block', 0x1E0, 0, 0x20, ('Checksum: 9ABCDEF0h, ' + state,), ())
+            items = ITEMS + (block,)
+            build = BUILD + ['[0.0.2] Body replaced'] + [line] * bool(line)
+            image = snapshot(items).replace('offset=0h base=1E0h', 'offset=1E0h base=1E0h')
+            self.check(expected, image=image, replaced=REPLACED + ['[0.0.2] byte at 1FFh'], build=build,
+                       changed=CHANGED + list(changed))
+        name = '[0.0] HP version block checksum: '
+        right, wrong = 'valid', 'invalid, should be 12345678h'
+        for state in (right, wrong):
+            line = name + '12345678h, was A5BCDEF0h, as [0.0.2] changed'
+            check([], line, state)
+            check([line.partition(', as')[0]], line.partition(', as')[0], state)
+            # The change can't have left the old value
+            line = name + '12345678h, was 9ABCDEF0h, as [0.0.2] changed'
+            check([line], line, state)
+        # Without a line about the field, the byte has to differ
+        check(['[0.0.2] the byte at 1FFh is the same'], '', right, ())
+
     def test_a_kind_of_item_that_isnt_replaced_is_found(self):
         self.check(['no item of the kind Section / Raw was replaced'], replaced=[], build=[], changed=[], back=[])
         split = with_item('0.0.1', records=('split-item-rest itemBase=48h',), items=ITEMS[:6])

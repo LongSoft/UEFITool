@@ -1361,6 +1361,57 @@ TEST_CASE("A field that a change brings about names that change")
     CHECK(found == 1);
 }
 
+TEST_CASE("A checksum that a change writes over gets its right value, whether it was right or wrong")
+{
+    // The words of the volume add up to 0 with the right checksum
+    const std::string block = std::string("$SIG0F.0A68PVI") + std::string(18, '\0');
+    std::string right = byteString(volumeEndingWith(block, 0));
+    const size_t place = right.size() - sizeof(UINT32);
+    UINT32 sum = 0;
+    for (size_t offset = 0; offset < right.size(); offset += sizeof(UINT32)) {
+        LE_UINT32 word = 0;
+        memcpy(&word, right.data() + offset, sizeof(word));
+        sum += word;
+    }
+    put(right, place, 0 - sum, sizeof(UINT32));
+    std::string wrong = right;
+    wrong[place] ^= 0x11;
+    const std::string images[] = { right, wrong };
+    for (size_t i = 0; i < 2; i++) {
+        CAPTURE(i);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(toBytes(images[i])) == U_SUCCESS);
+        const UModelIndex index = firstItem(model, Types::HpVersionBlock);
+        REQUIRE(index.isValid());
+        std::string body = byteString(model.body(index));
+        body[body.size() - 1] ^= 0x5A;
+        std::vector<BuildLogEntry> log;
+        CHECK(changed(model, withBody(index, body), &log) == right);
+        size_t found = 0;
+        for (size_t entry = 0; entry < log.size(); entry++) {
+            if (str(log[entry].text).find("HP version block checksum: ") != 0)
+                continue;
+            found += 1;
+            CHECK(log[entry].result == BuildResults::Changed);
+            CHECK(log[entry].causes == std::vector<UModelIndex>(1, index));
+        }
+        CHECK(found == 1);
+    }
+    // The change itself can be what makes a wrong one right
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(toBytes(wrong)) == U_SUCCESS);
+    const UModelIndex index = firstItem(model, Types::HpVersionBlock);
+    const std::string body = right.substr(right.size() - block.size());
+    std::vector<BuildLogEntry> log;
+    CHECK(changed(model, withBody(index, body), &log) == right);
+    size_t rightNow = 0;
+    for (size_t entry = 0; entry < log.size(); entry++)
+        rightNow += log[entry].index == model.parent(index) && log[entry].result == BuildResults::RightNow;
+    CHECK(rightNow == 1);
+}
+
 TEST_CASE("A new volume keeps the used space it states, as the tree has the free space of the old one")
 {
     const std::string plain =

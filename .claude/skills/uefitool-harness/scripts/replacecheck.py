@@ -215,6 +215,8 @@ class Comparison:
         # The parents of the items that aren't the same in the changed image
         self.other_trees = {path.rpartition('.')[0] for kind, path, _, _ in self.effects if kind == 'other-tree'}
         self.other_trees |= {path for kind, path, _, _ in self.effects if kind == 'other-tree'}
+        # The places of the checksums that a replaced byte lies in, and that got their right value again
+        self.written_over = []
         # Volumes with less than they state keep their header, unless they are replaced as a whole
         self.cut_short = {i['path'] for i in items if any(map(rebuildcheck.TOO_LONG.search, i['messages']))}
 
@@ -253,6 +255,11 @@ class Comparison:
         holder, start = self.start(path)
         offset, width = place
         return holder, start + offset, start + offset + width
+
+    def is_written_over(self, place):
+        """Whether a replaced byte lies in a field"""
+        holder, start, end = place
+        return any(where == holder and start <= first < end for where, first, _ in self.replaced.values())
 
     def has_size_of_binary(self, path, field, new, old):
         """Whether the size that an item states differs by as many bytes as the compressed BIOS binary in it"""
@@ -370,16 +377,21 @@ class Comparison:
                 path, name, rest = field.group(1), field.group(2), field.group(7)
                 known = self.invalid.get((path, name))
                 cause = rebuildcheck.CAUSE.match(rest)
-                # One that was right names the change it follows, and one that was wrong doesn't
-                is_explained = path in self.by_path and path in self.over | self.causes and (
-                    known is None and cause and cause.group(1) in self.causes
-                    or known is not None and not rest and known[0] == int(field.group(4), 16))
+                place = path in self.by_path and self.field_place(path, name)
+                follows = cause and cause.group(1) in self.causes
+                if place and self.is_written_over(place):
+                    # The change gave it another value, and the builder the right one
+                    is_right = follows and self.values.get((path, name)) != int(field.group(4), 16)
+                    self.written_over.append(place)
+                else:
+                    # One that was right names the change it follows, and one that was wrong doesn't
+                    is_right = follows if known is None else not rest and known[0] == int(field.group(4), 16)
+                is_explained = is_right and path in self.over | self.causes
                 # A field over others of its item follows only these, and not the data
                 is_explained = is_explained and (name in rebuildcheck.OVER_DATA or any(
                     (path, other) in changed for other in rebuildcheck.OVER_FIELDS.get(name, ()))
                     or self.has_size_of_binary(path, name, int(field.group(3), 16), int(field.group(4), 16)))
                 changed.add((path, name))
-                place = path in self.by_path and self.field_place(path, name)
                 if place:
                     places.append(place)
                 if not is_explained or not place:
@@ -443,7 +455,7 @@ class Comparison:
                 found.append('%s: %s' % ('changed in [%s]' % holder if holder else 'changed', line))
         found += ['[%s] the byte at %Xh is the same' % (path, start)
                   for path, (holder, start, end) in self.replaced.items()
-                  if not is_inside(start, end, [r[1:] for r in ranges if r[0] == holder])]
+                  if not is_inside(start, end, [r[1:] for r in ranges + self.written_over if r[0] == holder])]
         return found + ['the data of [%s] is missing' % path for path in sorted(self.packed - seen)]
 
     def hash_effects(self):

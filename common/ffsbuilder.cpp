@@ -2955,21 +2955,19 @@ void FfsBuilder::addBuiltFacts(const UModelIndex & index, const BuiltBytes & ite
     }
 }
 
-// Whether the item had the field before the change. Some only begin to exist with one, such as a checksum that
-// says it isn't set until it is
-bool FfsBuilder::hadField(const UModelIndex & index, const FieldCalculator calculate,
-                          const FieldFacts & facts) const
+// What a field was for the bytes of an item as the parser found them
+FfsBuilder::OldField FfsBuilder::oldFieldOf(const UModelIndex & index, const FieldCalculator calculate,
+                                            const FieldFacts & facts) const
 {
+    const UByteArray item = model->full(index);
     DerivedField original = { };
-    return calculate(model->full(index), facts, original);
-}
-
-// Whether a value of a field was the right one for the bytes of an item as the parser found them
-bool FfsBuilder::wasRight(const UModelIndex & index, const FieldCalculator calculate, const FieldFacts & facts,
-                          const UINT64 value) const
-{
-    DerivedField original = { };
-    return calculate(model->full(index), facts, original) && original.value == value;
+    OldField field = { };
+    field.exists = calculate(item, facts, original);
+    if (field.exists) {
+        field.stored = storedValue(item, original);
+        field.right = original.value;
+    }
+    return field;
 }
 
 // Calculates the fields of an item in their order, each over the ones in front of it, and writes those that
@@ -3019,21 +3017,27 @@ bool FfsBuilder::buildFields(const UModelIndex & index, BuiltBytes & item, Build
         if (stored == field.value) {
             buildCounts.same += 1;
             // The size is the first field, and a new header came with it
-            if (i == 0 && headerGrowthOf(index) != 0)
+            if (!cause.isValid() || (i == 0 && headerGrowthOf(index) != 0))
                 continue;
-            if (cause.isValid() && !isOtherItem && !wasRight(index, fields[i], oldFacts, stored))
+            const OldField old = oldFieldOf(index, fields[i], oldFacts);
+            const bool isStillRight = old.exists && old.right == stored && old.stored == stored;
+            if (!isOtherItem && !isStillRight)
                 addLogEntry(
                     index, BuildResults::RightNow,
                     usprintf("%s: %0*llXh is right now", field.name, field.digits, (unsigned long long)stored),
                     firstChange);
-            else if (cause.isValid() && !buildsAll)
+            else if (!buildsAll)
                 addLogEntry(
                     index, BuildResults::Unchanged,
                     usprintf("%s: %0*llXh is still right", field.name, field.digits, (unsigned long long)stored));
             continue;
         }
-        // A change that doesn't give the field another value lies outside of what it covers
-        if (!buildsAll && !isOtherItem && wasRight(index, fields[i], oldFacts, field.value)) {
+        // A change that doesn't give the field another value lies outside of what it covers, unless it lies in the
+        // field itself
+        const OldField old = oldFieldOf(index, fields[i], oldFacts);
+        const bool isOverwritten = old.exists && old.stored != stored;
+        const bool hasSameValue = old.exists && old.right == field.value;
+        if (!buildsAll && !isOtherItem && hasSameValue && !isOverwritten) {
             if (cause.isValid())
                 addLogEntry(index, BuildResults::Unchanged,
                             usprintf("%s: left at %0*llXh, as wrong as it was, %0*llXh would be right", field.name,
@@ -3045,7 +3049,7 @@ bool FfsBuilder::buildFields(const UModelIndex & index, BuiltBytes & item, Build
         const std::vector<UModelIndex> protectors = protectorsOf(places);
         if (!protectors.empty()) {
             // Wrong for the bytes as they were, so it has another value only because of a change
-            if (!wasRight(index, fields[i], oldFacts, field.value)) {
+            if (!hasSameValue) {
                 blocked.text = usprintf("Copied, its %s can't follow a change", field.name);
                 blocked.causes = protectors;
                 return false;
@@ -3060,8 +3064,8 @@ bool FfsBuilder::buildFields(const UModelIndex & index, BuiltBytes & item, Build
         writeField(item.bytes, field);
         buildCounts.changed += 1;
         std::vector<UModelIndex> causes;
-        const bool isNew = !hadField(index, fields[i], oldFacts);
-        if (!isOtherItem && (isNew || wasRight(index, fields[i], oldFacts, stored)))
+        const bool followsChange = !old.exists || isOverwritten || old.right == stored;
+        if (!isOtherItem && followsChange)
             causes = firstChange;
         addLogEntry(index, BuildResults::Changed,
                     usprintf("%s: %0*llXh, was %0*llXh", field.name, field.digits, (unsigned long long)field.value,

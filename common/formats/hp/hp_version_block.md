@@ -74,4 +74,5 @@ Nothing.
 ## For the image builder
 
 The block has to stay at the end of its volume. A changed volume needs a new checksum if it had one, and keeps
-FFFFFFFFh if it hadn't. A volume with a signature can't be changed without the key of HP.
+FFFFFFFFh if it hadn't. A new block gets the right checksum too, whatever it holds in its place. A volume with a
+signature can't be changed without the key of HP.
