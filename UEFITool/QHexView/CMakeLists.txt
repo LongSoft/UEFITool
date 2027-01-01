@@ -2,10 +2,9 @@ cmake_minimum_required(VERSION 3.13)
 
 project(QHexView)
 
-# UEFITool: neither the example nor the dialogs are needed
+# UEFITool: the example isn't needed, and the dialogs aren't here
 option(QHEXVIEW_BUILD_EXAMPLE "Build Example Application" OFF)
 option(QHEXVIEW_USE_QT5 "Enable Qt5 build" OFF)
-option(QHEXVIEW_ENABLE_DIALOGS "BuiltIn dialogs" OFF)
 option(QHEXVIEW_ASAN "Enable ASAN" OFF)
 
 if(QHEXVIEW_USE_QT5)
@@ -74,19 +73,6 @@ target_sources(${PROJECT_NAME}
         src/model/qhexdocument.cpp
         src/qhexview.cpp
 )
-
-if(QHEXVIEW_ENABLE_DIALOGS)
-    target_sources(${PROJECT_NAME}
-        PRIVATE
-            include/QHexView/dialogs/hexfinddialog.h
-            src/dialogs/hexfinddialog.cpp
-    )
-
-    target_compile_definitions(${PROJECT_NAME} 
-        PUBLIC
-            QHEXVIEW_ENABLE_DIALOGS
-    )
-endif()
 
 if(QHEXVIEW_ASAN)
     target_compile_options(QHexView PRIVATE

@@ -633,12 +633,7 @@ SOURCES += uefitool_main.cpp \
  ../common/third-party/zlib/compress.c \
  ../common/third-party/zlib/crc32.c \
  ../common/third-party/zlib/deflate.c \
- ../common/third-party/zlib/gzclose.c \
- ../common/third-party/zlib/gzlib.c \
- ../common/third-party/zlib/gzread.c \
- ../common/third-party/zlib/gzwrite.c \
  ../common/third-party/zlib/inflate.c \
- ../common/third-party/zlib/infback.c \
  ../common/third-party/zlib/inftrees.c \
  ../common/third-party/zlib/inffast.c \
  ../common/third-party/zlib/trees.c \

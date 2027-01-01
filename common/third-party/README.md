@@ -49,8 +49,8 @@ a few long names of tokens are shorter here.
 ## brotli
 
 The folders `common`, `dec`, `enc` and `include` of the project's `c` folder. `common/dictionary.bin` and its
-compressed copy, `fuzz` and `tools` are left out. Only builds with the image builder need `enc`, which
-it packs with, and `enc/static_init_lazy.cc` isn't built.
+compressed copy, `enc/static_init_lazy.cc`, `fuzz` and `tools` are left out. Only builds with the image builder need
+`enc`, which it packs with.
 
 - **Include paths:** the project's `<brotli/...>` includes are relative paths here, so that no build needs an
   include folder for it.
@@ -80,7 +80,8 @@ the only part that was taken, the code that uses them is in `common/utility.cpp`
 
 ## LZMA
 
-`SDK/C` holds the files of the SDK's `C` folder that LZMA and the x86 filter need.
+`SDK/C` holds the files of the SDK's `C` folder that LZMA and the x86 filter need. The filters for other processors
+(`Bra.c`) are left out.
 
 - **`SDK/C/LzmaEnc.h`:** `Z7_ST` is defined, which leaves out the threads of the encoder.
 
@@ -104,11 +105,9 @@ fails. The commit is newer than the last version the project gave a number. Noth
 
 ## zlib
 
-The C files of the library, without the project's folders of examples, tests and ports.
-
-- **`gzguts.h`:** it includes `unistd.h` everywhere but on Windows, as macOS needs it.
-- **`gzwrite.c`:** `gzprintf` and `gzvprintf` have the attribute for functions that take a format, so that `-Wformat=2`
-  doesn't warn of them.
+The C files of the library, without the project's folders of examples, tests and ports. The functions for GZip files
+(`gzclose.c`, `gzlib.c`, `gzread.c` and `gzwrite.c`) and `inflateBack` (`infback.c`) are left out, as nothing calls
+them. `zutil.c` still includes `gzguts.h`. Nothing is changed.
 
 ## zstd
 
@@ -127,7 +126,8 @@ builds with the image builder need `compress`, which it packs with.
   `src/model/qhexutils.cpp` are gone.
 - **`src/qhexview.cpp`:** `positionFromLineCol` sets the column in every case, and macOS is told by `Q_OS_MACOS`.
 - **`src/model/qhexutils.cpp`:** `isspace` is declared for the compiler of the Windows XP build.
-- **`CMakeLists.txt`:** the example and the dialogs aren't built.
+- **Dialogs:** the files of the dialogs are left out, and so are the lines for them in `CMakeLists.txt`.
+- **`CMakeLists.txt`:** the example isn't built.
 
 ## doctest
 
