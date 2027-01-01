@@ -180,7 +180,8 @@ TEST_CASE("A file below a folder is read only if nothing on the way is a link")
     CHECK_FALSE(readFileBelow(std::string(FOLDER) + "/missing", "a.bin", bytes, problem));
 }
 
-#if !defined(_WIN32)
+// WebAssembly has no pipes
+#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
 
 TEST_CASE("A link in the name of a file below a folder is refused, and one in front of the folder isn't")
 {
@@ -419,7 +420,8 @@ TEST_CASE("Names of many letters work")
         CHECK(removeDirectory(folders[i - 1]));
 }
 
-#if !defined(_WIN32)
+// WebAssembly can't limit the size of files
+#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
 
 // Lets no file grow above a size while it lives, as on a full disk
 struct FileSizeLimit {
@@ -457,6 +459,10 @@ TEST_CASE("An output that doesn't fit on the disk leaves an older one as it was,
     CHECK(writeBufferIntoFile(UString(old.c_str()), bytes, true) == U_SUCCESS);
     CHECK(contentOf(old).size() == (size_t)bytes.size());
 }
+
+#endif
+
+#if !defined(_WIN32)
 
 TEST_CASE("An output can go to a device")
 {

@@ -263,7 +263,8 @@ TEST_CASE("The files of a list in the exchange format have to be what it says th
     CHECK(str(files.unreadable[1].text) == "a.bin has another SHA-256 than the list says");
 }
 
-#if !defined(_WIN32)
+// WebAssembly has no pipes
+#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
 TEST_CASE("A list in the exchange format that comes from a pipe can name no files, as it has no folder")
 {
     TestFolder folder(FOLDER);
