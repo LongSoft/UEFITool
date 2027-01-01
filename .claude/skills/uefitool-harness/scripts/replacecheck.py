@@ -469,15 +469,16 @@ class Comparison:
         volumes = {(known.path, known.kind, start) for known in before.values() for start, _ in known.covered}
         after = collections.defaultdict(list)
         for known in hashes_of(snapread.parse('## tree\n' + '\n'.join(self.parts['items']))).values():
-            after[known.key].append(known.result)
+            after[known.key].append(known)
         told = {group: (kind, path, text) for kind, path, group, text in self.effects if group}
         found, by_key = [], collections.defaultdict(list)
         for group, known in before.items():
             kind, path, text = told.get(group, (None, known.path, ''))
             if group in self.new_groups:
-                if kind or 'valid' not in after.get(known.key, ()):
+                results = [now.result for now in after.get(known.key, ())] or ['gone']
+                if kind or 'valid' not in results:
                     found.append('the %s hash of [%s] is new, %s now, and the effect is %s' % (
-                        known.kind[0], known.path, ' '.join(after.get(known.key, ['gone'])), kind))
+                        known.kind[0], known.path, ' '.join(results), kind))
                 continue
             if known.result == 'invalid':
                 if kind:
@@ -506,9 +507,13 @@ class Comparison:
             found += self.stored_value_effects(hashes, after.get(key, []))
         return found + self.still_valid(before, after)
 
-    def stored_value_effects(self, hashes, results):
-        """Compares the hashes of the same bytes, which didn't change, from the best result to the worst"""
+    def stored_value_effects(self, hashes, after):
+        """Compares the hashes of the same bytes, which didn't change, from the best result to the worst. The
+        parser can show another item with the right hash once the one in a replaced item is wrong"""
         hashes = sorted(hashes, key=lambda h: RESULTS.index(h[0].result))
+        bases = {known.base for known, _, _ in hashes}
+        was_replaced = any(known.path in self.replaced for known, _, _ in hashes)
+        results = [now.result for now in after if now.base in bases or not was_replaced]
         results = sorted(results, key=RESULTS.index) + ['gone'] * len(hashes)
         expected, named, found = collections.Counter(), collections.Counter(), []
         for (known, kind, text), now in zip(hashes, results):
@@ -534,7 +539,8 @@ class Comparison:
                 over[known.key].append(known)
         return ['the %s hash of [%s] covers a change, and is still valid' % (known[0].kind[0], known[0].path)
                 for key, known in over.items()
-                if after.get(key, []).count('valid') > new[key] and not self.can_stay_valid(known[0].path)]
+                if [now.result for now in after.get(key, ())].count('valid') > new[key]
+                and not self.can_stay_valid(known[0].path)]
 
     def other_effects(self):
         """The effects on recovery paths that differ from what the two images show"""

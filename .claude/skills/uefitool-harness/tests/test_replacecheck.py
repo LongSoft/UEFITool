@@ -428,6 +428,15 @@ class Unexplained(unittest.TestCase):
             self.check(found, image=image, effects=[effect % 'group=1 '],
                        items_=changed_item('0.0.1', records=(integrity(0x180, 8, 'invalid'),)))
 
+    def test_another_item_with_a_hash_of_the_same_bytes_doesnt_stand_for_a_changed_one(self):
+        effect = "breaks-hash [0.0.0.0.0] group=1 ME module hash isn't found any more"
+        record = (integrity(0x100, 8),)
+        before = with_item('0.0.0.0.0', records=record)
+        for other in (record, ()):
+            self.check([], items=before, items_=changed_item('0.0.1.0', records=other), effects=[effect])
+        self.check(["the ami-v3 hash of [0.0.0.0.0] has the effects [], not [('breaks-hash', "
+                    '" isn\'t found any more")]'], items=before, items_=changed_item('0.0.1.0', records=record))
+
     def test_an_unverified_hash_of_a_partition_is_wrong_when_another_one_in_it_is(self):
         # Only a known change in the partition tells the parser that no range it doesn't know matches
         effect = 'may-break-hash [0.0.1.0] %s hash is wrong now'
