@@ -54,10 +54,12 @@ class Renewable(unittest.TestCase):
         self.check(free, known, signed)
         self.check([], known, item('1', 0x200, covers(2, 0x100, 0x40), 'signature-block group=2 range=200h+80h'))
         self.check([], known, signed, item('2', 0x300, covers(3, 0x100, 0x40)))
+        self.check([], known, signed, item('2', 0x3000, covers(3, 0x100, 0xF80)))
         # Another signature keeps it, unless it covers the segment too
         for start, size, expected in ((0x100, 0xF80, free), (0x100, 0xF7F, []), (0x1000, 0x80, free)):
-            outer = item('2', 0x3000, covers(3, start, size), 'signature-block group=3 range=3000h+80h')
-            self.check(expected, known, signed, outer)
+            # That of a capsule has no record of the place of its own bytes
+            for mechanism in ('hp-ranges', 'fmp-signature'):
+                self.check(expected, known, signed, item('2', 0x3000, covers(3, start, size, mechanism=mechanism)))
         # Any other hash is kept by both
         self.check([], item('0', 0x100, covers(1, 0x1000, 0x80), stores(1)), signed)
 

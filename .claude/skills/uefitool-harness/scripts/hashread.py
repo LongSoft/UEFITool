@@ -24,6 +24,8 @@ MAX_LEVELS = 4
 DESCRIPTOR = '2'
 COREBOOT_FILE = '4'
 SEGMENT_HASH, SEGMENTS_SIGNATURE = 'qualcomm-segment-hash', 'qualcomm-signature'
+# The mechanisms that are signatures, whether or not a record tells where their own bytes lie
+SIGNATURES = re.compile(r'-signature$|^(?:hp|controller)-ranges$')
 DESCRIPTOR_SIZE, DESCRIPTOR_HASH = 0x1000, 0x320
 
 
@@ -112,6 +114,8 @@ def renewable(items):
             return []
         for m in filter(None, map(INTEGRITY.match, item['records'])):
             results[m.group(3)], mechanisms[m.group(3)] = m.group(2), m.group(1)
+            if SIGNATURES.search(m.group(1)):
+                signed.add(m.group(3))
             ranges = live.setdefault(m.group(3), [])
             if m.group(4):
                 ranges.append((int(m.group(4), 16), int(m.group(4), 16) + int(m.group(5), 16)))
@@ -135,7 +139,6 @@ def renewable(items):
         for m in filter(None, map(rebuildcheck.SIGNATURE.match, item['records'])):
             start = int(m.group(2), 16)
             live.setdefault(m.group(1), []).append((start, start + int(m.group(3), 16)))
-            signed.add(m.group(1))
     live = {group: ranges for group, ranges in live.items() if results.get(group) != 'invalid'}
     left, found = list(entries.values()), []
     for _ in range(MAX_LEVELS):
