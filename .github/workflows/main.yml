@@ -19,9 +19,9 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - name: Get Qt
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           repository: LongSoft/qt-6-static-universal-macos
           path: qt
@@ -94,7 +94,7 @@ jobs:
           codesign -fs - --deep UEFITool.app
           zip -qry ../../UEFITool/dist/UEFITool_${UEFITOOL_VER}_universal_mac.zip ./UEFITool.app
       - name: Upload to artifacts
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: macOS builds
           path: dist/*
@@ -113,7 +113,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - name: Get Qt
         run: |
           sudo apt update
@@ -150,7 +150,7 @@ jobs:
           UEFITOOL_VER=$(cat ../UEFITool/version.h | grep PROGRAM_VERSION | cut -d'"' -f2) ; \
           zip -qryj ../UEFITool/dist/UEFITool_${UEFITOOL_VER}_x64_linux.zip ./UEFITool/uefitool ../UEFITool/LICENSE.md ../UEFITool/THIRD-PARTY-LICENSES.txt
       - name: Upload to artifacts
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: Linux builds
           path: dist/*.zip
@@ -190,7 +190,7 @@ jobs:
         -DCMAKE_CROSSCOMPILING_EMULATOR=${{matrix.emulator}}
       STATIC: -static -fuse-ld=lld
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - name: Get the compiler, and the libraries for ${{matrix.target}}
         run: |
           apk add clang lld llvm cmake make file zip ${{matrix.emulator}}
@@ -221,7 +221,7 @@ jobs:
           zip -qryj dist/UEFIExtract_${UEFITOOL_VER}_${{matrix.arch}}_linux.zip build/UEFIExtract/uefiextract LICENSE.md THIRD-PARTY-LICENSES.txt
           zip -qryj dist/UEFIBuild_${UEFITOOL_VER}_${{matrix.arch}}_linux.zip build/UEFIBuild/uefibuild LICENSE.md THIRD-PARTY-LICENSES.txt common/changelist.md
       - name: Upload to artifacts
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: Linux ${{matrix.arch}} command line tools
           path: dist/*.zip
@@ -240,10 +240,10 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - name: Setup VM
         id: test
-        uses: cross-platform-actions/action@v1.6.0
+        uses: cross-platform-actions/action@v1.9.0
         with:
           operating_system: freebsd
           version: '14.5'
@@ -269,7 +269,7 @@ jobs:
             ctest --test-dir build-tests --output-on-failure
             EOF
       - name: Upload to artifacts
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: FreeBSD builds
           path: dist/*.zip
@@ -292,9 +292,9 @@ jobs:
     env:
       CL: -MP
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - name: Get Qt 5.6.3
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           repository: LongSoft/qt-5.6.3-static-x86-msvc2017
           path: qt5
@@ -384,7 +384,7 @@ jobs:
         shell: bash
         run: ctest -C Release --output-on-failure
       - name: Upload to artifacts
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: Windows 32-bit builds
           path: dist/*.zip
@@ -407,9 +407,9 @@ jobs:
     env:
       CL: -MP
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - name: Get Qt 6.12.1
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           repository: LongSoft/qt-6-static-x64-msvc2022
           path: qt6
@@ -453,7 +453,7 @@ jobs:
         shell: bash
         run: ctest -C Release --output-on-failure
       - name: Upload to artifacts
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: Windows 64-bit builds
           path: dist/*.zip
@@ -471,7 +471,7 @@ jobs:
     name: Meson build system test and unit tests with Qt 5 (Linux x64)
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - name: Get Deps
         run: |
           sudo apt update
@@ -501,7 +501,7 @@ jobs:
       EMULATOR: -DCMAKE_CROSSCOMPILING_EMULATOR=qemu-s390x;-L;/usr/s390x-linux-gnu
       QT_QPA_PLATFORM: offscreen
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       # Ubuntu keeps the packages for s390x on a server of their own, the runner's servers have none
       - name: Get the cross compiler, QEMU and Qt for s390x
         run: |
@@ -545,7 +545,7 @@ jobs:
           UEFITOOL_VER=$(cat version.h | grep PROGRAM_VERSION | cut -d'"' -f2)
           zip -qryj dist/UEFITool_${UEFITOOL_VER}_s390x_linux.zip build/UEFITool/uefitool LICENSE.md THIRD-PARTY-LICENSES.txt
       - name: Upload to artifacts
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: Linux s390x builds
           path: dist/*.zip
@@ -562,9 +562,9 @@ jobs:
     name: MinGW compiler test (shared Qt 6.5.0)
     runs-on: windows-2022
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - name: Install Qt
-        uses: jurplel/install-qt-action@v4.3.1
+        uses: jurplel/install-qt-action@v4.5.0
         with:
           version: '6.5.0'
           host: 'windows'
@@ -596,7 +596,7 @@ jobs:
     name: Fuzzer build test (Clang, Linux x64)
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - name: Create build directory
         run: cmake -E make_directory ${{runner.workspace}}/build
       - name: Configure everything
@@ -615,7 +615,7 @@ jobs:
           UEFITOOL_VER=$(cat ../UEFITool/version.h | grep PROGRAM_VERSION | cut -d'"' -f2) ; \
           zip -qryj ../dist/uefitool_fuzzers_${UEFITOOL_VER}_x64_linux.zip ./uefitool_*_fuzzer ../UEFITool/LICENSE.md ../UEFITool/THIRD-PARTY-LICENSES.txt
       - name: Upload to artifacts
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: Fuzzer
           path: ${{runner.workspace}}/dist/*.zip
@@ -655,9 +655,9 @@ jobs:
     name: Coverity Static Analysis (shared Qt 6.12.1)
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - name: Install Qt
-        uses: jurplel/install-qt-action@v4.3.1
+        uses: jurplel/install-qt-action@v4.5.0
         with:
           version: '6.12.1'
           host: 'linux'

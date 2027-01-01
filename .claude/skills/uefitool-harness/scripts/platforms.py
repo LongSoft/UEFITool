@@ -90,7 +90,7 @@ JOBS = {
         Step('Configure unit tests', TREE, 'cmake -S tests -B @@workspace@@/build-tests'),
         Step('Build unit tests', TREE, 'cmake --build @@workspace@@/build-tests --parallel 4'),
         Step('Run unit tests', TREE, 'ctest --test-dir @@workspace@@/build-tests --output-on-failure'),
-    ], 'f58f70ae2ae05a6c1317b475e4330c4c449679445c05a3a101615adaef6d2868'),
+    ], 'cfb5d47a7a0ed769fcbdc8166feb7c53a08f711ee8738ccce7252baf545af125'),
     'build_release_linux': Job('bash', {}, [
         Step('Create build directory', TREE, 'cmake -E make_directory @@workspace@@/build'),
         Step('Configure everything', 'build', 'cmake ../UEFITool'),
@@ -103,11 +103,11 @@ JOBS = {
         Step('Build unit tests (Qt 6)', TREE, 'cmake --build @@workspace@@/build-tests-qt --parallel 4'),
         Step('Run unit tests (Qt 6)', TREE,
              'QT_QPA_PLATFORM=offscreen ctest --test-dir @@workspace@@/build-tests-qt --output-on-failure'),
-    ], '7d5ffd87a7216d18842577076980bdde752af0193357d336f54f31ded75209fc'),
+    ], '90091d502f35e0eb2989932842f5b6846d5ecb47f9639758d95d15f58aede231'),
     'build_release_linux_tools': Job(
         'bash', {}, static_tools('x64', 'x86_64', 'LSB.*x86-64.*statically linked', '@@x64_emulator@@')
         + static_tools('s390x', 's390x', 'MSB.*S/390.*statically linked', 'qemu-s390x'),
-        '181c90ff5490103fe090931a3f2304a3df7e78e8ccc3782c85a9bd0c36cc3f3e'),
+        'bfcdb2f019475a683d144f3d565a921bf3f7599b1248e68f41809f89a22e3603'),
     # The one step of CI, without installing the packages and packing the programs
     'build_release_freebsd': Job('bash', {}, [
         Step('Build', TREE, "sh << 'EOF'\n"
@@ -121,7 +121,7 @@ JOBS = {
                             'cmake --build build-tests --parallel 4\n'
                             'ctest --test-dir build-tests --output-on-failure\n'
                             'EOF'),
-    ], '932396121d082d0fe26fee9d56ea3ae1df6afc4a8164d7b3d9be885b9abdd163'),
+    ], '08442c0f73c67887ff80641f46fc99739cfa41062fb4df9d19593a0f8b238bf2'),
     'build_release_windows_32': Job('powershell', {'CL': '-MP'}, [
         Step('Create UEFIExtract build directory', TREE,
              'cmake -E make_directory @@workspace@@/build/UEFIExtract'),
@@ -145,7 +145,7 @@ JOBS = {
              'cmake -G "Visual Studio 17 2022" -A Win32 -T "v141_xp" ../../UEFITool/tests/'),
         Step('Build unit tests', 'build/tests', 'cmake --build . --config Release --parallel 4'),
         Step('Run unit tests', 'build/tests', 'ctest -C Release --output-on-failure'),
-    ], '2a9fa40375a87db6382e41cded14b0d020f2fdb30f27c46499f8845f5841e709'),
+    ], 'a6afb5ea7c63845575197ea7bad2a9df15f418ff467bb60d3ae39c79640600cf'),
     'build_release_windows_64': Job('powershell', {'CL': '-MP'}, [
         Step('Create build directory', TREE, 'cmake -E make_directory @@workspace@@/build'),
         Step('Configure everything', 'build',
@@ -155,7 +155,7 @@ JOBS = {
         Step('Configure unit tests', 'build/tests', 'cmake -A x64 ../../UEFITool/tests/'),
         Step('Build unit tests', 'build/tests', 'cmake --build . --config Release --parallel 4'),
         Step('Run unit tests', 'build/tests', 'ctest -C Release --output-on-failure'),
-    ], 'ed92e58101e8abd396c665d83f77b50a5c89fe18c60b0c440eb80cec79cd6ecd'),
+    ], 'd35709ea160441db4fc7ac15403fc102a334c17457a427426e7f3a53f1623fe9'),
     'build_test_linux_meson': Job('bash', {}, [
         Step('Configure build', TREE, 'mkdir build-meson && meson ./build-meson'),
         Step('Build everything', TREE, 'ninja -C build-meson'),
@@ -164,7 +164,7 @@ JOBS = {
         Step('Build unit tests (Qt 5)', TREE, 'cmake --build build-tests-qt5 --parallel 4'),
         Step('Run unit tests (Qt 5)', TREE,
              'QT_QPA_PLATFORM=offscreen ctest --test-dir build-tests-qt5 --output-on-failure'),
-    ], '378f6f1366e0a5ed82ca85b1cbe3c5255d6680d8b041baf9362335d1c23384b9'),
+    ], '717b8dbca77513b5aef63b3963ce1b5a17c9da93eb04eb37608d7b16f4a7f77f'),
     'build_release_linux_s390x': Job('bash', {
         'CROSS': '-DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=s390x '
                  '-DCMAKE_C_COMPILER=s390x-linux-gnu-gcc -DCMAKE_CXX_COMPILER=s390x-linux-gnu-g++',
@@ -183,7 +183,7 @@ JOBS = {
              'cmake -S tests -B build-tests-qt -DUEFITOOL_TESTS_USE_QT=ON $CROSS "$EMULATOR"'),
         Step('Build unit tests (Qt 6)', TREE, 'cmake --build build-tests-qt --parallel 4'),
         Step('Run unit tests (Qt 6)', TREE, 'ctest --test-dir build-tests-qt --output-on-failure'),
-    ], '76d90dc9a27ec8a87ef5d64eda4d7bb3f01337ec22109cfd292cc66ff65b67c5'),
+    ], '8d29d9d4813883d38c33fbe8d832fb78cc188f256e83d6b19b7abebc938625a9'),
     # Qt and its compiler come from install-qt-action in CI: the config puts them on the PATH
     'build_test_windows_mingw': Job('powershell', {}, [
         Step('Build everything', TREE, 'cmake -G "MinGW Makefiles" -B build .\n'
@@ -196,14 +196,14 @@ JOBS = {
         Step('Build unit tests (Qt 6)', TREE, 'cmake --build build-tests-qt --parallel 4'),
         Step('Run unit tests (Qt 6)', TREE, "$env:QT_QPA_PLATFORM = 'offscreen'\n"
                                             'ctest --test-dir build-tests-qt --output-on-failure'),
-    ], '6802fb9a200ef221ac92e2248a85f6872f9b55446cae40e3e2be6c72ee4ad3c1'),
+    ], '63f36c08661658297aadc339fb32e7d3d838f092e20c29d56922a94f9d7cecba'),
     'build_test_linux_fuzzer': Job('bash', {}, [
         Step('Create build directory', TREE, 'cmake -E make_directory @@workspace@@/build'),
         Step('Configure everything', 'build',
              'CC=/usr/bin/clang CXX=/usr/bin/clang++ cmake -DUEFITOOL_TESTS_FUZZ=ON -DUEFITOOL_TESTS_SANITIZE=ON '
              '../UEFITool/tests'),
         Step('Build everything', 'build', 'cmake --build . --parallel 4'),
-    ], '2d198254530495ba2043a37884142ebc44773a8c83610c3fd4e2e1159ee06d64'),
+    ], '2b3ec67288578f741d862c7ce1c856dc85ad9c42b7d23b86be53446d5daece70'),
     # Not one of CI's: both test builds on a real big-endian system, built as releases are, where the cross job
     # only emulates one in user mode
     's390x_system': Job('bash', {}, [
