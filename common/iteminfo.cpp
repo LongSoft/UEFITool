@@ -60,7 +60,7 @@ static UString detailIndent(const char* label)
 
 // A text from the image can hold line breaks. Its further lines are indented below the label, so that none of
 // them passes for a line with a label of its own
-void ItemInfo::text(const char* label, const UString & value)
+static UString indentedLines(const char* label, const UString & value)
 {
     UString lines = value;
     lines.replace(UString("\r\n"), UString("\n"));
@@ -70,7 +70,12 @@ void ItemInfo::text(const char* label, const UString & value)
         length--;
     lines = lines.left(length);
     lines.replace(UString("\n"), UString("\n") + detailIndent(label));
-    info += UString(label) + UString(LABEL_END) + lines + UString("\n");
+    return lines;
+}
+
+void ItemInfo::text(const char* label, const UString & value)
+{
+    info += UString(label) + UString(LABEL_END) + indentedLines(label, value) + UString("\n");
 }
 
 void ItemInfo::number(const char* label, const UINT64 value)
@@ -121,7 +126,7 @@ void ItemInfo::list(const char* label, const UString & value, const std::vector<
     else
         text(label, value);
     for (size_t i = 0; i < values.size(); i++)
-        info += detailIndent(label) + values[i] + UString("\n");
+        info += detailIndent(label) + indentedLines(label, values[i]) + UString("\n");
 }
 
 void ItemInfo::names(const char* label, const std::vector<UString> & values)

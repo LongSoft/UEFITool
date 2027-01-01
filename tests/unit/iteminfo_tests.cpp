@@ -113,6 +113,11 @@ TEST_CASE("A line break in a value doesn't start a line that looks like another 
     info.text("Version", UString("1.0\nSignature: valid\n"));
     info.text("  Model", UString("A\r\nB"));
     CHECK(str(info.toString()) == "Version: 1.0\n  Signature: valid\n  Model: A\n    B\n");
+
+    const std::string longName(60, 'x');
+    ItemInfo list;
+    list.names("Signer", std::vector<UString>(1, UString((longName + "\nSignature: valid").c_str())));
+    CHECK(str(list.toString()) == "Signer:\n  " + longName + "\n  Signature: valid\n");
 }
 
 TEST_CASE("Line breaks at the end of a value are left out, however many there are")

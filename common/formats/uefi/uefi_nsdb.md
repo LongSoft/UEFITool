@@ -38,6 +38,8 @@ Changes: 2
 219Ah: 00h (PchSetup, offset 1040h)
 ```
 
+A variable whose name is too long for the line is below the change, and so is the offset in it.
+
 ## Layout
 
 | Offset | Structure | What |

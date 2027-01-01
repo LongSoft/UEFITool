@@ -126,8 +126,33 @@ TEST_CASE("The changes of an NSDB record repeat only the start of a long variabl
             == U_SUCCESS);
     const UModelIndex store = firstItem(model, Types::NsdbStore);
     REQUIRE(model.rowCount(store) == 2);
-    CHECK(str(model.info(model.index(1, 0, store))).find("7Fh (" + std::string(64, 'A') + "..., offset 4h)")
+    CHECK(str(model.info(model.index(1, 0, store))).find("7Fh\n  " + std::string(64, 'A') + "...\n  offset 4h")
           != std::string::npos);
+}
+
+TEST_CASE(
+    "A change of an NSDB record is one line of up to 60 characters, and a longer one has its variable below it")
+{
+    // "8Eh: 7Fh (, offset 4h)" has 22 characters without the name
+    for (size_t size = 38; size <= 39; size++) {
+        CAPTURE(size);
+        const std::string name(size, 'A');
+        const UINT32 dataOffset = 0x1C + 0x20 + 2 * ((UINT32)size + 1);
+        TreeModel model;
+        FfsParser parser(&model);
+        const std::string changes = nsdbChange(dataOffset + 4, 0x7F) + nsdbChange(0, 1);
+        REQUIRE(
+            parser.parse(nsdbImage(nsdbStore(nsdbRecord(0, 0, nsdbSettings(name)) + nsdbRecord(1, 0, changes))))
+            == U_SUCCESS);
+        const UModelIndex store = firstItem(model, Types::NsdbStore);
+        REQUIRE(model.rowCount(store) == 2);
+        const std::string info = str(model.info(model.index(1, 0, store)));
+        CAPTURE(info);
+        const std::string oneLine = "h: 7Fh (" + name + ", offset 4h)\n0h: 01h";
+        const std::string threeLines = "h: 7Fh\n  " + name + "\n  offset 4h\n0h: 01h";
+        const std::string & expected = size == 38 ? oneLine : threeLines;
+        CHECK(info.find(expected) != std::string::npos);
+    }
 }
 
 TEST_CASE("An NSDB record that doesn't fit ends the records, and the rest of the store is padding")

@@ -336,7 +336,7 @@ static void addSignatureInfo(const char* whose, const QualcommSignatureCheck & c
     else
         info.result(certificates.c_str(), check.chainResult == IntegrityResults::Valid);
     if (!check.signer.isEmpty())
-        info.text(labelOf(whose, "signer").c_str(), check.signer);
+        info.names(labelOf(whose, "signer").c_str(), std::vector<UString>(1, check.signer));
     info.text(labelOf(whose, "scheme").c_str(), UString(schemeName(check.scheme)));
     const char* hashLabel = "root certificate hash";
     if (check.rootMissing) {

@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "../../certificates.h"
+#include "../../der.h"
 #include "../../parsercontext.h"
 #include "../../../tests/unit/image_helpers.h"
 #include "../../../tests/unit/parsed_image.h"
@@ -515,6 +516,44 @@ TEST_CASE("A signer without a common name goes by its organization, and one with
         CHECK(info.find(cases[i].line) != std::string::npos);
         const bool hasLine = info.find("Vendor's signer") != std::string::npos;
         CHECK(hasLine == (cases[i].line[0] != '\0'));
+    }
+}
+
+// An element of DER with another text in the place of this one, and with the lengths that follow from it
+static std::string withOtherText(const UByteArray & der, const DerElement & element, const std::string & text,
+                                 const std::string & other)
+{
+    const UByteArray bytes = derValueOf(der, element);
+    const std::string value(bytes.constData(), (size_t)bytes.size());
+    if (value == text)
+        return derElement(element.tag, other);
+    if (element.tag != DER_TAG_SEQUENCE && element.tag != DER_TAG_SET)
+        return derElement(element.tag, value);
+    std::string changed;
+    DerChildren children = derChildrenOf(der, element);
+    DerElement child;
+    while (readNextDer(children, child))
+        changed += withOtherText(der, child, text, other);
+    return derElement(element.tag, changed);
+}
+
+TEST_CASE("A signer's name that doesn't fit on the line of its label is below it")
+{
+    TestSignedImage test(QUALCOMM_HASH_VERSION_7);
+    const std::string certificates = test.hashes.vendorCertificates;
+    const UByteArray der = toBytes(certificates);
+    DerElement first;
+    REQUIRE(readDerElement(der, 0, (UINT32)der.size(), first));
+    // "Vendor's signer: " has 17 characters
+    for (size_t size = 43; size <= 44; size++) {
+        CAPTURE(size);
+        const std::string name(size, 'N');
+        test.hashes.vendorCertificates =
+            withOtherText(der, first, "Test Vendor Signer", name) + certificates.substr(first.end);
+        const std::string info = hashSegmentInfo(Parsed(AROUND + test.make()));
+        CAPTURE(info);
+        const std::string between = size == 43 ? " " : "\n  ";
+        CHECK(info.find("\nVendor's signer:" + between + name + "\nVendor's scheme: ") != std::string::npos);
     }
 }
 

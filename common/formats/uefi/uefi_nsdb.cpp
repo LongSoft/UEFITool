@@ -75,7 +75,11 @@ UString settingsChangeText(const TreeModel* model, const UModelIndex & store, co
     UString name = model->text(variable);
     if (name.length() > NSDB_MAX_NAME_LENGTH)
         name = name.left(NSDB_MAX_NAME_LENGTH) + UString("...");
-    return change + UString(" (") + name + usprintf(", offset %Xh)", offset - dataStart);
+    std::vector<UString> place(1, name);
+    place.push_back(usprintf("offset %Xh", offset - dataStart));
+    ItemInfo info;
+    info.names(uToUtf8(usprintf("%Xh", offset)).c_str(), value, place, 2);
+    return info.lines();
 }
 
 // The sizes have to be the same and fit, and the first record has to hold a variable store of its size. The other
