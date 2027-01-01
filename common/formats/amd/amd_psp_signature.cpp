@@ -665,7 +665,7 @@ static void verifyBiosSignature(ParserContext & context, const AMD_SIGNED_BIOS &
                                    ItemRange(), ItemRange() };
     ItemInfo info;
     const ByteReader reader(stored.signature);
-    if (isFilledWith(reader, 0, (UINT64)size, 0) || isFilledWith(reader, 0, (UINT64)size, ERASED_BYTE)) {
+    if (isFilledWith(reader, 0, (UINT32)size, 0) || isFilledWith(reader, 0, (UINT32)size, ERASED_BYTE)) {
         info.text("Signature", UString("not set"));
         context.model->addInfoLine(index, info.lines());
         return;

@@ -681,7 +681,7 @@ static bool parseBiosEntryTarget(ParserContext & context, const UByteArray & amd
 static bool isEmptyRange(const UByteArray & amdImage, const UINT32 offset, const UINT32 size)
 {
     const ByteReader reader(amdImage);
-    const UINT64 fittingSize = std::min<UINT64>(size, reader.size() - offset);
+    const UINT32 fittingSize = (UINT32)std::min<UINT64>(size, reader.size() - offset);
     return isFilledWith(reader, offset, fittingSize, ERASED_BYTE) || isFilledWith(reader, offset, fittingSize, 0);
 }
 

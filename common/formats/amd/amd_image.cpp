@@ -444,7 +444,7 @@ static void addFileSystems(ParserContext & context, const UByteArray & bankImage
     if (amd.fileSystems.empty())
         return;
     const ByteRanges ranges = amdRangesOf(context, bankImage, rom);
-    const UINT64 imageBase = context.imageState.imageBase;
+    const UINT32 imageBase = context.imageState.imageBase;
     const UINT64 protectedRegionsBase = context.imageState.protectedRegionsBase;
     context.imageState.imageBase = context.model->base(bankIndex);
     context.imageState.protectedRegionsBase = context.imageState.imageBase;

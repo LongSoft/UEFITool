@@ -482,10 +482,10 @@ static ItemSpec specOf(const TreeModel & model, const UModelIndex & index)
 static bool areAllOfName(const std::vector<ImageChange> & changes, const std::vector<ItemSpec> & items,
                          const size_t first)
 {
-    const UINT32 count = items[first].count;
+    const UINT64 count = items[first].count;
     if (count < 2 || count > changes.size() - first)
         return false;
-    std::set<UINT32> which;
+    std::set<UINT64> which;
     for (size_t i = first; i < first + count; i++) {
         const bool isSameChange = changes[i].kind == changes[first].kind
             && changes[i].source == changes[first].source
@@ -513,7 +513,7 @@ ChangeList changeListOf(const ParsedImage & image, const std::vector<ImageChange
         line.kind = changes[i].kind;
         line.item = items[i];
         if (areAllOfName(changes, items, i)) {
-            next = i + items[i].count;
+            next = i + (size_t)items[i].count;
             line.item.isAll = true;
             line.item.which = 0;
             line.item.count = 0;
