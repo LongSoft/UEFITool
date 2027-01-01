@@ -1063,7 +1063,7 @@ void UEFITool::about()
            "Engine uses zlib compression code made by <a href=http://gailly.net>Jean-loup Gailly</a> and "
            "<a href=https://github.com/madler>Mark Adler</a>.<br>"
            "Engine uses Brotli compression code made by <a href=https://github.com/google/brotli>Google</a>.<br>"
-           "Engine uses Zstandard compression code made by <a href=https://github.com/facebook/zstd>Meta</a>.<br>"
+           "Engine uses Zstandard compression code made by <a href=https://github.com/meta/zstd>Meta</a>.<br>"
            "Engine uses LibTomCrypt hashing code made by <a href=https://github.com/libtom>LibTom developers</a>.<br>"
            "Engine uses SM3 hashing code made by <a href=https://github.com/Huawei>Huawei</a>.<br>"
            "Engine uses Intel ME Huffman tables made by "

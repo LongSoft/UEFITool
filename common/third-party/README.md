@@ -17,17 +17,18 @@ The code here keeps the style of its project: it is neither formatted nor checke
 | `LZMA` | [EDK2](https://github.com/tianocore/edk2) | adapted | LZMA streams of firmware sections |
 | `xz` | [XZ Embedded](https://github.com/tukaani-project/xz-embedded) | commit `52f2742` | XZ streams |
 | `zlib` | [zlib](https://github.com/madler/zlib) | 1.4 | zlib and GZip data, CRC-32 |
-| `zstd` | [Zstandard](https://github.com/facebook/zstd) | 1.5.7 | Files of coreboot packed with Zstandard |
+| `zstd` | [Zstandard](https://github.com/meta/zstd) | 1.6.0 | Files of coreboot packed with Zstandard |
 | `UEFITool/QHexView` | [QHexView](https://github.com/Dax89/QHexView) | 5.1.4 | The hex view of the GUI |
 | `tests/third_party/doctest` | [doctest](https://github.com/doctest/doctest) | 2.5.3 | The unit tests |
 
 ## How changes are marked
 
 A change of ours to a copied file has a comment that begins with `UEFITool:` and says why it is needed, so that a
-search for `UEFITool:` finds them. The changes are also listed below. Three kinds have no marks in the code:
+search for `UEFITool:` finds them. The changes are also listed below. Four kinds have no marks in the code:
 - the include paths of Brotli, because the same change is made at every place;
 - `LZMA/*.c` and `LZMA/*.h`, which are adapted as a whole;
-- lines that are only gone, and `Q_OS_MACOS` in QHexView.
+- lines that are only gone, and `Q_OS_MACOS` in QHexView;
+- spaces at the ends of lines, which are cut off.
 
 ## Updating a library
 
@@ -116,8 +117,7 @@ thread needs. The dictionary builder, the formats of versions before 1.0, the th
 builds with the image builder need `compress`, which it packs with.
 
 - **`common/portability_macros.h`:** `ZSTD_DISABLE_ASM` is defined, as the file with assembler isn't here.
-- **`compress/zstd_compress.c`:** the definition of `ZSTD_convertBlockSequences` has the `const` that its declaration
-  has, as MSVC warns of the difference.
+- **`compress/zstd_compress.c`:** 16 lines have no spaces at their ends.
 
 `common/compression/zstandard.*` has the calls the engine makes.
 
