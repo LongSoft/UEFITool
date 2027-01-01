@@ -2980,9 +2980,10 @@ bool FfsBuilder::buildFields(const UModelIndex & index, BuiltBytes & item, Build
     const bool isOtherItem = replacement && !replacement->isBody;
     // A volume has less than its header states where the data ends early, or where the next volume begins. The
     // parser sees the second case by what else is wrong in the header, so a right checksum would hide the wrong
-    // length. A new volume gets a right length as well
+    // length. It has more where a flash map shows that it goes on, and the firmware runs with the header as it is.
+    // A new volume gets a right length as well
     const UINT64 statedLength = statedVolumeLength(index);
-    if (!isOtherItem && statedLength > model->fullSize(index)) {
+    if (!isOtherItem && statedLength != 0 && statedLength != model->fullSize(index)) {
         if (buildsAll)
             addLogEntry(index, BuildResults::Copied,
                         usprintf("Header copied, it states %llXh bytes of a volume of %Xh",

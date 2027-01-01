@@ -36,7 +36,8 @@ by the builder's own code (`common/builderfields.*`). The log has a line for eac
   is in it.
 - `Unpacked data: changed at 1A0h, packed data kept`: a build without a change packs nothing.
 - `Header copied, it states 20000h bytes of a volume of 10000h`: the header of a volume that ends early stays
-  whole, as a right checksum would make the parser believe its length.
+  whole, as a right checksum would make the parser believe its length. So does that of a volume which a flash map
+  shows to go on.
 - `Copied, its items have 8h bytes of its Ch`: the items don't fill their parent, a bug of the parser.
 
 The second line of the log says how many bytes changed, and how many of them lie in no field the log names.

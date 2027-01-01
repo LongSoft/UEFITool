@@ -23,6 +23,7 @@
 #include "../../records.h"
 #include "../../treemodel.h"
 #include "../../types.h"
+#include "../uefi/uefi_volume.h"
 #include "phoenix_flash_map.h"
 
 namespace {
@@ -138,6 +139,86 @@ TEST_CASE("A map whose entries run past its volume is no item, and has a message
         CHECK(messageCount(parser, text) == (size_t)isCut);
         if (isCut)
             CHECK(messageLevel(parser, text) == MessageLevels::Error);
+    }
+}
+
+TEST_CASE("A volume goes on to the end in the flash map when the end in its header cuts a range of the map")
+{
+    // The flash begins at 1000h of the image, and its volume at 1000h of the flash. The header states 2000h bytes,
+    // so the volume would end at 3000h of the flash
+    const UINT32 flash = 0x1000;
+    const UINT32 volumeStart = 0x2000;
+    const UINT32 stated = 0x2000;
+    const UINT16 data = PHOENIX_FLASH_MAP_DATA_TYPE_DATA_BLOCK;
+    const std::string cutting = phoenixFlashMap(0x4000, 0x1000, 0x4000, 0x2800, 0x1000);
+    const struct {
+        const char* what;
+        std::string map;       // At 4000h of the flash
+        std::string secondMap; // At 6000h
+        bool hasOtherVolume;   // From 3000h to 4000h
+        bool isChecksumRight;
+        UINT32 size; // Of the volume
+    } cases[] = {
+        { "range over the end", cutting, "", false, true, 0x4000 },
+        { "wrong checksum", cutting, "", false, false, 0x4000 },
+        { "range up to the end", phoenixFlashMap(0x4000, 0x1000, 0x4000, 0x2800, 0x800), "", false, false,
+          stated },
+        { "range behind the end", phoenixFlashMap(0x4000, 0x1000, 0x4000, 0x3000, 0x800), "", false, false,
+          stated },
+        { "range from the start", phoenixFlashMap(0x4000, 0x1000, 0x4000, 0x1000, 0x2001), "", false, false,
+          0x4000 },
+        { "range from before", phoenixFlashMap(0x4000, 0x1000, 0x4000, 0xFFF, 0x2800), "", false, false, stated },
+        { "range to the mapped end", phoenixFlashMap(0x4000, 0x1000, 0x4000, 0x2800, 0x2800), "", false, false,
+          0x4000 },
+        { "range past it", phoenixFlashMap(0x4000, 0x1000, 0x4000, 0x2800, 0x2801), "", false, false, stated },
+        { "smaller in the map", phoenixFlashMap(0x4000, 0x1000, 0x1000, 0x1800, 0x1000), "", false, false,
+          stated },
+        { "another volume", phoenixFlashMap(0x4000, 0x2000, 0x3000, 0x2800, 0x1000), "", false, false, stated },
+        { "a copy of a map", phoenixFlashMap(0x3000, 0x1000, 0x4000, 0x2800, 0x1000), "", false, false, stated },
+        { "no volume", phoenixFlashMap(0x4000, 0x1000, 0x4000, 0x2800, 0x1000, data), "", false, false, stated },
+        { "up to the image's end", phoenixFlashMap(0x4000, 0x1000, 0x8000, 0x2800, 0x1000), "", false, false,
+          0x8000 },
+        { "past the image's end", phoenixFlashMap(0x4000, 0x1000, 0x8001, 0x2800, 0x1000), "", false, false,
+          stated },
+        { "two maps", cutting, phoenixFlashMap(0x6000, 0x1000, 0x4000, 0x2800, 0x1000), false, false, 0x4000 },
+        { "two that differ", cutting, phoenixFlashMap(0x6000, 0x1000, 0x5000, 0x2800, 0x1000), false, false,
+          stated },
+        { "another volume in it", cutting, "", true, false, stated },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(cases[i].what);
+        std::string volume = nvramVolume(std::string());
+        volume.resize(0x8000, '\xFF');
+        put(volume, offsetof(EFI_FIRMWARE_VOLUME_HEADER, FvLength), stated, 8);
+        put(volume, sizeof(EFI_FIRMWARE_VOLUME_HEADER), stated / 0x1000, 4);
+        put(volume, sizeof(EFI_FIRMWARE_VOLUME_HEADER) + sizeof(UINT32), 0x1000, 4);
+        sumVolumeHeader(volume, sizeof(EFI_FIRMWARE_VOLUME_HEADER) + 2 * sizeof(EFI_FV_BLOCK_MAP_ENTRY));
+        if (!cases[i].isChecksumRight)
+            volume[offsetof(EFI_FIRMWARE_VOLUME_HEADER, Checksum)] ^= 1;
+        std::string image = std::string(volumeStart, '\xFF') + volume;
+        if (cases[i].hasOtherVolume)
+            image.replace(flash + 0x3000, 0x1000, ffsVolume(std::vector<std::string>(), 0x1000));
+        image.replace(flash + 0x4000, cases[i].map.size(), cases[i].map);
+        image.replace(flash + 0x6000, cases[i].secondMap.size(), cases[i].secondMap);
+
+        const UByteArray bytes = toBytes(image);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(bytes) == U_SUCCESS);
+        const UModelIndex index = firstItem(model, Types::Volume);
+        REQUIRE(index.isValid());
+        CHECK(model.base(index) == volumeStart);
+        CHECK(model.fullSize(index) == cases[i].size);
+        const bool isFromMap = cases[i].size != stated;
+        const char* const text =
+            "Volume size stored in header 2000h cuts through a range of the Phoenix flash map";
+        CHECK(messageCount(parser, text) == (size_t)isFromMap);
+        if (isFromMap)
+            CHECK(messageLevel(parser, text) == MessageLevels::Warning);
+        CHECK(itemsWithMessage(parser, VolumeMessages::SizeDiffersFromBlockMap).empty());
+        // The map has an item where it lies in the volume
+        CHECK((countItems(model, Types::PhoenixFlashMapStore) != 0) == (cases[i].size >= 0x4000));
+        CHECK(ParserInvariants(&model).verify(bytes).empty());
     }
 }
 

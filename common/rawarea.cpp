@@ -32,6 +32,7 @@
 #include "formats/intel/intel_image.h"
 #include "formats/intel/intel_fit.h"
 #include "formats/intel/intel_me_code.h"
+#include "formats/phoenix/phoenix_flash_map.h"
 #include "formats/phoenix/phoenix_volume.h"
 #include "records.h"
 #include "types.h"
@@ -113,6 +114,24 @@ USTATUS parseNestedImage(ParserContext & context, const NestedImageKind kind, co
     context.imageState = outerState;
     model->setInsertionPoint(insertionPoint);
     return result;
+}
+
+// The size that a flash map gives a volume, or 0 when the header counts. A map is out of date when another volume
+// begins in the range that it has for this one
+static UINT32 mappedVolumeSize(const std::map<UINT32, UINT32> & mappedSizes, const UByteArray & data,
+                               const UINT32 offset)
+{
+    const std::map<UINT32, UINT32>::const_iterator mapped = mappedSizes.find(offset);
+    if (mapped == mappedSizes.end())
+        return 0;
+    const ByteReader reader(data);
+    const UINT64 end = (UINT64)offset + mapped->second;
+    EFI_FIRMWARE_VOLUME_HEADER next;
+    for (UINT64 at = (UINT64)offset + 0x1000; at < end && reader.read(at, next); at += 0x1000) {
+        if (next.Signature == EFI_FV_SIGNATURE)
+            return 0;
+    }
+    return mapped->second;
 }
 
 // A volume can't hold the start of another that runs past its end. When one does and its header is suspect, as its
@@ -255,6 +274,7 @@ USTATUS parseRawArea(ParserContext & context, const UModelIndex & index, const U
     // Search for and parse all items
     UINT32 itemsEnd = found.offset; // Of the items added so far
     std::vector<SplitPartitionPart> splitPartitions;
+    const std::map<UINT32, UINT32> mappedSizes = phoenixVolumeSizes(data);
 
     while (!result && !context.hasMaxItems(index)) {
         const UINT8 itemType = found.type;
@@ -268,7 +288,12 @@ USTATUS parseRawArea(ParserContext & context, const UModelIndex & index, const U
 
         // A volume whose length runs into the next one must not swallow it
         const UINT32 headerItemSize = itemSize;
+        UINT32 mappedSize = 0;
         if (itemType == Types::Volume)
+            mappedSize = mappedVolumeSize(mappedSizes, data, itemOffset);
+        if (mappedSize != 0)
+            itemSize = mappedSize;
+        else if (itemType == Types::Volume)
             itemSize = volumeSizeBeforeNextVolume(data, itemOffset, itemSize, itemAltSize);
 
         // Check that item is fully present in input. A volume cut short in its free space is parsed as far as
@@ -342,7 +367,13 @@ USTATUS parseRawArea(ParserContext & context, const UModelIndex & index, const U
                     cutRecord.cutSize = cutSize;
                     model->addRecord(volumeIndex, cutRecord);
                 }
-                if (itemSize + cutSize != headerItemSize)
+                if (mappedSize != 0)
+                    context.msgWarning(VolumeMessages::EndsInsideMappedRange,
+                                       usprintf("Volume size stored in header %Xh cuts through a range of the "
+                                                "Phoenix flash map, taken as %Xh",
+                                                headerItemSize, itemSize),
+                                       volumeIndex);
+                else if (itemSize + cutSize != headerItemSize)
                     context.msgError(
                         VolumeMessages::OverlapsNextVolume,
                         usprintf("Volume size stored in header %Xh runs into the next volume, taken as %Xh",

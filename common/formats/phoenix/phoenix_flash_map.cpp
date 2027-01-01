@@ -23,6 +23,7 @@
 #include "../../types.h"
 #include "../../utility.h"
 #include "../formats.h"
+#include "../uefi/uefi_volume.h"
 
 const UByteArray PHOENIX_FLASH_MAP_SIGNATURE("\x5F\x46\x4C\x41\x53\x48\x5F\x4D\x41\x50",
                                              PHOENIX_FLASH_MAP_SIGNATURE_SIZE);
@@ -117,6 +118,80 @@ UINT32 phoenixFlashMapSize(RawAreaSearch & search, const UINT32 offset)
                  search.dataOffset + offset, header.NumEntries),
         search.index);
     return 0;
+}
+
+// Where the flash begins that a map describes, which can lie in front of the data. Returns false for a map without
+// an entry for itself
+static bool findFlashStart(const std::vector<PHOENIX_FLASH_MAP_ENTRY> & entries, const UINT32 mapOffset,
+                           INT64 & start)
+{
+    for (size_t i = 0; i < entries.size(); i++) {
+        const UByteArray guid(reinterpret_cast<const char*>(&entries[i].Guid), sizeof(EFI_GUID));
+        if (guid != SELF_GUID)
+            continue;
+        start = (INT64)mapOffset - entries[i].Offset;
+        return true;
+    }
+    return false;
+}
+
+// Whether a range of the map begins in the volume and ends behind it, but still where the map has the volume
+static bool isRangeCut(const std::vector<PHOENIX_FLASH_MAP_ENTRY> & entries,
+                       const PHOENIX_FLASH_MAP_ENTRY & volume, const UINT64 statedSize)
+{
+    const UINT64 statedEnd = volume.Offset + statedSize;
+    const UINT64 mappedEnd = (UINT64)volume.Offset + volume.Size;
+    for (size_t i = 0; i < entries.size(); i++) {
+        const UINT64 start = entries[i].Offset;
+        const UINT64 end = start + entries[i].Size;
+        const bool isCut = start >= volume.Offset && start < statedEnd && end > statedEnd;
+        if (isCut && end <= mappedEnd && entries[i].DataType == PHOENIX_FLASH_MAP_DATA_TYPE_DATA_BLOCK)
+            return true;
+    }
+    return false;
+}
+
+static void addVolumeSizes(const std::vector<PHOENIX_FLASH_MAP_ENTRY> & entries, const INT64 flashStart,
+                           const ByteReader & reader, std::map<UINT32, UINT32> & sizes)
+{
+    for (size_t i = 0; i < entries.size(); i++) {
+        const INT64 offset = flashStart + entries[i].Offset;
+        const UINT32 size = entries[i].Size;
+        const bool isVolume = entries[i].DataType == PHOENIX_FLASH_MAP_DATA_TYPE_VOLUME;
+        EFI_FIRMWARE_VOLUME_HEADER header;
+        if (!isVolume || offset < 0 || !reader.fits((UINT64)offset, size) || !reader.read((UINT64)offset, header))
+            continue;
+        if (!isRangeCut(entries, entries[i], header.FvLength))
+            continue;
+        const std::map<UINT32, UINT32>::iterator known = sizes.find((UINT32)offset);
+        if (known == sizes.end())
+            sizes[(UINT32)offset] = size;
+        else if (known->second != size)
+            known->second = 0;
+    }
+}
+
+std::map<UINT32, UINT32> phoenixVolumeSizes(const UByteArray & data)
+{
+    std::map<UINT32, UINT32> sizes;
+    const ByteReader reader(data);
+    UINT32 searchedSize = 0;
+    for (;;) {
+        const int place = data.indexOf(PHOENIX_FLASH_MAP_SIGNATURE, (int)searchedSize);
+        if (place < 0)
+            return sizes;
+        const UINT32 mapOffset = (UINT32)place;
+        searchedSize = mapOffset + PHOENIX_FLASH_MAP_SIGNATURE_SIZE;
+        PHOENIX_FLASH_MAP_HEADER header;
+        std::vector<PHOENIX_FLASH_MAP_ENTRY> entries;
+        if (!readHeader(reader, mapOffset, header)
+            || !reader.readArray((UINT64)mapOffset + sizeof(header), header.NumEntries, entries))
+            continue;
+        searchedSize = mapOffset + sizeOfMap(header);
+        INT64 flashStart = 0;
+        if (findFlashStart(entries, mapOffset, flashStart))
+            addVolumeSizes(entries, flashStart, reader, sizes);
+    }
 }
 
 static void addEntry(ParserContext & context, const UByteArray & data, const UINT32 offset,

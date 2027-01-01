@@ -518,6 +518,32 @@ TEST_CASE("The wrong checksum of a FIT is put right when its image is built")
     CHECK(right == image);
 }
 
+TEST_CASE("A volume with the size of a flash map keeps its header when its image is built")
+{
+    const bool checksums[] = { true, false };
+    for (const bool isChecksumRight : checksums) {
+        CAPTURE(isChecksumRight);
+        // The header states 2000h bytes, and a range of the map goes from 1800h to 2800h
+        std::string image = nvramVolume(std::string());
+        image.resize(0x5000, '\xFF');
+        if (!isChecksumRight)
+            image[offsetof(EFI_FIRMWARE_VOLUME_HEADER, Checksum)] ^= 1;
+        const std::string map = phoenixFlashMap(0x3000, 0, 0x4000, 0x1800, 0x1000);
+        image.replace(0x3000, map.size(), map);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(toBytes(image)) == U_SUCCESS);
+        const UModelIndex volume = firstItem(model, Types::Volume);
+        REQUIRE(model.fullSize(volume) == 0x4000);
+        std::vector<BuildLogEntry> log;
+        CHECK(built(model, &log) == image);
+        REQUIRE(log.size() == 1);
+        CHECK(log[0].index == volume);
+        CHECK(log[0].result == BuildResults::Copied);
+        CHECK(log[0].text == UString("Header copied, it states 2000h bytes of a volume of 4000h"));
+    }
+}
+
 TEST_CASE("A volume that runs into the next one keeps its header when its image is built")
 {
     // Its checksum is wrong, too. With a right one the parser would believe the length, and the first volume would

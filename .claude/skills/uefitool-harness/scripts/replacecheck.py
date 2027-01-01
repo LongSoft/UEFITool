@@ -222,8 +222,8 @@ class Comparison:
         self.other_trees |= {path for kind, path, _, _ in self.effects if kind == 'other-tree'}
         # The places of the checksums that a replaced byte lies in, and that got their right value again
         self.written_over = []
-        # Volumes with less than they state keep their header, unless they are replaced as a whole
-        self.cut_short = {i['path'] for i in items if any(map(rebuildcheck.TOO_LONG.search, i['messages']))}
+        # Volumes with another size than they state keep their header, unless they are replaced as a whole
+        self.other_size = {i['path'] for i in items if any(map(rebuildcheck.OTHER_SIZE.search, i['messages']))}
 
     def hashes_over(self, changes, replaced):
         """The entries whose hashes follow some changes. One in an item that is replaced has the bytes it was
@@ -646,8 +646,8 @@ class Comparison:
                                 [place[1:] for place in extra if place[0] is None] + self.hash_places(kept))
 
     def new_header(self, path):
-        """The places of the length and the checksum of a volume that states too much, and gets them anew"""
-        base = self.by_path[path]['base'] if path in self.cut_short else None
+        """The places of the length and the checksum of a volume that states another size, and gets them anew"""
+        base = self.by_path[path]['base'] if path in self.other_size else None
         if base is None:
             return []
         checksum = self.field_place(path, 'Volume header checksum')

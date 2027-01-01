@@ -236,6 +236,7 @@ enum VolumeMessage {
     EntrySizeInvalid = MessageFormats::Volume + 16,
     SignatureInvalid = MessageFormats::Volume + 17,
     FreeSpaceFilledWrong = MessageFormats::Volume + 18,
+    EndsInsideMappedRange = MessageFormats::Volume + 19,
 };
 }
 

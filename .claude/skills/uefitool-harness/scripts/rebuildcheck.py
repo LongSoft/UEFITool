@@ -69,7 +69,9 @@ PACKED = re.compile(r'^\[([0-9.]+)\] Unpacked data: changed at [0-9A-F]+h, packe
 STATE = re.compile(r"^\[([0-9.]+)\] Copied, its state isn't valid$")
 BLOCKED = re.compile(r"^\[([0-9.]+)\] Copied, its ([^']+) can't follow a change(.*)$")
 HEADER = re.compile(r'^\[([0-9.]+)\] Header copied, it states [0-9A-F]+h bytes of a volume of [0-9A-F]+h$')
-TOO_LONG = re.compile(r'Volume size stored in header [0-9A-F]+h (?:is cut short by|runs into the next volume)')
+# The messages on volumes that have another size than their header states, whose header is copied
+OTHER_SIZE = re.compile(r'Volume size stored in header [0-9A-F]+h (?:is cut short by|runs into the next volume|'
+                        r'cuts through a range of)')
 VALUE = re.compile(r'^([^:]+): ([0-9A-F]+)h(?: \(\d+\))?, (?:valid|invalid, should be ([0-9A-F]+)h)')
 NAMED_STATE = re.compile(r'^State: [0-9A-F]+h \(')
 WRONG_TAIL = re.compile(r'Invalid file tail value ([0-9A-F]+)h')
@@ -271,10 +273,10 @@ class Comparison:
 
     def is_correctable(self, path, field):
         """Whether the builder writes an invalid field: not under a hash, in a file with an invalid state, or in a
-        header that states too much"""
+        header that states another size"""
         if (path, field) not in self.invalid or protectors(self.protected, self.by_path[path], field):
             return False
-        if field == 'Volume header checksum' and any(map(TOO_LONG.search, self.info(path, 'messages'))):
+        if field == 'Volume header checksum' and any(map(OTHER_SIZE.search, self.info(path, 'messages'))):
             return False
         return not any(NAMED_STATE.match(line) for p in (path, *parents(path)) for line in self.info(p, 'info'))
 
@@ -334,7 +336,7 @@ class Comparison:
         m = HEADER.match(line)
         if m:
             self.invalid.pop((m.group(1), 'Volume header checksum'), None)
-            return any(map(TOO_LONG.search, self.info(m.group(1), 'messages')))
+            return any(map(OTHER_SIZE.search, self.info(m.group(1), 'messages')))
         m = PACKED.match(line)
         if m:
             cause = CAUSE.match(m.group(2))

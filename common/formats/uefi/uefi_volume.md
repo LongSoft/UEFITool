@@ -123,12 +123,18 @@ header checksum the bytes are a volume all the same. The file system GUID decide
 | VOL-016 | error | Entry of the extended volume header at ... has an invalid size |
 | VOL-017 | error | RSA signature of the volume is invalid |
 | VOL-018 | warning | Volume free space is filled with FFh instead of 00h, which the erase polarity asks for |
+| VOL-019 | warning | Volume size stored in header ... cuts through a range of the Phoenix flash map, taken as ... |
 
-VOL-001 to VOL-003 come from the search of raw areas, which decides the size of a volume it finds. VOL-001 is no error,
-as all files of the volume are there.
+VOL-001 to VOL-003 and VOL-019 come from the search of raw areas, which decides the size of a volume it finds. VOL-001 is
+no error, as all files of the volume are there.
 
 ## Decisions
 
+- **A volume that a flash map shows to go on** behind the end in its header has the size of the map. This takes a range in
+  the [flash map](../phoenix/phoenix_flash_map.md) of Phoenix firmware, such as a variable store, that begins in the
+  volume and ends behind the stated end, but inside the volume of the map. Where the sizes only differ, nothing tells
+  which one is right, and the header counts. A wrong header checksum says nothing about it either. The builder copies
+  the header of such a volume.
 - **The alignment of revision 1 volumes** isn't verified: their alignment bits are seldom set to match.
 - **Volumes in compressed data** aren't checked for alignment, because they are copied into memory before use.
 - **A weakly aligned volume** can lie at any address. Its files keep their alignment only where it was linked, so

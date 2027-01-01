@@ -43,6 +43,12 @@ the address space is known. A range outside the opened image, as in capsules and
 That the map has no more entries than fit in 4 KB, 113 of them, and that all are there. Each range in use is a
 reference, which says whether its address leads to an item.
 
+A volume has the size that the map gives it, with VOL-019, when the end that its header states would cut a range of the map
+in two (see [volumes](../uefi/uefi_volume.md)). Otherwise a variable store that the map puts there couldn't be read whole.
+This needs a map whose entry for itself (8CB71915-531F-4AF5-82BF-A09140817BAA) has the offset where the map lies, as a
+copy in a variable tells nothing about the data around it. The header counts when two such maps don't agree on the
+volume, and when another volume begins in the range that the map has for it.
+
 ## Messages
 
 The numbers are listed in [messages.md](../../messages.md). PHX-004 and PHX-005 say that the entries don't fit, in a variable

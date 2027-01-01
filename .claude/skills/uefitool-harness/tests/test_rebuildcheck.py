@@ -328,7 +328,8 @@ class Unexplained(unittest.TestCase):
     def test_a_copied_header_is_explained_by_the_message_about_its_length(self):
         item = ('0.1', 'Volume / NVRAM', ['Checksum: 4CB1h, invalid, should be CA97h'])
         line = '[0.1] Header copied, it states 20000h bytes of a volume of 10000h'
-        for rest in ('runs into the next volume, taken as 10000h', 'is cut short by 10000h bytes of free space'):
+        for rest in ('runs into the next volume, taken as 10000h', 'is cut short by 10000h bytes of free space',
+                     'cuts through a range of the Phoenix flash map, taken as 30000h'):
             self.check([item], [line], [], ['[0.1] error VOL-002: Volume size stored in header 20000h ' + rest])
         self.check([item], [line], [line])
 

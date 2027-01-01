@@ -15,6 +15,8 @@
 #ifndef PHOENIX_FLASH_MAP_H
 #define PHOENIX_FLASH_MAP_H
 
+#include <map>
+
 #include "../../basetypes.h"
 #include "../../treemodel.h"
 #include "../../ubytearray.h"
@@ -53,6 +55,11 @@ typedef struct PHOENIX_FLASH_MAP_ENTRY_ {
 UINT32 phoenixFlashMapSize(RawAreaSearch & search, const UINT32 offset);
 USTATUS parsePhoenixFlashMap(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
                              const UModelIndex & parent);
+
+// The sizes of volumes in some data, by their offsets, that the flash maps in it give them. It has only volumes
+// that would end inside of a range of their map, such as a variable store, with the size in their header. A map
+// counts only with an entry for itself, which tells where the flash begins. The size is 0 if two maps don't agree
+std::map<UINT32, UINT32> phoenixVolumeSizes(const UByteArray & data);
 
 // A variable can hold a copy of the map, which gets the same items
 void parsePhoenixFlashMapVariable(ParserContext & context, const UModelIndex & index);

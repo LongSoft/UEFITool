@@ -59,6 +59,11 @@ std::string ffsVolume(const std::vector<std::string> & files, const size_t volum
 std::string volumeWithDataAt100h(const std::string & guid, const std::string & data);
 // An NVRAM volume with the store given at 100h
 std::string nvramVolume(const std::string & store);
+
+// A flash map of Phoenix firmware with an entry for itself, one for a volume and one for a range of data. Each has
+// its offset in the flash
+std::string phoenixFlashMap(const UINT32 ownOffset, const UINT32 volumeOffset, const UINT32 volumeSize,
+                            const UINT32 rangeOffset, const UINT32 rangeSize, const UINT16 volumeDataType = 0);
 // An authenticated variable of a VSS or VSS2 store, without alignment bytes behind it
 std::string vss2Variable(const std::string & name, const std::string & data);
 // Changes the checksum of a volume's header to the one its fields add up to

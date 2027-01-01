@@ -59,6 +59,7 @@
 #include "../../common/formats/intel/intel_pfr.h"
 #include "../../common/formats/intel/intel_pfr_update.h"
 #include "../../common/formats/intel/intel_vbt.h"
+#include "../../common/formats/phoenix/phoenix_flash_map.h"
 #include "../../common/formats/uefi/uefi_acpi.h"
 #include "../../common/formats/uefi/uefi_capsule.h"
 #include "../../common/formats/uefi/uefi_file.h"
@@ -183,6 +184,32 @@ std::string volumeWithDataAt100h(const std::string & guid, const std::string & d
 std::string nvramVolume(const std::string & store)
 {
     return volumeWithDataAt100h(std::string(NVRAM_MAIN_STORE_VOLUME_GUID.constData(), 16), store);
+}
+
+static std::string phoenixFlashMapEntry(const std::string & guid, const UINT16 dataType, const UINT32 offset,
+                                        const UINT32 size)
+{
+    std::string entry(sizeof(PHOENIX_FLASH_MAP_ENTRY), '\0');
+    entry.replace(0, guid.size(), guid);
+    put(entry, offsetof(PHOENIX_FLASH_MAP_ENTRY, DataType), dataType, 2);
+    put(entry, offsetof(PHOENIX_FLASH_MAP_ENTRY, Size), size, 4);
+    put(entry, offsetof(PHOENIX_FLASH_MAP_ENTRY, Offset), offset, 4);
+    return entry;
+}
+
+std::string phoenixFlashMap(const UINT32 ownOffset, const UINT32 volumeOffset, const UINT32 volumeSize,
+                            const UINT32 rangeOffset, const UINT32 rangeSize, const UINT16 volumeDataType)
+{
+    // 8CB71915-531F-4AF5-82BF-A09140817BAA
+    const std::string ownGuid("\x15\x19\xB7\x8C\x1F\x53\xF5\x4A\x82\xBF\xA0\x91\x40\x81\x7B\xAA", 16);
+    const std::string entries = phoenixFlashMapEntry(std::string(), volumeDataType, volumeOffset, volumeSize)
+        + phoenixFlashMapEntry(std::string(), PHOENIX_FLASH_MAP_DATA_TYPE_DATA_BLOCK, rangeOffset, rangeSize)
+        + phoenixFlashMapEntry(ownGuid, PHOENIX_FLASH_MAP_DATA_TYPE_DATA_BLOCK, ownOffset, 0x1000);
+    std::string header(sizeof(PHOENIX_FLASH_MAP_HEADER), '\0');
+    header.replace(0, PHOENIX_FLASH_MAP_SIGNATURE_SIZE, "_FLASH_MAP");
+    put(header, offsetof(PHOENIX_FLASH_MAP_HEADER, NumEntries), entries.size() / sizeof(PHOENIX_FLASH_MAP_ENTRY),
+        2);
+    return header + entries;
 }
 
 void sumVolumeHeader(std::string & volume, const size_t headerSize)
