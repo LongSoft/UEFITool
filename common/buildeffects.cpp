@@ -72,7 +72,19 @@ struct WrongChecksum {
 };
 
 // The same by what its item is and by what it says
-typedef std::pair<std::pair<std::pair<UINT8, UINT8>, UString>, std::pair<UString, UString>> ChecksumIdentity;
+typedef std::pair<std::pair<std::pair<UINT8, UINT8>, UString>, std::pair<UString, UString>> ChecksumContent;
+typedef std::pair<std::pair<UINT32, bool>, ChecksumContent> ChecksumIdentity;
+
+// How a wrong checksum now is taken for one from before, in the order they are tried
+namespace ChecksumMatches {
+enum : UINT8 {
+    Unchanged, // At the same place, with the same values
+    Moved,     // At an item of the same kind, with the same values
+    AtPlace,   // At the same place, with other values
+    SameKind,  // At an item of the same kind
+    Count
+};
+}
 
 // How a message now is taken for one from before, in the order they are tried
 namespace MessageMatches {
@@ -885,29 +897,34 @@ static void collectWrongChecksums(const TreeModel & model, const UModelIndex & i
         collectWrongChecksums(model, model.index(i, 0, index), checksums);
 }
 
-static ChecksumIdentity identityOf(const TreeModel & model, const WrongChecksum & checksum, const bool hasValue)
+// Has only what such a match compares
+static ChecksumIdentity identityOf(const TreeModel & model, const WrongChecksum & checksum, const UINT8 match)
 {
     const UModelIndex & index = checksum.index;
     UString value;
-    if (hasValue)
+    if (match == ChecksumMatches::Unchanged || match == ChecksumMatches::Moved)
         value = checksum.line.value;
+    std::pair<UINT32, bool> place;
+    if (match == ChecksumMatches::Unchanged || match == ChecksumMatches::AtPlace)
+        place = std::make_pair(model.base(index), model.inImage(index));
     return std::make_pair(
-        std::make_pair(std::make_pair(model.type(index), model.subtype(index)), model.name(index)),
-        std::make_pair(checksum.line.label, value));
+        place,
+        std::make_pair(std::make_pair(std::make_pair(model.type(index), model.subtype(index)), model.name(index)),
+                       std::make_pair(checksum.line.label, value)));
 }
 
 // Leaves out those checksums that were wrong before, each for one of them
-static void leaveOutKnown(const ParsedImage & before, const ParsedImage & after, const bool hasValue,
+static void leaveOutKnown(const ParsedImage & before, const ParsedImage & after, const UINT8 match,
                           std::vector<WrongChecksum> & oldOnes, std::vector<WrongChecksum> & newOnes)
 {
     std::map<ChecksumIdentity, std::vector<size_t>> known;
     for (size_t i = oldOnes.size(); i > 0; i--)
-        known[identityOf(before.model, oldOnes[i - 1], hasValue)].push_back(i - 1);
+        known[identityOf(before.model, oldOnes[i - 1], match)].push_back(i - 1);
     std::vector<bool> isTaken(oldOnes.size(), false);
     std::vector<WrongChecksum> oldLeft;
     std::vector<WrongChecksum> newLeft;
     for (size_t i = 0; i < newOnes.size(); i++) {
-        std::vector<size_t> & same = known[identityOf(after.model, newOnes[i], hasValue)];
+        std::vector<size_t> & same = known[identityOf(after.model, newOnes[i], match)];
         if (same.empty()) {
             newLeft.push_back(newOnes[i]);
             continue;
@@ -931,8 +948,8 @@ void EffectFinder::compareChecksums()
     std::vector<WrongChecksum> newOnes;
     collectWrongChecksums(before.model, before.model.index(0, 0), oldOnes);
     collectWrongChecksums(after.model, after.model.index(0, 0), newOnes);
-    leaveOutKnown(before, after, true, oldOnes, newOnes);
-    leaveOutKnown(before, after, false, oldOnes, newOnes);
+    for (UINT8 match = 0; match < ChecksumMatches::Count; match++)
+        leaveOutKnown(before, after, match, oldOnes, newOnes);
     std::set<const void*> withMessages;
     for (size_t i = 0; i < effects.size(); i++) {
         if (effects[i].kind == BuildEffectKinds::NewMessage)

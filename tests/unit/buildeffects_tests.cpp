@@ -877,6 +877,7 @@ TEST_CASE("A checksum that is wrong only after a change is an effect of it")
     const char* const right = "Size: 10h\nChecksum: 12h, valid";
     const char* const wrong = "Size: 10h\nChecksum: 12h, invalid, should be 34h";
     const char* const other = "Size: 10h\nChecksum: 12h, invalid, should be 56h";
+    const char* const third = "Size: 10h\nChecksum: 12h, invalid, should be 78h";
     const struct {
         const char* before[3];
         const char* after[3];
@@ -888,6 +889,10 @@ TEST_CASE("A checksum that is wrong only after a change is an effect of it")
         { { right, wrong, right }, { right, other, right }, -1 }, // Wrong before, too
         { { right, wrong, right }, { right, right, right }, -1 },
         { { wrong, right, right }, { wrong, right, other }, 2 }, // The one of another table is still there
+        // The last one was wrong before, whatever it says now, and the first one wasn't
+        { { right, right, wrong }, { other, right, wrong }, 0 },
+        { { right, right, wrong }, { wrong, right, wrong }, 0 },
+        { { right, right, wrong }, { other, right, third }, 0 },
     };
     const char* const names[] = { "DSDT", "SSDT", "DSDT" };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
