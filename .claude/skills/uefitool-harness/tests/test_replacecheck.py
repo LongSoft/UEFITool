@@ -418,6 +418,16 @@ class Unexplained(unittest.TestCase):
                 self.check(found, image=before, effects=[effect % 'group=1 '],
                            items_=changed_item('0.0.1', records=(integrity(0x100, 8, 'invalid'),)))
 
+    def test_a_key_without_an_item_lies_where_the_security_info_says(self):
+        # The replaced byte is at 87h, and the key has 100h bytes
+        effect = 'breaks-hash [0.0.1] %sHP signature is wrong now'
+        before = snapshot(with_item('0.0.1', records=(integrity(0x180, 8),)))
+        for start, is_in_key in ((0x87, True), (0x88, False)):
+            image = before.replace('## result', '## security\n| Public key: at base %Xh\n## result' % start)
+            found = [] if is_in_key else [effect % '' + ', and none of its items changed']
+            self.check(found, image=image, effects=[effect % 'group=1 '],
+                       items_=changed_item('0.0.1', records=(integrity(0x180, 8, 'invalid'),)))
+
     def test_an_unverified_hash_of_a_partition_is_wrong_when_another_one_in_it_is(self):
         # Only a known change in the partition tells the parser that no range it doesn't know matches
         effect = 'may-break-hash [0.0.1.0] %s hash is wrong now'

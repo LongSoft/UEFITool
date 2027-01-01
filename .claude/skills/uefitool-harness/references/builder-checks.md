@@ -59,7 +59,7 @@ the bytes back. To judge its findings:
   name the same ones. This proves the ranges of the integrity records: a hash that breaks with no change in its
   ranges has a range that is too short, and one that stays valid over a change has one that is too long. Three
   cases are neither: the stored value or the key is in the replaced item, or the byte changes nothing in what
-  packed data gives.
+  packed data gives. A key without an item lies where the security info says.
 - **Hashes that no signature covers** are calculated anew. `hashread.py` finds them from the `stored-hash` records,
   without the builder. A covered hash stays, and so does the one at the same place of another boot block.
 - **Checksums:** the CRC32 of a volume has no "invalid", as the parser only knows a right one, so a volume that had

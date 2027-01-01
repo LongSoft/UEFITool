@@ -64,8 +64,11 @@ VOLUME_LENGTH = 0x20, 8
 # The fields that follow a new hash in the data of their item
 OVER_NEW_HASH = [f for f in rebuildcheck.PLACED if f in rebuildcheck.OVER_DATA
                  or set(rebuildcheck.OVER_FIELDS.get(f, ())).intersection(rebuildcheck.OVER_DATA)]
-# The name of an item with a key
+# The name of an item with a key, and the line of the security info about one that lies in no item of its own. Only
+# HP's keys do
 KEY = re.compile(r'\bkey\b', re.IGNORECASE)
+KEY_PLACE = re.compile(r'^\| Public key: at base ([0-9A-F]+)h$')
+KEY_SIZE = 0x100
 SECTIONS = ('replaced', 'build', 'changed', 'effects', 'items', 'wrong tails', 'back', 'parsed', 'own', 'result')
 # The sections of the second build have this in front of their names
 PACKED = 'packed '
@@ -182,7 +185,9 @@ class Comparison:
         self.items = items
         self.by_path = {i['path']: i for i in items}
         self.values, self.invalid = rebuildcheck.stored_fields(items)
-        self.parts, self.parsed = parts, snapread.sections(snapshot).get('result', [''])[0].split(' ')[0]
+        sections = snapread.sections(snapshot)
+        self.parts, self.parsed = parts, sections.get('result', [''])[0].split(' ')[0]
+        self.keys = {int(m.group(1), 16) for m in filter(None, map(KEY_PLACE.match, sections.get('security', ())))}
         self.protected = rebuildcheck.protected_bytes(items)
         self.replaced = {m.group(1): (None, int(m.group(2), 16), int(m.group(2), 16) + 1)
                          for m in map(REPLACED.match, parts['replaced']) if m}
@@ -568,13 +573,18 @@ class Comparison:
 
     def can_break(self, path, text):
         """Whether a hash can break without a change in its ranges: when its value changed, which lies in its
-        item, or the key of a signature, which has an item of its own. With other items in the tree it can be
-        gone too. Any other covers more bytes than its record says"""
-        if path in self.replaced or path in self.over or (
-                'signature' in text and any(KEY.search(self.by_path[p]['name']) for p in self.replaced)):
+        item, or the key of a signature. With other items in the tree it can be gone too. Any other covers more
+        bytes than its record says"""
+        if path in self.replaced or path in self.over or 'signature' in text and self.has_other_key():
             return True
         is_wrong = text.endswith(EFFECTS_NOW['invalid'])
         return not is_wrong and bool(self.other_trees.intersection((path, *rebuildcheck.parents(path))))
+
+    def has_other_key(self):
+        """Whether a replaced byte lies in a key, which mostly has an item of its own"""
+        return any(KEY.search(self.by_path[path]['name']) for path in self.replaced) or any(
+            holder is None and key <= start < key + KEY_SIZE
+            for holder, start, _ in self.replaced.values() for key in self.keys)
 
     def other_result(self):
         """The result of parsing the changed image, when it isn't that of the image. One that is recognized by an
