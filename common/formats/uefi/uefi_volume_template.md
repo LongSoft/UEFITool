@@ -34,7 +34,7 @@ Attributes: 0004FEFFh
 Erase polarity: 1
 Checksum: 090Eh, valid
 Number of blocks: 160h (352), valid
-Length: 1000h (4096), valid
+Block size: 1000h (4096), valid
 Store GUID: AAF32C78-947B-439A-A180-2E144EC37792
 Store size: 3DFB8h (253880)
 Store format: 5Ah

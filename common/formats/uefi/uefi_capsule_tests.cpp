@@ -228,7 +228,7 @@ TEST_CASE("Toshiba and Aptio capsules whose sizes don't fit are errors, and the 
     const Case cases[] = { { shortToshibaHeader, "Toshiba capsule header size of 10h (16) bytes is invalid" },
                            { longToshiba, "Toshiba capsule full size of 22Ch (556) bytes is invalid" },
                            { shortAptio, "AMI capsule image file is smaller than minimum size" },
-                           { imageInHeader, "AMI capsule image offset of 10h (16) bytes is invalid" },
+                           { imageInHeader, "AMI capsule image offset 10h is invalid" },
                            { longAptio, "AMI capsule image size of 230h (560) bytes is invalid" } };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         CAPTURE(i);

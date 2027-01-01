@@ -660,8 +660,13 @@ TEST_CASE("A block map of one run is shown as its two fields, and one of many ru
 {
     std::vector<std::pair<UINT32, UINT32>> runs(1, std::make_pair(1, 0x1000));
     const std::string one = infoOfBlockMap(runs);
-    CHECK(one.find("Number of blocks: 1h (1), valid\nLength: 1000h (4096), valid") != std::string::npos);
+    CHECK(one.find("Number of blocks: 1h (1), valid\nBlock size: 1000h (4096), valid") != std::string::npos);
     CHECK(one.find("Block map") == std::string::npos);
+
+    runs[0] = std::make_pair(0x30, 0x100);
+    CHECK(infoOfBlockMap(runs).find("Number of blocks: 30h (48), invalid, should be 10h (16)\n"
+                                    "Block size: 100h (256), valid")
+          != std::string::npos);
 
     runs.assign(16, std::make_pair(1, 0x100));
     std::string rows = "Block map:\n";
@@ -673,12 +678,14 @@ TEST_CASE("A block map of one run is shown as its two fields, and one of many ru
 TEST_CASE("A block map with more bytes than 32 or 64 bits can count doesn't fit its volume")
 {
     std::vector<std::pair<UINT32, UINT32>> runs(1, std::make_pair(0x100001, 0x1000));
-    CHECK(infoOfBlockMap(runs).find("Number of blocks: 100001h (1048577), invalid, should be 1h\n"
-                                    "Length: 1000h (4096), valid")
+    CHECK(infoOfBlockMap(runs).find("Number of blocks: 100001h (1048577)\n"
+                                    "  invalid\n"
+                                    "  should be 1h (1)\n"
+                                    "Block size: 1000h (4096), valid")
           != std::string::npos);
     runs[0] = std::make_pair(0x1000, 0x100001);
     CHECK(infoOfBlockMap(runs).find("Number of blocks: 1000h (4096), valid\n"
-                                    "Length: 100001h (1048577), invalid, should be 1h")
+                                    "Block size: 100001h (1048577), invalid, should be 1h (1)")
           != std::string::npos);
 
     // These make 1000h in 64 bits

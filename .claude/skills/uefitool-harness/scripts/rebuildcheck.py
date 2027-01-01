@@ -9,7 +9,7 @@ import re
 import snapread
 
 # The fields of the log that can be wrong by themselves, and their labels in the info of an item. The tail of a
-# file has no line there, only a message. A volume's "Length" is the one of its blocks
+# file has no line there, only a message. A volume's "Block size" is about its blocks
 LABELS = {
     ('File', 'File header checksum'): 'Header checksum',
     ('File', 'File data checksum'): 'Data checksum',

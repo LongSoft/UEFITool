@@ -238,8 +238,7 @@ static USTATUS parseAptioCapsule(ParserContext & context, const UByteArray & cap
         || header.RomImageOffset > (UINT32)capsule.size()
         || header.RomImageOffset > capsuleSize) {
         context.msgError(CapsuleMessages::AmiImageOffsetInvalid,
-                         usprintf("AMI capsule image offset of %Xh (%u) bytes is invalid", header.RomImageOffset,
-                                  header.RomImageOffset));
+                         usprintf("AMI capsule image offset %Xh is invalid", header.RomImageOffset));
         return U_INVALID_CAPSULE;
     }
     if (capsuleSize > (UINT32)capsule.size()) {

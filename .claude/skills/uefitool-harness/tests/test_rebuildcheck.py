@@ -319,8 +319,8 @@ class Unexplained(unittest.TestCase):
         self.check([right, section], ['[0.1.0] Section checksum: 00000002h, was 00000001h', line], [line])
 
     def test_a_changed_length_of_a_volume_is_found(self):
-        # The info's "Length" is the one of the blocks
-        item = ('0.1', 'Volume / NVRAM', ['Length: 20000h (131072), invalid, should be 10000h'])
+        # No line of the info says that it is wrong, as "Block size" is about the blocks
+        item = ('0.1', 'Volume / NVRAM', ['Block size: 20000h (131072), invalid, should be 10000h (65536)'])
         line = '[0.1] Volume length: 10000h, was 20000h'
         self.check([item], [line], [line])
         self.check([item], [], [])

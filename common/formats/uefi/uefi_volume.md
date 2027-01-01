@@ -47,7 +47,7 @@ Attributes: 0004FEFFh
 Erase polarity: 1
 Checksum: DD3Fh, valid
 Number of blocks: 900h (2304), valid
-Length: 1000h (4096), valid
+Block size: 1000h (4096), valid
 ```
 
 ## Layout

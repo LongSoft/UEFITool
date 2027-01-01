@@ -84,7 +84,7 @@ the reserved flags (FFF80000h) set.
 | CAP-003 | error | Toshiba capsule header size of ... (...) bytes is invalid | The file is parsed without a capsule |
 | CAP-004 | error | Toshiba capsule full size of ... (...) bytes is invalid | More than the file holds; the file is parsed without a capsule |
 | CAP-005 | error | AMI capsule image file is smaller than minimum size of 20h (32) bytes | The file is parsed without a capsule |
-| CAP-006 | error | AMI capsule image offset of ... (...) bytes is invalid | The file is parsed without a capsule |
+| CAP-006 | error | AMI capsule image offset ... is invalid | The file is parsed without a capsule |
 | CAP-007 | error | AMI capsule image size of ... (...) bytes is invalid | More than the file holds; the file is parsed without a capsule |
 | CAP-008 | info | Aptio capsule signature may become invalid after image modifications | A signed capsule |
 | CAP-009 | warning | Aptio capsule is signed with a leaked key (...), anyone can sign a modified one | |

@@ -190,33 +190,38 @@ UINT64 blockMapSizeWith(const UINT64 size, const EFI_FV_BLOCK_MAP_ENTRY & run)
     return runSize > UINT64_MAX - size ? UINT64_MAX : size + runSize;
 }
 
-// In a block map of one run, the number of blocks times their length should be the size of the volume. When it
+static UString shouldBe(const UINT32 value)
+{
+    return usprintf(", invalid, should be %Xh (%u)", value, value);
+}
+
+// In a block map of one run, the number of blocks times their size should be the size of the volume. When it
 // isn't, the field that the volume's size can be divided by is the one shown as right
 static void addBlockMapInfo(const EFI_FV_BLOCK_MAP_ENTRY & entry, const UINT32 volumeSize, ItemInfo & info)
 {
     UString numBlocks = usprintf("%Xh (%u)", entry.NumBlocks, entry.NumBlocks);
-    UString length = usprintf("%Xh (%u)", entry.Length, entry.Length);
+    UString blockSize = usprintf("%Xh (%u)", entry.Length, entry.Length);
     const UString zero(", invalid, can not be zero");
     const UString valid(", valid");
     if (entry.NumBlocks == 0)
         numBlocks += zero;
     if (entry.Length == 0)
-        length += zero;
+        blockSize += zero;
     const bool bothSet = entry.NumBlocks != 0 && entry.Length != 0;
     if (bothSet && blockMapSizeWith(0, entry) == volumeSize) {
         numBlocks += valid;
-        length += valid;
+        blockSize += valid;
     }
     else if (bothSet && volumeSize % entry.Length == 0) {
-        numBlocks += usprintf(", invalid, should be %Xh", volumeSize / entry.Length);
-        length += valid;
+        numBlocks += shouldBe(volumeSize / entry.Length);
+        blockSize += valid;
     }
     else if (bothSet && volumeSize % entry.NumBlocks == 0) {
         numBlocks += valid;
-        length += usprintf(", invalid, should be %Xh", volumeSize / entry.NumBlocks);
+        blockSize += shouldBe(volumeSize / entry.NumBlocks);
     }
-    info.text("Number of blocks", numBlocks);
-    info.text("Length", length);
+    info.phrases("Number of blocks", numBlocks);
+    info.phrases("Block size", blockSize);
 }
 
 // The runs of a block map, up to one without blocks, which ends it, or to the end of the header

@@ -76,7 +76,7 @@ TEST_CASE("The headers of an NVRAM volume without its body are a template, not a
     CHECK((model.header(index) == toBytes(data)));
     const std::string info = str(model.info(index));
     CHECK(info.find("\nVolume size: A0000h (655360)\nZero vector:") != std::string::npos);
-    CHECK(info.find(", valid\nNumber of blocks: A0h (160), valid\nLength: 1000h (4096), valid\n"
+    CHECK(info.find(", valid\nNumber of blocks: A0h (160), valid\nBlock size: 1000h (4096), valid\n"
                     "Store GUID: AAF32C78-947B-439A-A180-2E144EC37792\nStore size: 3DFB8h (253880)\n"
                     "Store format: 5Ah\nStore state: FEh")
           != std::string::npos);
