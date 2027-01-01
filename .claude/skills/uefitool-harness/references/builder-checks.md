@@ -89,7 +89,8 @@ compares both trees without the builder's help. The changes of the microcode upd
   about it (`moved-target`): FITs have entries for such places.
 - `message [0.1] warning ...`: what the parser didn't say before. It is explained when it is about the new bytes, a
   hash over the change, or a second file of the same name.
-- `effects`, `outcome` and `note`: what the builder tells the user. It has to fit the messages.
+- `effects`, `outcome` and `note`: what the builder tells the user. It has to fit the messages. Drivers start in
+  another order (`start-order`) only when files were reordered, or when the change is in an Apriori file.
 - `copy [0.0.2]`: where the copy of a doubled item is. Never work that out from paths, as a pad file can stand in
   front of it.
 

@@ -46,6 +46,9 @@ DUPLICATE = re.compile(r'\bduplicate GUID\b')
 WHOLE_DATA = re.compile(r'\b(?:Apriori file has size|Unaligned volume)\b')
 # Packed data that is damaged. Packed again, it is whole, and the parser can tell what else is wrong with it
 DAMAGED = re.compile(r'^\[([0-9.]+)\] error SEC-018\b', re.M)
+# The PEI and the DXE one list what firmware starts first
+APRIORI_FILE = re.compile(r'^\[([0-9.]+)\] File / [^|]*\| (?:1B45CC0A-156A-428A-AF62-49864DA0E6E6|'
+                          r'FC510EE7-FFDC-11D4-BD41-0080C73C8881)\b', re.M)
 # The table of a hash file has two layouts, and nothing in the file tells which. So one that grows by a few bytes
 # can have the size of the other table, which the parser takes for a header that states the table alone
 SHORT_SIZE = re.compile(r'^message \[([0-9.]+)\] warning PHX-001\b')
@@ -99,7 +102,7 @@ def outcome_of(lines):
             set((outcome.group('only') or outcome.group('risks') or '').split()))
 
 
-def wrong_in_outcome(step, lines, copy):
+def wrong_in_outcome(step, lines, copy, sets_start_order):
     """What a user would be told that the rest of the log doesn't fit, or wouldn't be told"""
     outcome = outcome_of(lines)
     if outcome is None:
@@ -146,7 +149,8 @@ def wrong_in_outcome(step, lines, copy):
         found.append('new code is linked for another place, but ' + lines[-1])
     if built and not has_wrong_code and 'not-linked' in refused:
         found.append('refused for new code that is linked for its place')
-    if built and built.group('reordered') == '0' and 'start-order' in effects:
+    has_reason = sets_start_order or not built or built.group('reordered') != '0'
+    if 'start-order' in effects and not has_reason:
         found.append('drivers start in another order, but no volume got one')
     return found
 
@@ -183,7 +187,7 @@ def is_asked_about(line, lines):
     return bool(FREE_SPACE.match(line)) and 'moved-target' in outcome[1]
 
 
-def unexplained_in(lines, damaged):
+def unexplained_in(lines, damaged, apriori_files):
     step = STEP.match(lines[0])
     if not step:
         return ['unknown step: ' + lines[0]]
@@ -209,14 +213,16 @@ def unexplained_in(lines, damaged):
         if not message or not is_expected(step, message.group(1), message.group(3), copy, damaged):
             found.append(line)
     if error or is_built(lines):
-        found += wrong_in_outcome(step, lines, copy)
+        sets_start_order = any(is_in(step.group(2), file) for file in apriori_files)
+        found += wrong_in_outcome(step, lines, copy, sets_start_order)
     return ['%s: %s' % (lines[0][2:], line) for line in found]
 
 
 def unexplained(snapshot, log):
     """What a user would have to be told is a bug"""
     damaged = set(DAMAGED.findall(snapshot))
-    found = [line for lines in steps_of(log) for line in unexplained_in(lines, damaged)]
+    apriori_files = APRIORI_FILE.findall(snapshot)
+    found = [line for lines in steps_of(log) for line in unexplained_in(lines, damaged, apriori_files)]
     if not log.endswith('done\n'):
         found.append('the log has no end')
     return found

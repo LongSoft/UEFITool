@@ -16,8 +16,8 @@ def log_of(step, *lines):
 class LayoutCheck(unittest.TestCase):
     """The rules by which a new message or a failed build is a consequence of the change, not a bug"""
 
-    def check(self, expected, step, *lines, outcome='clean'):
-        found = layoutcheck.unexplained('', log_of(step, *lines, 'outcome ' + outcome))
+    def check(self, expected, step, *lines, outcome='clean', snapshot=''):
+        found = layoutcheck.unexplained(snapshot, log_of(step, *lines, 'outcome ' + outcome))
         self.assertEqual([f.partition(': ')[2] for f in found], expected)
 
     def test_a_build_without_problems_is_fine(self):
@@ -185,6 +185,23 @@ class LayoutCheck(unittest.TestCase):
         self.check([], step, reordered)
         self.check(['drivers start in another order, but no volume got one'], step, BUILT, 'effects start-order',
                    outcome='asks start-order')
+
+    def test_a_change_of_an_apriori_file_gives_another_start_order_without_a_reordered_volume(self):
+        file = ('[0.1.2] File / Freeform | %s | Name\n  | Full size: 6Ch (108)\n'
+                '[0.1.2.0] Section / Raw | Raw section\n')
+        pei, dxe = '1B45CC0A-156A-428A-AF62-49864DA0E6E6', 'FC510EE7-FFDC-11D4-BD41-0080C73C8881'
+        finding = ['drivers start in another order, but no volume got one']
+        cases = ((pei, 'shrink [0.1.2.0] section', []), (dxe, 'shrink [0.1.2.0] section', []),
+                 (pei, 'remove [0.1.2] file', []), (pei, 'shrink [0.1.20] file', finding),
+                 (pei, 'shrink [0.1] file', finding),
+                 (pei.replace('1B', '1C'), 'shrink [0.1.2.0] section', finding))
+        for guid, change, expected in cases:
+            with self.subTest(guid=guid, change=change):
+                self.check(expected, change + ' in the image', BUILT, 'effects start-order',
+                           outcome='asks start-order', snapshot=file % guid)
+        # The user has to be asked all the same
+        self.check(['nothing asks about start-order'], 'shrink [0.1.2.0] section in the image', BUILT,
+                   'effects start-order', snapshot=file % pei)
 
     def test_a_volume_of_another_version_is_asked_about_and_nothing_else_is(self):
         step = 'grow by 1000h [0.1.2] section in packed data'
