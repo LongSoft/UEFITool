@@ -270,6 +270,7 @@ static std::string integrityMechanismName(const UINT8 mechanism)
         case IntegrityMechanisms::LenovoTcpaSignature:  return "lenovo-tcpa-signature";
         case IntegrityMechanisms::LenovoObbDigest:      return "lenovo-obb-digest";
         case IntegrityMechanisms::InsydeSbbDigest:      return "insyde-sbb-digest";
+        case IntegrityMechanisms::AmiPackageSignature:  return "ami-package-signature";
         case IntegrityMechanisms::HpHashTableSignature: return "hp-hash-table-signature";
         case IntegrityMechanisms::VbootSignature:       return "vboot-signature";
         case IntegrityMechanisms::CbfsHeadersHash:      return "cbfs-headers-hash";

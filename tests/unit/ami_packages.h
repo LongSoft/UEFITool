@@ -28,12 +28,15 @@ struct TestPart {
     std::vector<std::string> blocks;
 };
 
-// An unsigned BIOS Guard block whose script sets a place in its data and one in the flash, as real ones do
-std::string amiPackageBlock(const UINT32 address, const std::string & data);
+// A BIOS Guard block whose script sets a place in its data and one in the flash, as real ones do. The key of a
+// signed one is weakTestKey
+std::string amiPackageBlock(const UINT32 address, const std::string & data, const bool isSigned = false);
 // The header with the list. The index stands behind the title, as in "II00010000"
 std::string amiPackageHeader(const std::vector<TestPart> & parts, const std::string & index = std::string());
 // The header, the blocks of all parts, and what follows them
 std::string amiPackage(const std::vector<TestPart> & parts, const std::string & behind = std::string());
+// The same with signed blocks, and with a signature of the whole file at its end
+std::string signedAmiPackage(const std::vector<TestPart> & parts, const std::string & behind = std::string());
 // Writes the checksum that the bytes of the header add up to
 void sumAmiPackageHeader(std::string & package, const size_t headerSize);
 

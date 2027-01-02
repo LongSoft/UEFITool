@@ -372,6 +372,179 @@ TEST_CASE("What follows the blocks of an AMI BIOS Guard package is searched too"
     CHECK(model.type(model.index(3, 0, package)) == Types::Volume);
 }
 
+// What a package says about its checksum and signatures, and the numbers of its messages
+struct PackageChecks {
+    std::string package;
+    std::string part; // The second one
+    std::string messages;
+    std::string security;
+};
+
+static PackageChecks checksOf(const std::string & bytes)
+{
+    const UByteArray file = toBytes(bytes);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(file) == U_SUCCESS);
+    CHECK(ParserInvariants(&model).verify(file).empty());
+    REQUIRE(countItems(model, Types::AmiBiosGuardPackage) == 1);
+    PackageChecks checks;
+    checks.package = str(model.info(model.index(0, 0)));
+    checks.part = str(model.info(partAt(model, 1)));
+    for (const Message & message : parser.getMessages())
+        checks.messages += str(messageNumberToUString(message.number)) + " ";
+    checks.security = str(parser.getSecurityInfo());
+    return checks;
+}
+
+static bool has(const std::string & text, const std::string & part)
+{
+    return text.find(part) != std::string::npos;
+}
+
+static const size_t SIGNATURE_SIZE = 0x100;
+
+TEST_CASE("The checksum and all signatures of an AMI BIOS Guard package are verified")
+{
+    const std::string bytes = signedAmiPackage(twoParts(), std::string(0x20, '\xFF'));
+    const PackageChecks checks = checksOf(bytes);
+    CHECK(checks.messages == "");
+    CHECK(has(checks.package, "h, valid\nValue at 10h: 63h\n"));
+    CHECK(has(checks.package, "\nSignature scheme: RSA-2048 with SHA256\nSignature: valid"));
+    CHECK(has(checks.part, "\nSignature scheme: RSA-2048 with SHA256\nBlock signatures: valid"));
+
+    const UByteArray file = toBytes(bytes);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(file) == U_SUCCESS);
+    const UModelIndex package = model.index(0, 0);
+    CHECK((byteString(model.tail(package)) == bytes.substr(bytes.size() - SIGNATURE_SIZE)));
+    const size_t covered = bytes.size() - SIGNATURE_SIZE;
+    CHECK(ownProtections(model, package)
+          == str(usprintf("SHA-256 signature valid 0h+%Xh own %Xh+100h\n", (UINT32)covered, (UINT32)covered)));
+    // Two blocks of 30h bytes of header, 20h of script, 1000h of data and 20Ch of certificate
+    const std::string ofBlocks = ownProtections(model, partAt(model, 1));
+    CHECK(ofBlocks
+          == "SHA-256 signature valid 0h+1050h own 1050h+20Ch\n"
+             "SHA-256 signature valid 125Ch+1050h own 22ACh+20Ch\n");
+    CHECK(isSignatureMechanism(IntegrityMechanisms::AmiPackageSignature));
+    CHECK(model.coverageKind(package) == CoverageKinds::Signature);
+    const UModelIndex volume = firstItem(model, Types::Volume);
+    CHECK(model.coverage(volume) == ItemCoverage::Full);
+    CHECK(model.coverageResult(volume) == IntegrityResults::Valid);
+    const std::string security = str(parser.getSecurityInfo());
+    CHECK(has(security, "AMI BIOS Guard package found"));
+    const size_t key = security.find("RSA public key:");
+    REQUIRE(key != std::string::npos);
+    CHECK(security.find("RSA public key:", key + 1) == std::string::npos);
+}
+
+TEST_CASE("A changed byte in an AMI BIOS Guard package makes the signatures over it invalid")
+{
+    // The last byte of data, in the free space of the volume, which complains too
+    std::string bytes = signedAmiPackage(twoParts());
+    const size_t certificateSize = 0x20C;
+    bytes[bytes.size() - SIGNATURE_SIZE - certificateSize - 1] ^= 1;
+    const PackageChecks checks = checksOf(bytes);
+    CHECK(checks.messages == "PFAT-003 VOL-014 PFAT-004 ");
+    CHECK(has(checks.part, "\nInvalid block signatures: 1 of 2"));
+    CHECK_FALSE(has(checks.part, "Block signatures: valid"));
+    CHECK(has(checks.package, "\nSignature: invalid"));
+}
+
+TEST_CASE("A changed letter in the list of an AMI BIOS Guard package makes its checksum invalid")
+{
+    std::string bytes = signedAmiPackage(twoParts());
+    bytes.replace(bytes.find("/OPT0"), 5, "/OPU0");
+    const PackageChecks checks = checksOf(bytes);
+    CHECK(checks.messages == "PFAT-002 PFAT-004 ");
+    CHECK(has(checks.package, "h, invalid, should be "));
+    CHECK(has(checks.part, "\nBlock signatures: valid"));
+}
+
+TEST_CASE("An AMI BIOS Guard package with data behind its signature is not called invalid")
+{
+    const PackageChecks checks = checksOf(signedAmiPackage(twoParts()) + std::string(SIGNATURE_SIZE, 'x') + "y");
+    CHECK(checks.messages == "");
+    CHECK(has(checks.package, "\nSignature: not verified"));
+    CHECK(has(checks.package, "the file doesn't end with a signature of its key"));
+}
+
+TEST_CASE("An AMI BIOS Guard package that ends with blank bytes has no signature")
+{
+    std::string bytes = signedAmiPackage(twoParts());
+    bytes.replace(bytes.size() - SIGNATURE_SIZE, SIGNATURE_SIZE, SIGNATURE_SIZE, '\xFF');
+    const PackageChecks checks = checksOf(bytes);
+    CHECK(checks.messages == "");
+    CHECK(has(checks.package, "\nSignature: none"));
+}
+
+TEST_CASE("The signatures of an AMI BIOS Guard package are verified up to a limit, and the rest is counted")
+{
+    const std::string block = amiPackageBlock(0x7FF000, "d", true);
+    const struct {
+        size_t blocks;
+        const char* text;
+    } cases[] = {
+        { 1024, "\nBlock signatures: valid" },
+        { 1025, "\nBlock signatures not verified: 1 of 1024\n  the file has too many blocks" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const std::vector<TestPart> parts = {
+            { "FV_A", 1, 0, { "d" } }, { "FV_B", 1, 0, std::vector<std::string>(cases[i].blocks - 1, "d") }
+        };
+        std::string bytes = amiPackageHeader(parts);
+        for (size_t j = 0; j < cases[i].blocks; j++)
+            bytes += block;
+        const PackageChecks checks = checksOf(bytes);
+        CHECK(checks.messages == "");
+        CAPTURE(checks.part);
+        CHECK(has(checks.part, cases[i].text));
+        CHECK(has(checks.part, "Block signatures: valid") == (i == 0));
+    }
+}
+
+TEST_CASE("A part of an AMI BIOS Guard package wholly behind the limit has no signature scheme and no records")
+{
+    const std::string block = amiPackageBlock(0x7FF000, "d", true);
+    const std::vector<TestPart> parts = { { "FV_A", 1, 0, std::vector<std::string>(1024, "d") },
+                                          { "FV_B", 1, 0, { "d" } } };
+    std::string bytes = amiPackageHeader(parts);
+    for (size_t i = 0; i < 1025; i++)
+        bytes += block;
+    const PackageChecks checks = checksOf(bytes);
+    CHECK(has(checks.part, "\nBlock signatures not verified: 1 of 1\n  the file has too many blocks"));
+    CHECK_FALSE(has(checks.part, "Signature scheme"));
+
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(toBytes(bytes)) == U_SUCCESS);
+    CHECK(ownProtections(model, partAt(model, 1)) == "");
+}
+
+TEST_CASE("An unsigned block in an AMI BIOS Guard package is counted")
+{
+    const std::vector<TestPart> parts = twoParts();
+    std::string bytes = amiPackageHeader(parts) + amiPackageBlock(0, parts[0].blocks[0], true);
+    bytes += amiPackageBlock(0x7FE000, parts[1].blocks[0], true) + amiPackageBlock(0x7FF000, parts[1].blocks[1]);
+    const PackageChecks checks = checksOf(bytes);
+    CHECK(has(checks.part, "\nUnsigned blocks: 1 of 2"));
+    CHECK_FALSE(has(checks.part, "Block signatures: valid"));
+
+    // The end of the file can't be a signature without a key, or if it is shorter than one
+    const char* const notVerified =
+        "\nSignature: not verified\n  the file doesn't end with a signature of its key";
+    CHECK(has(checksOf(bytes + "xy").package, notVerified));
+    CHECK(has(checksOf(amiPackage(parts, "xy")).package, notVerified));
+
+    const PackageChecks unsignedOnes = checksOf(amiPackage(parts));
+    CHECK(has(unsignedOnes.part, "\nBlock signatures: none"));
+    CHECK_FALSE(has(unsignedOnes.part, "Unsigned blocks"));
+    CHECK(unsignedOnes.security == "");
+    CHECK(has(unsignedOnes.package, "\nSignature: none"));
+}
+
 TEST_CASE("The brute-force search leaves the parts of an AMI BIOS Guard package as they are")
 {
     const UByteArray file = toBytes(amiPackage(twoParts(), std::string(0x100, '\xFF') + volumeWithFile()));

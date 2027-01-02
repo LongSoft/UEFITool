@@ -26,6 +26,9 @@ struct ParserContext;
 namespace AmiPackageMessages {
 enum AmiPackageMessage {
     DoesNotFit = MessageFormats::AmiPackage + 1,
+    HeaderChecksumInvalid = MessageFormats::AmiPackage + 2,
+    BlockSignatureInvalid = MessageFormats::AmiPackage + 3,
+    SignatureInvalid = MessageFormats::AmiPackage + 4,
 };
 }
 
@@ -52,9 +55,14 @@ typedef struct AMI_BIOS_GUARD_PACKAGE_HEADER_ {
 
 #define AMI_BIOS_GUARD_PART_BACKUP 0x8U
 
+// What the sum of the header's bytes behind the checksum starts with
+#define AMI_BIOS_GUARD_PACKAGE_CHECKSUM_START 0x1F31U
+
 // Real packages have lists of about 1 KB with up to 32 parts
 #define AMI_BIOS_GUARD_PACKAGE_MAX_HEADER_SIZE 0x10000
 #define AMI_BIOS_GUARD_PACKAGE_MAX_PARTS       256
+// Real packages have up to 134 blocks. Each signature takes an RSA operation
+#define AMI_BIOS_GUARD_PACKAGE_MAX_VERIFIED_BLOCKS 1024
 
 // Adds the item of a package with its parts to the tree. Returns U_INVALID_PARAMETER and adds no item if the file
 // isn't a package, and also if it is one that is cut off or broken, which gets a message

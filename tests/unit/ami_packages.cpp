@@ -15,6 +15,7 @@
 #include <cstddef>
 
 #include "../../common/formats/intel/intel_bios_guard.h"
+#include "../../common/utility.h"
 #include "ami_packages.h"
 #include "image_helpers.h"
 
@@ -26,7 +27,26 @@ static std::string instruction(const UINT8 number, const UINT32 value = 0)
     return bytes;
 }
 
-std::string amiPackageBlock(const UINT32 address, const std::string & data)
+static std::string signatureOf(const std::string & bytes)
+{
+    const std::string hash = byteString(hashOf(TCG_HASH_ALGORITHM_ID_SHA256, toBytes(bytes)));
+    return weakKeySignature(TCG_HASH_ALGORITHM_ID_SHA256, hash);
+}
+
+// The type of a key and signature of 2048 bits, the modulus with its lowest byte first, the exponent 65537
+static std::string certificateOf(const std::string & bytes)
+{
+    const std::string modulus = weakTestKey();
+    std::string types(sizeof(BIOS_GUARD_CERTIFICATE_HEADER), '\0');
+    put(types, offsetof(BIOS_GUARD_CERTIFICATE_HEADER, KeyType), 1, 4);
+    put(types, offsetof(BIOS_GUARD_CERTIFICATE_HEADER, SignatureType), 1, 4);
+    const UINT32 usualExponent = 0x10001;
+    std::string exponent(4, '\0');
+    put(exponent, 0, usualExponent, 4);
+    return types + std::string(modulus.rbegin(), modulus.rend()) + exponent + signatureOf(bytes);
+}
+
+std::string amiPackageBlock(const UINT32 address, const std::string & data, const bool isSigned)
 {
     const size_t pageSize = 0x1000;
     const std::string platform = "AlderLake";
@@ -44,7 +64,10 @@ std::string amiPackageBlock(const UINT32 address, const std::string & data)
     put(header, offsetof(BIOS_GUARD_HEADER, DataSize), data.size(), 4);
     put(header, offsetof(BIOS_GUARD_HEADER, BiosSvn), biosSvn, 4);
     put(header, offsetof(BIOS_GUARD_HEADER, EcSvn), UINT32_MAX, 4);
-    return header + script + data;
+    if (!isSigned)
+        return header + script + data;
+    put(header, offsetof(BIOS_GUARD_HEADER, Attributes), BIOS_GUARD_ATTRIBUTE_SIGNED, 4);
+    return header + script + data + certificateOf(header + script + data);
 }
 
 void sumAmiPackageHeader(std::string & package, const size_t headerSize)
@@ -69,15 +92,26 @@ std::string amiPackageHeader(const std::vector<TestPart> & parts, const std::str
     return header;
 }
 
-std::string amiPackage(const std::vector<TestPart> & parts, const std::string & behind)
+static std::string packageOf(const std::vector<TestPart> & parts, const bool isSigned)
 {
     std::string package = amiPackageHeader(parts);
     for (size_t i = 0; i < parts.size(); i++) {
         UINT32 address = parts[i].address;
         for (size_t j = 0; j < parts[i].blocks.size(); j++) {
-            package += amiPackageBlock(address, parts[i].blocks[j]);
+            package += amiPackageBlock(address, parts[i].blocks[j], isSigned);
             address += (UINT32)parts[i].blocks[j].size();
         }
     }
-    return package + behind;
+    return package;
+}
+
+std::string amiPackage(const std::vector<TestPart> & parts, const std::string & behind)
+{
+    return packageOf(parts, false) + behind;
+}
+
+std::string signedAmiPackage(const std::vector<TestPart> & parts, const std::string & behind)
+{
+    const std::string package = packageOf(parts, true) + behind;
+    return package + signatureOf(package);
 }

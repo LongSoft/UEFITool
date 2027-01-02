@@ -41,6 +41,8 @@ Written to: 007FE000h-007FFFFFh
 Platform: AlderLake
 BIOS SVN: 3h
 EC SVN: FFFFFFFFh
+Signature scheme: RSA-2048 with SHA256
+Block signatures: valid
 ```
 
 ## Layout
@@ -51,6 +53,7 @@ EC SVN: FFFFFFFFh
 | 11h | the list as text: a title, and a line for each part. Lines end with CR LF |
 | behind the list | the blocks of all parts, one behind the other in the order of the list |
 | behind the blocks | blank bytes, and in some packages more firmware, such as a volume with an update of the ME |
+| at the end | the signature of the file, or blank bytes in its place |
 
 A line is `<flags> <option> <blocks> ;<name>`, with decimal numbers:
 
@@ -66,6 +69,20 @@ A block is a BIOS Guard header, the script, the data and the certificate, if the
 is in the script, which writes the last page first: the first number it sets a pointer to the flash to, less the
 first place it sets in its data. The blocks of a part follow each other, or the place of the part isn't known.
 
+## Checksum and signatures
+
+- **Checksum of the header:** the sum of its bytes from the signature `_AMIPFAT` on, and 1F31h.
+- **Blocks:** each is signed with the key in its own certificate, over all in front of the certificate. The info of
+  the part counts those whose signature is invalid, missing or not verified. At most 1024 blocks of a file are
+  verified.
+- **File:** the last bytes are a signature of everything in front of them, as large as the key of the first block. It
+  is made with that key and its hash algorithm, as PKCS#1 v1.5, and has its highest byte first, while the key in the
+  certificate has its lowest byte first. It is the tail of the package. If that key doesn't open the last bytes, they
+  stay in the body, and the signature is "not verified", because something may have been added behind it.
+
+A valid signature says that the package is as its vendor left it. Nothing in the package tells which key a machine
+accepts.
+
 ## What isn't checked
 
 A package has no place in the flash yet, so addresses, the FIT, Boot Guard and protected ranges aren't looked at, and
@@ -78,6 +95,9 @@ A file with the signature whose list or blocks don't fit, such as a download tha
 | Number | Level | Message |
 |--------|-------|---------|
 | PFAT-001 | warning | File has the mark of an AMI BIOS Guard package, but its header or a part doesn't fit, so it is read as an image |
+| PFAT-002 | error | Header checksum of the AMI BIOS Guard package is invalid |
+| PFAT-003 | error | Signatures of ... of ... blocks of the package part are invalid |
+| PFAT-004 | error | Signature of the AMI BIOS Guard package is invalid |
 
 ## Not known
 

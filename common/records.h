@@ -175,7 +175,8 @@ enum : UINT8 {
     QualcommSignature = 57,
     FasrVolumeHash = 58,
     InsydeSbbDigest = 59,
-    LenovoTcpaSignature = 60
+    LenovoTcpaSignature = 60,
+    AmiPackageSignature = 61
 };
 }
 
@@ -211,6 +212,7 @@ inline bool isSignatureMechanism(const UINT8 mechanism)
         case IntegrityMechanisms::PspKeySignature:
         case IntegrityMechanisms::PspBiosSignature:
         case IntegrityMechanisms::LenovoTcpaSignature:
+        case IntegrityMechanisms::AmiPackageSignature:
         case IntegrityMechanisms::VbootSignature:       return true;
     }
     return false;

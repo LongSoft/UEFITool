@@ -14,11 +14,15 @@
 
 #include "ami_bios_guard_package.h"
 
+#include <algorithm>
+#include <cstddef>
 #include <cstring>
+#include <set>
 #include <string>
 #include <vector>
 
 #include "../../bytereader.h"
+#include "../../crypto/rsa.h"
 #include "../../iteminfo.h"
 #include "../../parsercontext.h"
 #include "../../rawarea.h"
@@ -30,6 +34,7 @@
 struct PackageBlock {
     UINT32 offset; // In the file
     BiosGuardBlock block;
+    BiosGuardSignature signature; // Without a key for an unsigned block, or one behind the limit
 };
 
 struct PackagePart {
@@ -201,6 +206,143 @@ static UString platformsOf(const PackagePart & part)
     return UString(names.c_str());
 }
 
+static UINT32 headerChecksum(const UByteArray & header)
+{
+    UINT32 sum = AMI_BIOS_GUARD_PACKAGE_CHECKSUM_START;
+    for (const char c : byteString(header.mid((int)offsetof(AMI_BIOS_GUARD_PACKAGE_HEADER, Signature))))
+        sum += (UINT8)c;
+    return sum;
+}
+
+// An unsigned block gives no key. The blocks don't overlap, so each byte of the file is hashed once here
+static void verifyBlocks(const UByteArray & file, PackageList & list)
+{
+    UINT32 verified = 0;
+    for (PackagePart & part : list.parts) {
+        for (PackageBlock & block : part.blocks) {
+            if (verified == AMI_BIOS_GUARD_PACKAGE_MAX_VERIFIED_BLOCKS)
+                return;
+            const UINT32 certificateSize = block.block.certificateSize;
+            const UINT32 signedSize = block.block.size - certificateSize;
+            block.signature =
+                checkBiosGuardSignature(file.mid((int)block.offset, (int)signedSize),
+                                        file.mid((int)(block.offset + signedSize), (int)certificateSize));
+            verified++;
+        }
+    }
+}
+
+static UString schemeOf(const BiosGuardSignature & signature)
+{
+    return usprintf("RSA-%u with ", signature.keySize * 8) + hashTypeToUString(signature.hashAlgorithm);
+}
+
+// Shows what the signatures of a part's blocks say, and records what they cover
+static void addBlockSignatures(ParserContext & context, const PackagePart & part, const UModelIndex & index)
+{
+    const char* const label = "Block signatures";
+    const UINT32 count = (UINT32)part.blocks.size();
+    UINT32 unsignedCount = 0;
+    UINT32 invalidCount = 0;
+    UINT32 openCount = 0;
+    ItemInfo scheme;
+    for (const PackageBlock & block : part.blocks) {
+        if (block.block.certificateSize == 0) {
+            unsignedCount++;
+            continue;
+        }
+        const BiosGuardSignature & signature = block.signature;
+        if (signature.result == IntegrityResults::Invalid)
+            invalidCount++;
+        else if (signature.result != IntegrityResults::Valid)
+            openCount++;
+        if (signature.keySize == 0)
+            continue;
+        if (scheme.toString().isEmpty())
+            scheme.text("Signature scheme", schemeOf(signature));
+        const UINT32 start = block.offset - part.blocks.front().offset;
+        const UINT32 signedSize = block.block.size - block.block.certificateSize;
+        const ItemProtection protection = { IntegrityMechanisms::BiosGuardSignature,
+                                            signature.hashAlgorithm,
+                                            signature.result,
+                                            { start, signedSize },
+                                            { start + signedSize, block.block.certificateSize } };
+        context.addOwnProtection(index, protection);
+    }
+
+    ItemInfo info = scheme;
+    if (unsignedCount == count)
+        info.text(label, UString("none"));
+    else if (unsignedCount + invalidCount + openCount == 0)
+        info.result(label, true);
+    if (invalidCount != 0)
+        info.text("Invalid block signatures", usprintf("%u of %u", invalidCount, count));
+    if (openCount != 0)
+        info.phrases("Block signatures not verified",
+                     usprintf("%u of %u, the file has too many blocks", openCount, count));
+    if (unsignedCount != 0 && unsignedCount != count)
+        info.text("Unsigned blocks", usprintf("%u of %u", unsignedCount, count));
+    context.model->addInfoLine(index, info.toString());
+    if (invalidCount != 0) {
+        context.msgError(
+            AmiPackageMessages::BlockSignatureInvalid,
+            usprintf("Signatures of %u of %u blocks of the package part are invalid", invalidCount, count), index);
+    }
+}
+
+// What the signature at the end of the file says
+struct FileSignature {
+    UINT32 size; // 0 if there is none that the key opens
+    UINT8 result;
+    const char* reason; // Why it isn't verified, or NULL
+};
+
+// It is made with the key of the first block. Without a signature the file ends with blank bytes
+static FileSignature checkFileSignature(const UByteArray & file, const UINT32 end, const BiosGuardSignature & key)
+{
+    FileSignature signature = { 0, IntegrityResults::NotVerified, NULL };
+    const std::string behind = byteString(file.mid((int)end));
+    size_t size = behind.size();
+    if (key.keySize != 0)
+        size = std::min(size, (size_t)key.keySize);
+    const std::string last = behind.substr(behind.size() - size);
+    if (last.find_first_not_of(last[0]) == std::string::npos)
+        return signature;
+    signature.reason = "the file doesn't end with a signature of its key";
+    if (key.keySize == 0 || size < key.keySize)
+        return signature;
+    const UByteArray signedData = file.left(file.size() - (int)size);
+    const UByteArray hash = hashOf(key.hashAlgorithm, signedData);
+    std::vector<UINT8> signedHash((size_t)hash.size());
+    const rsa_signature_check opened =
+        rsa_signed_hash(reinterpret_cast<const UINT8*>(key.modulus.constData()), key.keySize, key.exponent,
+                        reinterpret_cast<const UINT8*>(last.data()), key.keySize, key.hashAlgorithm,
+                        signedHash.data(), (UINT32)signedHash.size());
+    if (opened != RSA_SIGNATURE_VALID)
+        return signature;
+    signature.size = key.keySize;
+    signature.reason = NULL;
+    signature.result = integrityResultOf(memcmp(signedHash.data(), hash.constData(), signedHash.size()) == 0);
+    return signature;
+}
+
+// The paragraph of the Security tab, with each key that the package uses
+static void addSecurityInfo(ParserContext & context, const PackageList & list, const ItemInfo & info)
+{
+    std::set<std::string> keys;
+    UString keyTexts;
+    for (const PackagePart & part : list.parts) {
+        for (const PackageBlock & block : part.blocks) {
+            const std::string key = byteString(block.signature.modulus);
+            if (!key.empty() && keys.insert(key).second)
+                keyTexts += UString("RSA public key:") + hexBytes(key, true) + UString("\n");
+        }
+    }
+    if (!keys.empty())
+        context.securityInfo +=
+            UString("AMI BIOS Guard package found\n") + info.toString() + keyTexts + UString("\n");
+}
+
 static void addPart(ParserContext & context, const UByteArray & file, const PackageList & list,
                     const size_t number, const UModelIndex & package)
 {
@@ -242,6 +384,7 @@ static void addPart(ParserContext & context, const UByteArray & file, const Pack
                                              UString(part.name.c_str()), info.toString(), UByteArray(),
                                              file.mid((int)offset, (int)size), UByteArray(), package);
     model->addRecord(index, record);
+    addBlockSignatures(context, part, index);
 
     // The parts of a real package are more than the blocks of packed vendor data that an image can have, so only
     // their size counts
@@ -282,16 +425,55 @@ USTATUS parseAmiBiosGuardPackage(ParserContext & context, const UByteArray & fil
         blockCount += list.parts[i].blockCount;
     }
 
+    verifyBlocks(file, list);
+    const BiosGuardSignature & key = list.parts.front().blocks.front().signature;
+    const FileSignature signature = checkFileSignature(file, offset, key);
+    const bool isSignatureInvalid = signature.size != 0 && signature.result == IntegrityResults::Invalid;
+
+    ItemInfo signatureInfo;
+    if (signature.size != 0) {
+        signatureInfo.text("Signature scheme", schemeOf(key));
+        signatureInfo.result("Signature", !isSignatureInvalid);
+    }
+    else if (signature.reason != NULL) {
+        signatureInfo.notVerified("Signature", signature.reason);
+    }
+    else {
+        signatureInfo.text("Signature", UString("none"));
+    }
+
+    const UINT32 checksumDigits = 8;
+    const UINT32 signedSize = (UINT32)file.size() - signature.size;
+    const UByteArray headerBytes = file.left((int)headerSize);
     ItemInfo info;
+    const bool isHeaderIntact =
+        info.checksum("Header checksum", header.Checksum, headerChecksum(headerBytes), checksumDigits);
     info.hex("Value at 10h", header.Unknown);
     info.number("Parts", list.parts.size());
     info.number("Blocks", blockCount);
+    info.add(signatureInfo);
     TreeModel* model = context.model;
     index = model->addItem(0, Types::AmiBiosGuardPackage, 0, UString("AMI BIOS Guard package"), UString(),
-                           info.toString(), file.left((int)headerSize), file.mid((int)headerSize), UByteArray());
+                           info.toString(), headerBytes, file.mid((int)headerSize, (int)(signedSize - headerSize)),
+                           file.mid((int)signedSize));
+    if (!isHeaderIntact)
+        context.msgError(AmiPackageMessages::HeaderChecksumInvalid,
+                         UString("Header checksum of the AMI BIOS Guard package is invalid"), index);
     for (size_t i = 0; i < list.parts.size(); i++)
         addPart(context, file, list, i, index);
-    if (offset < (UINT32)file.size())
-        parseGap(context, index, offset - headerSize, (UINT32)file.size() - offset);
+    if (offset < signedSize)
+        parseGap(context, index, offset - headerSize, signedSize - offset);
+    if (signature.size != 0) {
+        const ItemProtection protection = { IntegrityMechanisms::AmiPackageSignature,
+                                            key.hashAlgorithm,
+                                            signature.result,
+                                            { 0, signedSize },
+                                            { signedSize, signature.size } };
+        context.addOwnProtection(index, protection);
+    }
+    if (isSignatureInvalid)
+        context.msgError(AmiPackageMessages::SignatureInvalid,
+                         UString("Signature of the AMI BIOS Guard package is invalid"), index);
+    addSecurityInfo(context, list, signatureInfo);
     return U_SUCCESS;
 }
