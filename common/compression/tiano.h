@@ -34,6 +34,7 @@ struct TianoData {
     UINT8 algorithm;    // The format the stream turned out to have
     UByteArray data;    // What was unpacked, up to the damage if there is any
     const char* damage; // What is wrong with the stream, NULL if nothing is
+    bool isAmbiguous;   // It fits the other format as well, and unpacks to other data there
 };
 
 // Unpacks a stream with its header and finds out which format it has. Very short streams can fit both formats, and

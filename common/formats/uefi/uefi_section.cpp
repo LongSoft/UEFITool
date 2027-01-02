@@ -911,8 +911,9 @@ USTATUS parseCompressedSectionBody(ParserContext & context, const UModelIndex & 
     UByteArray decompressed;
     const char* damage = NULL;
     UINT32 streamSize = 0;
+    bool isAmbiguous = false;
     USTATUS result = decompress(model->body(index), compressionType, algorithm, dictionarySize, decompressed,
-                                &damage, &streamSize);
+                                &damage, &streamSize, &isAmbiguous);
     model->setPacking(index, algorithm);
     if (result) {
         model->setPacking(index, COMPRESSION_ALGORITHM_UNKNOWN);
@@ -942,6 +943,11 @@ USTATUS parseCompressedSectionBody(ParserContext & context, const UModelIndex & 
     if (sizeDiffers)
         info.size("Actual decompressed size", decompressedSize);
     info.text("Compression algorithm", compressionTypeToUString(algorithm));
+    if (isAmbiguous) {
+        const bool isTiano = algorithm == COMPRESSION_ALGORITHM_TIANO;
+        const UINT8 other = isTiano ? COMPRESSION_ALGORITHM_EFI11 : COMPRESSION_ALGORITHM_TIANO;
+        info.text("Also unpacks as", compressionTypeToUString(other) + UString(", to different data"));
+    }
     const bool isLzma = algorithm == COMPRESSION_ALGORITHM_LZMA
         || algorithm == COMPRESSION_ALGORITHM_LZMA_INTEL_LEGACY
         || algorithm == COMPRESSION_ALGORITHM_LZMA_SPLIT_CODE;

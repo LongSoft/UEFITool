@@ -162,13 +162,36 @@ TEST_CASE("Other streams of an image tell the format of a short one that fits bo
             TianoData unpacked;
             REQUIRE(tianoDecompress(stream, unpacked, FORMATS[1 - format]));
             CHECK(unpacked.algorithm == FORMATS[1 - format]);
+            CHECK(unpacked.isAmbiguous);
             REQUIRE(tianoDecompress(stream, unpacked, FORMATS[format]));
             CHECK(unpacked.algorithm == FORMATS[format]);
             CHECK((unpacked.data == ba(texts[i])));
+            CHECK(unpacked.isAmbiguous);
             // Without any others, packing the data again tells it
             REQUIRE(tianoDecompress(stream, unpacked));
             CHECK(unpacked.algorithm == FORMATS[format]);
         }
+    }
+}
+
+TEST_CASE("A stream is ambiguous only when both formats fit and give different data")
+{
+    for (size_t format = 0; format < 2; format++) {
+        CAPTURE(format);
+        TianoData unpacked;
+        REQUIRE(tianoDecompress(tianoCompress(ba("a"), FORMATS[format]), unpacked));
+        CHECK((unpacked.data == ba("a")));
+        CHECK_FALSE(unpacked.isAmbiguous);
+
+        // With other data behind it, neither format ends like a packed stream
+        const UByteArray data = bytesOf(codeLike(5000, 11));
+        UByteArray stream = tianoCompress(data, FORMATS[format]) + UByteArray(0x10, 'x');
+        const UINT32 packedSize = (UINT32)stream.size() - 8;
+        for (int i = 0; i < 4; i++)
+            stream[i] = (char)(packedSize >> (8 * i));
+        REQUIRE(tianoDecompress(stream, unpacked));
+        CHECK((unpacked.data == data));
+        CHECK_FALSE(unpacked.isAmbiguous);
     }
 }
 
@@ -201,6 +224,7 @@ TEST_CASE("A stream that fits only one format has it, whatever the others of the
         REQUIRE(tianoDecompress(tianoCompress(bytesOf(data), FORMATS[format]), unpacked, FORMATS[1 - format]));
         CHECK(unpacked.algorithm == FORMATS[format]);
         CHECK((unpacked.data == bytesOf(data)));
+        CHECK_FALSE(unpacked.isAmbiguous);
     }
 }
 

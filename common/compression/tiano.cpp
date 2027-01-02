@@ -694,6 +694,9 @@ bool tianoDecompress(const UByteArray & stream, TianoData & result, UINT8 likely
         return false;
     result.data = found.data();
     result.damage = found.whatIsWrong();
+    const bool fitsBoth = !tiano.whatIsWrong() && !efi11.whatIsWrong();
+    result.isAmbiguous =
+        fitsBoth && tiano.endsLikePacked() == efi11.endsLikePacked() && tiano.data() != efi11.data();
     return true;
 }
 

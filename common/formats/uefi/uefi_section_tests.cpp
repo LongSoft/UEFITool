@@ -131,6 +131,27 @@ TEST_CASE("The compressed sections of an image tell the format of a short one th
     }
 }
 
+TEST_CASE("A compressed section that unpacks to different data as Tiano and as EFI 1.1 says so")
+{
+    const struct {
+        std::string text;
+        bool isAmbiguous;
+    } cases[] = { { "cbcbacaa", true }, { ffsSection(EFI_SECTION_RAW, "Text"), false } };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const UByteArray stream = tianoCompress(toBytes(cases[i].text), COMPRESSION_ALGORITHM_TIANO);
+        const std::string section = compressedSection(stream, (UINT32)cases[i].text.size());
+        const std::vector<std::string> files(1, ffsFile(0x41, EFI_FV_FILETYPE_FREEFORM, section));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(toBytes(ffsVolume(files))) == U_SUCCESS);
+        const std::string info = str(model.info(firstItem(model, Types::Section))) + "\n";
+        CHECK(info.find("\nCompression algorithm: Tiano\n") != std::string::npos);
+        CHECK((info.find("\nAlso unpacks as: EFI 1.1, to different data\n") != std::string::npos)
+              == cases[i].isAmbiguous);
+    }
+}
+
 TEST_CASE("A damaged compressed section shows what could be unpacked of it, and what is wrong")
 {
     // The header states less data than the stream holds, so the last match goes past their end
@@ -730,7 +751,7 @@ TEST_CASE("The info of a section with a CRC32 tells whether it is right")
         FfsParser parser(&model);
         REQUIRE(parser.parse(toBytes(ffsVolume({ ffsFile(0x41, EFI_FV_FILETYPE_FREEFORM, changed) }, 0x1000)))
                 == U_SUCCESS);
-        const std::string info = str(model.info(firstItem(model, Types::Section)));
+        const std::string info = str(model.info(firstItem(model, Types::Section))) + "\n";
         const std::string start = "Checksum type: CRC32\nChecksum: " + str(usprintf("%02X", (UINT8)section[0x1B]));
         const size_t place = info.find(start);
         REQUIRE(place != std::string::npos);

@@ -459,7 +459,8 @@ static USTATUS lzmaDecompress(const UINT8* stream, const UINT32 size, LzmaData &
 }
 
 USTATUS decompress(const UByteArray & compressedData, const UINT8 compressionType, UINT8 & algorithm,
-                   UINT32 & dictionarySize, UByteArray & decompressedData, const char** damage, UINT32* streamSize)
+                   UINT32 & dictionarySize, UByteArray & decompressedData, const char** damage, UINT32* streamSize,
+                   bool* isAmbiguous)
 {
     static const char* const LZMA_ENDS_EARLY = "the LZMA stream ends before the size in its header";
     const UINT8* data;
@@ -476,6 +477,8 @@ USTATUS decompress(const UByteArray & compressedData, const UINT8 compressionTyp
         *damage = NULL;
     if (streamSize)
         *streamSize = (UINT32)compressedData.size();
+    if (isAmbiguous)
+        *isAmbiguous = false;
 
     switch (compressionType) {
         case EFI_NOT_COMPRESSED: {
@@ -501,6 +504,8 @@ USTATUS decompress(const UByteArray & compressedData, const UINT8 compressionTyp
             decompressedData = unpacked.data;
             if (damage)
                 *damage = unpacked.damage;
+            if (isAmbiguous)
+                *isAmbiguous = unpacked.isAmbiguous;
             return U_SUCCESS;
         }
         case EFI_CUSTOMIZED_COMPRESSION: {

@@ -63,7 +63,9 @@ Nothing in a stream names its format. The parser unpacks it in both and finds th
 2. If it is valid in both, the right one leaves at least 8 bits, all of them zeros. A stream in a place larger than it
    needs has more zeros behind it.
 3. A few very short streams pass both tests, and damaged ones fail in both formats. They have the format of the other
-   sections of the image, or the one their GUID names.
+   sections of the image, or the one their GUID names. The information of a compressed section says when its stream
+   unpacks to different data in both, as the firmware can read other data than the ones shown. This is no reason for a
+   message, as a change of a few bytes can make such a stream too.
 4. If there are no others yet, packing the data again gives the codes of the stream only in the right format. A
    damaged stream has the format in which more of it can be unpacked.
 
