@@ -144,18 +144,23 @@ USTATUS FindCommand::run(TreeModel* model, const UString & path, UString & probl
     return result;
 }
 
-// What to print for a line of a file of patterns: a scope, a kind of result and a pattern, separated by spaces
-UString FindCommand::searchLine(PatternFinder & finder, const std::string & line, bool & isFound)
+// Searches for a line of a file of patterns: a scope, a kind of result and a pattern, separated by spaces. Gives
+// what to print for it. A line that can't be read is an invalid parameter
+USTATUS FindCommand::searchLine(PatternFinder & finder, const std::string & line, UString & printed)
 {
     const std::string::size_type scopeEnd = line.find(' ');
     const std::string::size_type outputEnd =
         scopeEnd == std::string::npos ? scopeEnd : line.find(' ', scopeEnd + 1);
-    if (outputEnd == std::string::npos)
-        return UString("skipped, too few arguments\n");
+    if (outputEnd == std::string::npos) {
+        printed = UString("skipped, too few arguments\n");
+        return U_INVALID_PARAMETER;
+    }
 
     PatternFinder::Scope scope;
-    if (!readScope(UString(line.substr(0, scopeEnd).c_str()), scope))
-        return UString("skipped, invalid search mode\n");
+    if (!readScope(UString(line.substr(0, scopeEnd).c_str()), scope)) {
+        printed = UString("skipped, invalid search mode\n");
+        return U_INVALID_PARAMETER;
+    }
 
     const std::string word = line.substr(scopeEnd + 1, outputEnd - scopeEnd - 1);
     Output output;
@@ -165,22 +170,28 @@ UString FindCommand::searchLine(PatternFinder & finder, const std::string & line
         output = Count;
     else if (word == "sections")
         output = Sections;
-    else
-        return UString("skipped, invalid result type\n");
+    else {
+        printed = UString("skipped, invalid result type\n");
+        return U_INVALID_PARAMETER;
+    }
 
     // A text can have spaces, so it goes up to the end of the line. Behind hex digits there can be a remark
     std::string text = line.substr(outputEnd + 1);
     if (text.compare(0, std::string(TEXT_PATTERN_PREFIX).size(), TEXT_PATTERN_PREFIX) != 0)
         text = text.substr(0, text.find(' '));
     SearchPattern pattern;
-    if (!pattern.read(UString(text.c_str())))
-        return UString("skipped, invalid pattern\n");
+    // A text ends at a zero byte, so the pattern would be searched for without what follows
+    const bool hasZero = text.find('\0') != std::string::npos;
+    if (hasZero || !pattern.read(UString(text.c_str()))) {
+        printed = UString("skipped, invalid pattern\n");
+        return U_INVALID_PARAMETER;
+    }
 
     finder.find(pattern, scope, output == Sections);
     if (finder.results().empty())
-        return UString("nothing found\n");
-    isFound = true;
-    return resultsOf(finder, output);
+        return U_ITEM_NOT_FOUND;
+    printed = resultsOf(finder, output);
+    return U_SUCCESS;
 }
 
 USTATUS FindCommand::runPatternsFile(PatternFinder & finder, UString & problem) const
@@ -188,6 +199,7 @@ USTATUS FindCommand::runPatternsFile(PatternFinder & finder, UString & problem) 
     std::istringstream file(std::string(patterns.constData(), (size_t)patterns.size()));
     std::string line;
     bool isAnyFound = false;
+    UINT32 skipped = 0;
     bool isFirstLine = true;
     while (std::getline(file, line)) {
         // Some editors put this mark in front of a text in UTF-8
@@ -199,10 +211,19 @@ USTATUS FindCommand::runPatternsFile(PatternFinder & finder, UString & problem) 
             line.erase(line.size() - 1);
         if (line.empty() || line[0] == '#')
             continue;
-        std::cout << line << std::endl << searchLine(finder, line, isAnyFound).toLocal8Bit() << std::endl;
+        UString printed("nothing found\n");
+        const USTATUS result = searchLine(finder, line, printed);
+        isAnyFound |= result == U_SUCCESS;
+        skipped += result == U_INVALID_PARAMETER;
+        std::cout << line << std::endl << printed.toLocal8Bit() << std::endl;
     }
     if (!isOutputWhole(problem))
         return U_FILE_WRITE;
+    // Who reads the exit code alone has to learn that not all was searched for
+    if (skipped > 0) {
+        problem = usprintf("patterns of \"%s\": lines skipped: %u", patternsPath.toLocal8Bit(), skipped);
+        return U_INVALID_PARAMETER;
+    }
     if (isAnyFound)
         return U_SUCCESS;
     problem = usprintf("patterns of \"%s\": %s", patternsPath.toLocal8Bit(),

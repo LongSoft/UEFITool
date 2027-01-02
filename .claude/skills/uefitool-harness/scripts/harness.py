@@ -2992,14 +2992,16 @@ class SearchCases:
 
 
 def pattern_file_cases(make, typed):
-    """Files of patterns. They mix all kinds, and each line gets the result it gets alone"""
+    """Files of patterns. They mix all kinds, and each line gets the result it gets alone. The search goes on
+    behind a line that can't be read, and fails at the end"""
     searches = section_searches()
     lines = ['%s sections %s' % (scope, pattern) for _, scope, pattern, _ in searches]
     found = ''.join('%s\n%s\n' % (line, search[3]) for line, search in zip(lines, searches))
     others = [('all list text:braces[', 'nothing found\n'), ('all list ZZ', 'skipped, invalid pattern\n'),
               ('deep list AA', 'skipped, invalid search mode\n'),
               ('all lists AA', 'skipped, invalid result type\n'),
-              ('all list', 'skipped, too few arguments\n'), ('body count text:file', '2\n'),
+              ('all list', 'skipped, too few arguments\n'),
+              ('body count text:fi\0le', 'skipped, invalid pattern\n'), ('body count text:file', '2\n'),
               ('body count %s a remark' % b'packed data'.hex(), '1\n')]
     lines += ['# a comment', ''] + [line for line, _ in others]
     found += ''.join('%s\n%s\n' % other for other in others)
@@ -3007,9 +3009,14 @@ def pattern_file_cases(make, typed):
     windows_patterns = make.write('windows-patterns.txt', '\r\n'.join(lines).encode())
     marked_patterns = make.write('marked-patterns.txt', b'\xEF\xBB\xBF' + '\n'.join(lines).encode())
     unknown = make.write('unknown-patterns.txt', b'all list text:braces[\n')
-    return [make.finds('patterns of a file', typed, ['file', patterns], found),
-            make.finds('patterns of a file from Windows', typed, ['file', windows_patterns], found),
-            make.finds('patterns of a file with a mark of UTF-8', typed, ['file', marked_patterns], found),
+    whole = make.write('whole-patterns.txt', b'all list text:braces[\nbody count text:file\n')
+    skipped = 'lines skipped: %d' % sum(result.startswith('skipped') for _, result in others)
+    return [make.finds('patterns of a file', typed, ['file', whole],
+                       'all list text:braces[\nnothing found\n\nbody count text:file\n2\n\n'),
+            make.refuses('patterns with mistakes', typed, ['file', patterns], skipped, found),
+            make.refuses('patterns of a file from Windows', typed, ['file', windows_patterns], skipped, found),
+            make.refuses('patterns of a file with a mark of UTF-8', typed, ['file', marked_patterns], skipped,
+                         found),
             make.refuses('no pattern of a file', typed, ['file', unknown], 'Item not found',
                          'all list text:braces[\nnothing found\n\n'),
             make.refuses('missing pattern file', typed, ['file', os.path.join(make.work, 'none.txt')],

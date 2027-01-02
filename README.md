@@ -82,7 +82,7 @@ UEFIExtract image.bin find body text:Setup --dump
 * **Scope:** `header` searches the headers of volumes, files and sections, `body` all other data, and `all` both.
 * **Result:** one line for each file, with zeros for data that is in no file. `--count` prints the number of lines instead, and `--sections` adds the type of the section with the pattern, as option `-t` of a dump takes it. Nothing else goes to the standard output.
 * **Exit codes:** 0 if anything was found, 8 if not, and other codes for errors. The reason goes to the standard error output.
-* **Many patterns:** `find file` takes a text file with one search per line, and parses the image only once.
+* **Many patterns:** `find file` takes a text file with one search per line, and parses the image only once. It skips a line that it can't read, and fails at the end then.
 
 These commands take the place of those of UEFIFind:
 

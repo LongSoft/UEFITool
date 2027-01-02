@@ -38,7 +38,7 @@ private:
 
     static bool readScope(const UString & word, PatternFinder::Scope & scope);
     static UString resultsOf(const PatternFinder & finder, const Output output);
-    static UString searchLine(PatternFinder & finder, const std::string & line, bool & isFound);
+    static USTATUS searchLine(PatternFinder & finder, const std::string & line, UString & printed);
     USTATUS runPatternsFile(PatternFinder & finder, UString & problem) const;
 
     PatternFinder::Scope scope;
