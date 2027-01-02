@@ -14,6 +14,7 @@
 #include "addresses.h"
 #include "messages.h"
 #include "rawarea.h"
+#include "updatepackage.h"
 
 #include <map>
 #include <set>
@@ -97,7 +98,9 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
 
     // Parse input buffer
     USTATUS result = performFirstPass(buffer, root);
-    if (result == U_SUCCESS) {
+    // The parts of an update package have no place in the flash yet, so what follows from one isn't known
+    const bool isPackage = isUpdatePackage(*context.model, root);
+    if (result == U_SUCCESS && !isPackage) {
         // These checks need no addresses
         verifyDellHashTables(context);
         verifyDellSistBlocks(context);
@@ -168,15 +171,17 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
 
     addDeferredReferences(context);
 
-    if (root.isValid())
-        findVolumeCopies(context, root);
-
     // The tree is whole here, brute-force finds included, so an item's place among its parents is final
-    if (root.isValid()) {
+    if (root.isValid() && !isPackage) {
+        findVolumeCopies(context, root);
         addPlacementRecords(context, root);
         pinUnknownMicrocode(context, root);
+    }
+    if (root.isValid()) {
         findCoveredItems(context.model, root, context.untrustedSignatures);
         setOwnResults(context.model, context.ownResults);
+    }
+    if (root.isValid() && !isPackage) {
         reportUncoveredVolumes(context, root);
         reportUnsignedHashes(context, root);
         reportWritableExecutables(context);
@@ -260,8 +265,12 @@ USTATUS FfsParser::performFirstPass(const UByteArray & buffer, UModelIndex & ind
         return U_INVALID_PARAMETER;
     }
 
+    // An update package comes first, as what it begins with could be taken for an image
+    USTATUS result = parseUpdatePackage(context, buffer, index);
+    if (result == U_SUCCESS)
+        return result;
     // Try parsing as UEFI Capsule, once the capsule is in the tree its image can't be parsed as another root
-    USTATUS result = parseCapsule(context, buffer, 0, UModelIndex(), index);
+    result = parseCapsule(context, buffer, 0, UModelIndex(), index);
     if (result == U_SUCCESS || index.isValid()) {
         return result;
     }

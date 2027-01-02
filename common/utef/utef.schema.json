@@ -141,7 +141,7 @@
     "certificate", "public-key", "apcb-block", "apcb-group", "apcb-entry", "fujitsu-flash-map",
     "fujitsu-flash-map-entry", "lenovo-tpm-firmware", "dstr-page", "var2-store", "var2-entry", "picture-list",
     "hp-volume-signature", "gpnv-store", "gpnv-block", "hp-boot-copy-mark", "ami-boot-guard-settings",
-    "thunderbolt-firmware"
+    "thunderbolt-firmware", "ami-bios-guard-package", "ami-bios-guard-package-part"
    ]
   },
   "first-type": {

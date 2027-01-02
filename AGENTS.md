@@ -20,6 +20,8 @@ The engine is in `common/`. It builds with Qt types (`QByteArray`, `QString`) or
   - `addresses.*`: the second pass, which finds the image's addresses, and the records of where items lie.
   - `protectedranges.*`: the ranges Boot Guard and vendors protect, verified against the image.
   - `integritychecks.*`: the list of all hashes and signatures of the tree, for the Verification tab.
+  - `updatepackage.*`: vendors' update packages, which hold the firmware in parts. No check of the whole image runs
+    for them.
   - `wantedsamples.*`: the message that asks the user for an image; `knownprocessors.*`: the processors it isn't
     needed for.
   - `resumemodules.*`: the PEI modules that drivers can run on the resume from S3.

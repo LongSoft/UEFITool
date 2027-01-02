@@ -15,6 +15,8 @@
 #ifndef INTEL_BIOS_GUARD_H
 #define INTEL_BIOS_GUARD_H
 
+#include <string>
+
 #include "../../basetypes.h"
 #include "../../bytereader.h"
 #include "../../messages.h"
@@ -92,6 +94,9 @@ bool biosGuardCopiedRanges(const BiosGuardCopy & copy, const UINT32 regionBase, 
 
 // The one of the script that copies the boot block and its backup over each other
 extern const UByteArray BIOS_GUARD_COPY_SCRIPT_HASH;
+
+// The name of the platform, or an empty string if the field isn't one
+std::string biosGuardPlatformName(const BIOS_GUARD_HEADER & header);
 
 // A script with the data that it writes, and its certificate. Update packages are made of such blocks
 struct BiosGuardBlock {

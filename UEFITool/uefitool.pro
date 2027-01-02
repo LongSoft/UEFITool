@@ -48,6 +48,7 @@ HEADERS += uefitool.h \
  ../common/bruteforce.h \
  ../common/integritychecks.h \
  ../common/knownprocessors.h \
+ ../common/updatepackage.h \
  ../common/wantedsamples.h \
  ../common/protectedranges.h \
  ../common/resumemodules.h \
@@ -110,6 +111,7 @@ HEADERS += uefitool.h \
  ../common/formats/amd/amd_psp_directory.h \
  ../common/formats/amd/amd_psp_file.h \
  ../common/formats/amd/amd_psp_signature.h \
+ ../common/formats/ami/ami_bios_guard_package.h \
  ../common/formats/ami/ami_boot_guard_settings.h \
  ../common/formats/ami/ami_capsule_header.h \
  ../common/formats/ami/ami_dmi_store.h \
@@ -329,6 +331,7 @@ SOURCES += uefitool_main.cpp \
  ../common/addresses.cpp \
  ../common/integritychecks.cpp \
  ../common/knownprocessors.cpp \
+ ../common/updatepackage.cpp \
  ../common/wantedsamples.cpp \
  ../common/protectedranges.cpp \
  ../common/resumemodules.cpp \
@@ -387,6 +390,7 @@ SOURCES += uefitool_main.cpp \
  ../common/formats/amd/amd_psp_directory.cpp \
  ../common/formats/amd/amd_psp_file.cpp \
  ../common/formats/amd/amd_psp_signature.cpp \
+ ../common/formats/ami/ami_bios_guard_package.cpp \
  ../common/formats/ami/ami_boot_guard_settings.cpp \
  ../common/formats/ami/ami_capsule_header.cpp \
  ../common/formats/ami/ami_dmi_store.cpp \

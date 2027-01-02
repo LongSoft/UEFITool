@@ -76,6 +76,7 @@ The GUI shows the level and the number, and a double click leads to the item.
 | HP | HP tables, signatures and the backup of the boot block | below |
 | LENV | Lenovo LENV stores | [lenovo_lenv.md](formats/lenovo/lenovo_lenv.md) |
 | TCPA | Lenovo TCPA blocks | [lenovo_tcpa_block.md](formats/lenovo/lenovo_tcpa_block.md) |
+| PFAT | AMI BIOS Guard packages | [ami_bios_guard_package.md](formats/ami/ami_bios_guard_package.md) |
 | SYSF | Apple SysF stores | [apple_sysf.md](formats/apple/apple_sysf.md) |
 | SONY | Sony pictures | [sony_picture.md](formats/sony/sony_picture.md) |
 | FUJ | Fujitsu's packed data | [fujitsu_packed.md](formats/fujitsu/fujitsu_packed.md) |

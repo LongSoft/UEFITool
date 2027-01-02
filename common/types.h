@@ -305,6 +305,9 @@ enum ItemTypes : UINT8 {
     // The settings from which the build of AMI firmware makes the manifests of Boot Guard
     AmiBootGuardSettings,
     ThunderboltFirmware,
+    // An update that BIOS Guard writes, and a part of it, whose blocks join to a piece of the flash
+    AmiBiosGuardPackage,
+    AmiBiosGuardPackagePart,
 };
 }
 

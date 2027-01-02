@@ -84,8 +84,9 @@ starts with a header's worth of the volume's empty byte.
   same holds for a file without data, whose sum is 00h.
 - The tail of a revision 1 file.
 - The alignment of the data. Data that is aligned by its place in the image is right, as the firmware reads files
-  such as an ACM by their address, whatever the volume states. Other data, such as all in unpacked volumes, has to
-  be aligned from the start of its volume, and the volume to at least as much as the file.
+  such as an ACM by their address, whatever the volume states. The same holds in a part of an update package, whose
+  place is known. Other data, such as all in unpacked volumes, has to be aligned from the start of its volume, and
+  the volume to at least as much as the file.
 - The type is one of the PI specification.
 
 ## Messages

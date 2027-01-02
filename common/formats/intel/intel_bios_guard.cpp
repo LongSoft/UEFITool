@@ -27,8 +27,7 @@
 #include "../../utility.h"
 #include "../formats.h"
 
-// The name of the platform, or an empty string if the field isn't one
-static std::string platformName(const BIOS_GUARD_HEADER & header)
+std::string biosGuardPlatformName(const BIOS_GUARD_HEADER & header)
 {
     std::string name;
     size_t i = 0;
@@ -307,7 +306,7 @@ bool biosGuardCopiedRanges(const BiosGuardCopy & copy, const UINT32 regionBase, 
 // Reads the header of a script that ends as it should
 static bool readScriptHeader(const ByteReader & reader, const UINT64 offset, BIOS_GUARD_HEADER & header)
 {
-    if (!reader.read(offset, header) || platformName(header).empty())
+    if (!reader.read(offset, header) || biosGuardPlatformName(header).empty())
         return false;
     const UINT32 size = header.ScriptSize;
     if (size == 0 || size > BIOS_GUARD_MAX_SCRIPT_SIZE || size % BIOS_GUARD_INSTRUCTION_SIZE != 0)
@@ -394,7 +393,7 @@ static ItemInfo scriptInfo(const BIOS_GUARD_HEADER & header)
 {
     ItemInfo info;
     info.text("Version", usprintf("%u.%u", header.VersionMajor, header.VersionMinor));
-    info.text("Platform", UString(platformName(header).c_str()));
+    info.text("Platform", UString(biosGuardPlatformName(header).c_str()));
     const std::vector<const char*> attributes = { "signed" };
     info.bits("Attributes", header.Attributes, attributes, 8);
     info.text("Script version", usprintf("%u.%u", header.ScriptVersionMajor, header.ScriptVersionMinor));
@@ -418,7 +417,7 @@ USTATUS parseIntelBiosGuardScript(ParserContext & context, const UByteArray & da
     const UINT32 headerSize = sizeof(header);
     const UModelIndex index =
         model->addItem(localOffset, Types::BiosGuardScript, 0, UString("BIOS Guard script"),
-                       UString(platformName(header).c_str()), scriptInfo(header).toString(),
+                       UString(biosGuardPlatformName(header).c_str()), scriptInfo(header).toString(),
                        data.left((int)headerSize), data.mid((int)headerSize, (int)(UINT32)header.ScriptSize),
                        data.mid((int)(headerSize + header.ScriptSize)), parent);
     context.verifyLater(ItemLists::BiosGuardScripts, index);

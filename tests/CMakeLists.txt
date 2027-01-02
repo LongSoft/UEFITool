@@ -168,6 +168,7 @@ ENDIF()
 # doctest unit tests for the shared low-level code, built and run on both backends
 ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/image_helpers.cpp
                unit/parsed_image.cpp unit/hashed_images.cpp unit/qualcomm_images.cpp unit/cbfs_images.cpp
+               unit/ami_packages.cpp
                unit/ubytearray_tests.cpp unit/ustring_tests.cpp
                unit/types_tests.cpp
                unit/treemodel_tests.cpp unit/parserinvariants_tests.cpp unit/utility_tests.cpp
@@ -231,6 +232,7 @@ ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/image_helpers.cpp
                ${COMMON}/formats/amd/amd_psp_directory_tests.cpp
                ${COMMON}/formats/amd/amd_psp_file_tests.cpp
                ${COMMON}/formats/amd/amd_psp_signature_tests.cpp
+               ${COMMON}/formats/ami/ami_bios_guard_package_tests.cpp
                ${COMMON}/formats/ami/ami_boot_guard_settings_tests.cpp
                ${COMMON}/formats/ami/ami_capsule_header_tests.cpp
                ${COMMON}/formats/ami/ami_dmi_store_tests.cpp

@@ -33,6 +33,7 @@
 #include "../../iteminfo.h"
 #include "../../records.h"
 #include "../../types.h"
+#include "../../updatepackage.h"
 #include "../../utility.h"
 #include "../../nvramparser.h"
 #include "uefi_volume.h"
@@ -299,11 +300,15 @@ bool hasRightHeaderChecksum(const UByteArray & volume, const UINT32 fileOffset, 
 }
 
 // Files that the processor reads by their address, such as an ACM, are aligned by their place in the image,
-// whatever the volume around them is aligned to. Where unpacked data goes isn't known
+// whatever the volume around them is aligned to. Where unpacked data goes isn't known, but for the parts of an
+// update package
 static bool isAlignedInImage(const ParserContext & context, const UModelIndex & parent, const UINT32 dataOffset,
                              const UINT32 alignment)
 {
-    return context.model->inImage(parent) && placeForAlignment(context, parent, dataOffset) % alignment == 0;
+    if (context.model->inImage(parent))
+        return placeForAlignment(context, parent, dataOffset) % alignment == 0;
+    UINT64 place = 0;
+    return placeInPackage(*context.model, parent, dataOffset, place) && place % alignment == 0;
 }
 
 static void reportFileHeader(ParserContext & context, const EFI_FFS_FILE_HEADER & fileHeader,

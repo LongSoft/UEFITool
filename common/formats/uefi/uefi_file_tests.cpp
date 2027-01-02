@@ -16,6 +16,7 @@
 #include <string>
 #include <vector>
 
+#include "../../../tests/unit/ami_packages.h"
 #include "../../../tests/unit/image_helpers.h"
 #include "../../../tests/unit/unit_tests.h"
 #include "../../ffsparser.h"
@@ -140,6 +141,38 @@ TEST_CASE("A file isn't aligned when only the header in front of the image makes
     REQUIRE(parser.parse(toBytes(inCapsule(volumeWithAlignedFile(false)))) == U_SUCCESS);
     CHECK(countItems(model, Types::Capsule) == 1);
     CHECK(hasMessage(parser, "Unaligned file"));
+}
+
+// The warnings about the alignment of a file in an update package with one part
+static size_t alignmentWarnings(const UINT32 address, const std::string & data)
+{
+    const UByteArray file = toBytes(amiPackage({ { "FV_ACM", 1, address, { data } } }));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(file) == U_SUCCESS);
+    REQUIRE(countItems(model, Types::AmiBiosGuardPackagePart) == 1);
+    CHECK(countItems(model, Types::File) >= 2);
+    return messageCount(parser, "Unaligned file");
+}
+
+TEST_CASE("A file in a part of an update package is aligned by the place that the part goes to")
+{
+    // The data of the file is at 78h in the volume
+    const std::string volume = volumeWithAlignedFile(false);
+    CHECK(alignmentWarnings(0x7FE008, volume) == 0);
+    CHECK(alignmentWarnings(0x7FE000, volume) == 1);
+    CHECK(alignmentWarnings(0x7FE000, std::string(8, '\xFF') + volume) == 0);
+    // This part would go past 4 GB, so its place isn't known
+    CHECK(alignmentWarnings(0xFFFFF808, std::string(8, '\xFF') + volume) == 1);
+
+    // Where data goes that the firmware unpacks isn't known, wherever the part lies
+    const std::string sections = ffsSection(EFI_SECTION_FIRMWARE_VOLUME_IMAGE, volume);
+    const std::string packed = ffsFile(0x44, EFI_FV_FILETYPE_FIRMWARE_VOLUME_IMAGE, lzmaSectionOf(sections));
+    const std::string outer = ffsVolume(std::vector<std::string>(1, packed), 0x1000);
+    for (UINT32 i = 0; i < 0x10; i += 4) {
+        CAPTURE(i);
+        CHECK(alignmentWarnings(0x7FE000 + i, outer) == 1);
+    }
 }
 
 TEST_CASE("The place of unpacked data says nothing about the alignment of a file in them")

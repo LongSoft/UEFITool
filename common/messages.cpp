@@ -87,6 +87,7 @@ static const MessageFormatLetters messageFormatLetters[] = {
     { MessageFormats::Qualcomm, "QCOM" },
     { MessageFormats::Var2, "VAR2" },
     { MessageFormats::Tcpa, "TCPA" },
+    { MessageFormats::AmiPackage, "PFAT" },
 };
 
 UString messageNumberToUString(const UINT32 number)

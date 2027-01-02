@@ -622,6 +622,8 @@ static const TypeName typeNames[] = {
       countOf(amiBootGuardSettingsNames) },
     { Types::ThunderboltFirmware, "thunderbolt-firmware", controllerFirmwareNames,
       countOf(controllerFirmwareNames) },
+    { Types::AmiBiosGuardPackage, "ami-bios-guard-package", NULL, 0 },
+    { Types::AmiBiosGuardPackagePart, "ami-bios-guard-package-part", NULL, 0 },
 };
 
 static const char* const unknownName = "unknown";

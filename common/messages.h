@@ -101,6 +101,7 @@ enum MessageFormat {
     Qualcomm = 64 * MESSAGES_PER_FORMAT,
     Var2 = 65 * MESSAGES_PER_FORMAT,
     Tcpa = 66 * MESSAGES_PER_FORMAT,
+    AmiPackage = 67 * MESSAGES_PER_FORMAT,
 };
 }
 

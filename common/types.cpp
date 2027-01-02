@@ -171,6 +171,8 @@ UString itemTypeToUString(const UINT8 type)
         case Types::AmiSignOn:                  return UString("AMI sign-on");
         case Types::AmiBootGuardSettings:       return UString("AMI Boot Guard settings");
         case Types::ThunderboltFirmware:        return UString("Thunderbolt controller firmware");
+        case Types::AmiBiosGuardPackage:        return UString("AMI BIOS Guard package");
+        case Types::AmiBiosGuardPackagePart:    return UString("AMI BIOS Guard package part");
         case Types::DellComponent:              return UString("Dell component");
         case Types::VolumeTemplate:             return UString("Volume template");
         case Types::CorebootFlashMap:           return UString("Flash map");

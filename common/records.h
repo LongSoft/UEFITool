@@ -53,7 +53,8 @@ enum : UINT16 {
     Pin = 130,
     RecoveryPath = 140,
     CopiedRanges = 150,
-    BootBlockCopy = 151
+    BootBlockCopy = 151,
+    PackagePart = 152
 };
 }
 
@@ -484,6 +485,20 @@ typedef struct BOOT_BLOCK_COPY_RECORD_ {
     enum { kind = RecordKinds::BootBlockCopy };
 } BOOT_BLOCK_COPY_RECORD;
 
+// Added to a part of an update package: where its unpacked data go in the flash, or in the BIOS region if the
+// package is for that alone
+namespace PackagePartFlags {
+enum : UINT32 {
+    HasAddress = 0x1,
+    IsBackup = 0x2, // A second copy, which an update doesn't write in any case
+};
+}
+typedef struct PACKAGE_PART_RECORD_ {
+    UINT32   address;
+    UINT32   flags; // Some of PackagePartFlags
+    enum { kind = RecordKinds::PackagePart };
+} PACKAGE_PART_RECORD;
+
 // A field of an item that points at other bytes, such as the address of a FIT entry: where the field lies in
 // the item's bytes (header, body and tail) and how wide it is, its raw value and encoding, what it is for, and
 // whether the parser found no item at the target. A builder that moves the target writes the field anew
@@ -549,6 +564,7 @@ static_assert(sizeof(ROOT_CERTIFICATE_RECORD) == 4 + SHA384_HASH_SIZE,
               "ROOT_CERTIFICATE_RECORD must not have padding");
 static_assert(sizeof(COPIED_RANGES_RECORD) == 4 * 4, "COPIED_RANGES_RECORD must not have padding");
 static_assert(sizeof(BOOT_BLOCK_COPY_RECORD) == 4 + 4, "BOOT_BLOCK_COPY_RECORD must not have padding");
+static_assert(sizeof(PACKAGE_PART_RECORD) == 4 + 4, "PACKAGE_PART_RECORD must not have padding");
 static_assert(sizeof(REFERENCE_RECORD) == 24, "REFERENCE_RECORD must not have padding");
 static_assert(sizeof(PIN_RECORD) == 4, "PIN_RECORD must not have padding");
 static_assert(sizeof(RECOVERY_PATH_RECORD) == 4, "RECOVERY_PATH_RECORD must not have padding");
