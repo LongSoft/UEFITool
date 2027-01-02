@@ -311,6 +311,82 @@ TEST_CASE("The messages about regions of an Intel image that can't be used are a
     CHECK(overlaps == 1);
 }
 
+// A region with the firmware of an Ethernet controller, which starts with the words that place its areas: each has
+// an offset and the size of one of its two copies, in 4 KB units
+static std::string ethernetRegion(const UINT16 controlWord, const std::vector<UINT16> & areas, const size_t size)
+{
+    std::string firmware(size, '\x5A');
+    put(firmware, 0, controlWord, sizeof(UINT16));
+    for (size_t i = 0; i < areas.size(); i++)
+        put(firmware, 0x84 + i * sizeof(UINT16), areas[i], sizeof(UINT16));
+    return firmware;
+}
+
+TEST_CASE("Region 10 is the 10GbE2 region when it holds the firmware of an Ethernet controller")
+{
+    const struct {
+        UINT8 region;
+        UINT16 controlWord;
+        UINT16 areas[6];
+        const char* name;
+    } cases[] = {
+        { Subtypes::IeRegion, 0x0040, { 0x8001, 1, 0x8003, 1, 0x8005, 1 }, "10GbE2" },
+        // A gap between the areas and behind them, and an area with two pages for each copy
+        { Subtypes::IeRegion, 0x0078, { 0x8001, 1, 0x8004, 1, 0x8006, 1 }, "10GbE2" },
+        { Subtypes::IeRegion, 0x0040, { 0x8000, 2, 0x8004, 1, 0x8006, 1 }, "10GbE2" },
+        // The control word isn't valid
+        { Subtypes::IeRegion, 0x0000, { 0x8001, 1, 0x8003, 1, 0x8005, 1 }, "IE" },
+        { Subtypes::IeRegion, 0x0080, { 0x8001, 1, 0x8003, 1, 0x8005, 1 }, "IE" },
+        { Subtypes::IeRegion, 0x00C0, { 0x8001, 1, 0x8003, 1, 0x8005, 1 }, "IE" },
+        // An offset in words instead of 4 KB units, an area without a size, two that overlap, and one that goes
+        // on behind the end of the region
+        { Subtypes::IeRegion, 0x0040, { 0x8001, 1, 0x8003, 1, 0x0005, 1 }, "IE" },
+        { Subtypes::IeRegion, 0x0040, { 0x8001, 1, 0x8003, 0, 0x8005, 1 }, "IE" },
+        { Subtypes::IeRegion, 0x0040, { 0x8001, 1, 0x8002, 1, 0x8005, 1 }, "IE" },
+        { Subtypes::IeRegion, 0x0040, { 0x8001, 1, 0x8003, 1, 0x8007, 1 }, "IE" },
+        { Subtypes::IeRegion, 0x0040, { 0x8001, 1, 0x8003, 1, 0x8005, 0xFFFF }, "IE" },
+        // Only region 10 is told by what it holds
+        { Subtypes::Tgbe1Region, 0x0040, { 0x8001, 1, 0x8003, 1, 0x8005, 1 }, "10GbE1" },
+        { Subtypes::Reserved1Region, 0x0040, { 0x8001, 1, 0x8003, 1, 0x8005, 1 }, "Reserved1" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::vector<std::vector<UINT16>> regions;
+        regions.push_back(region(cases[i].region, 1, 8));
+        regions.push_back(region(Subtypes::BiosRegion, 9, 9));
+        const std::vector<UINT16> areas(cases[i].areas, cases[i].areas + 6);
+        const std::string bytes = intelDescriptor(regions)
+            + ethernetRegion(cases[i].controlWord, areas, 0x8000)
+            + ffsVolume(std::vector<std::string>(), 0x1000);
+        TreeModel model;
+        FfsParser parser(&model);
+        const std::vector<std::string> items = imageItems(bytes, parser, model);
+        REQUIRE(items.size() == 3);
+        const std::string name = cases[i].name;
+        CHECK(items[1] == name + " region 1000h 8000h");
+        const UModelIndex item = model.index(1, 0, model.index(0, 0));
+        CHECK(str(itemSubtypeToUString(Types::Region, model.subtype(item))) == name);
+        const std::string info = str(model.info(model.index(0, 0, model.index(0, 0))));
+        CHECK(info.find("\n" + name + " region offset: 1000h\n") != std::string::npos);
+    }
+}
+
+TEST_CASE("Region 10 too short for the words of an Ethernet controller's firmware stays the IE region")
+{
+    // The image ends before the last of the words
+    std::vector<std::vector<UINT16>> regions;
+    regions.push_back(region(Subtypes::BiosRegion, 1, 1));
+    regions.push_back(region(Subtypes::IeRegion, 2, 9));
+    const UINT16 words[] = { 0x8001, 1, 0x8003, 1, 0x8005, 1 };
+    const std::string firmware = ethernetRegion(0x0040, std::vector<UINT16>(words, words + 6), 0x8000);
+    const std::string bytes = intelDescriptor(regions) + ffsVolume(std::vector<std::string>(), 0x1000);
+    TreeModel model;
+    FfsParser parser(&model);
+    const std::vector<std::string> items = imageItems(bytes + firmware.substr(0, 0x8F), parser, model);
+    REQUIRE(items.size() == 3);
+    CHECK(items[2] == "IE region 2000h 8Fh, missing 7F71h (32625)");
+}
+
 TEST_CASE("A region no parser is made for is searched for volumes like other raw data")
 {
     const UINT8 types[] = { Subtypes::EcRegion, Subtypes::Reserved2Region };

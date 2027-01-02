@@ -296,8 +296,35 @@ static USTATUS addBiosRegion(ParserContext & context, const UByteArray & image, 
     return U_SUCCESS;
 }
 
-// Regions 3 to 15, of which legacy descriptors have 3 to 6. Lunar Lake and later keep the OSSE in region 10,
-// which its layout tells
+// Whether a region holds the firmware of an Ethernet controller, whose areas lie behind each other in the region
+static bool isEthernetRegion(const UByteArray & region)
+{
+    ETHERNET_FIRMWARE_HEADER header;
+    if (!ByteReader(region).read(0, header) || header.Validity != ETHERNET_CONTROL_WORD_VALID)
+        return false;
+    UINT64 previousEnd = 0;
+    for (size_t i = 0; i < ETHERNET_AREAS; i++) {
+        const ETHERNET_AREA & area = header.Areas[i];
+        const UINT64 offset = (UINT64)area.Offset * ETHERNET_AREA_UNIT;
+        if (!area.OffsetInUnits || area.CopySize == 0 || offset < previousEnd)
+            return false;
+        previousEnd = offset + (UINT64)area.CopySize * ETHERNET_COPIES * ETHERNET_AREA_UNIT;
+    }
+    return previousEnd <= (UINT64)region.size();
+}
+
+// Region 10 holds the Innovation Engine, if nothing in it tells otherwise: Lunar Lake and later keep the OSSE
+// there, and servers with two Ethernet controllers in the processor the firmware of the second one
+static UINT8 typeOfRegion10(const UByteArray & region)
+{
+    if (isOsseRegion(region))
+        return Subtypes::OsseRegion;
+    if (isEthernetRegion(region))
+        return Subtypes::Tgbe2Region;
+    return Subtypes::IeRegion;
+}
+
+// Regions 3 to 15, of which legacy descriptors have 3 to 6
 static USTATUS addOtherRegions(ParserContext & context, const UByteArray & image,
                                const IntelDescriptor & descriptor, IntelRegionMap & map)
 {
@@ -316,8 +343,8 @@ static USTATUS addOtherRegions(ParserContext & context, const UByteArray & image
         IntelRegion region = regionAt(i, base, limit);
         if (region.length == 0 || !takeRegion(context, image, region, map))
             continue;
-        if (region.type == Subtypes::IeRegion && isOsseRegion(region.data))
-            region.type = Subtypes::OsseRegion;
+        if (region.type == Subtypes::IeRegion)
+            region.type = typeOfRegion10(region.data);
         map.regions.push_back(region);
     }
     return U_SUCCESS;

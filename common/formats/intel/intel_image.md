@@ -73,12 +73,27 @@ whose limit is zero or below its base, or both FFFFh, is unused.
 - **Legacy descriptors** place regions 0 to 6 only.
 - **Region 2** holds an [$IMD image directory](intel_imd.md) instead of ME firmware on server flash without a PCH.
 - **Region 10** holds the OSSE instead of the Innovation Engine on Lunar Lake and later, which its layout tells.
+  On servers whose processor has two Ethernet controllers it holds the firmware of the second one, and is the
+  10GbE2 region then. The 10GbE1 region has that of the first.
 - **The 16 KB layout** of Meteor Lake and later names region 9 a padding and region 10 the ESE, when it isn't the
   OSSE.
 - **Gigabyte's descriptor** gives the BIOS region the whole flash, base 0 and the image's size. The BIOS region
   then starts where the ME region ends.
 - **Outside of every region:** the data between the regions and behind the last one becomes a padding when it holds
   one byte value only, and is searched as raw data otherwise, where what nothing is found in becomes a padding too.
+
+The firmware of newer Ethernet controllers, such as the E825-C, starts with 16-bit words, which tell it in region 10:
+
+| Offset | Size | Field |
+|--------|------|-------|
+| 00h | 2 | Control word. The number in its bits 6 and 7 is 1 when the other words are valid |
+| 84h | 2 | Where the settings and the code are: in 4 KB units when bit 15 is set, in words otherwise |
+| 86h | 2 | The size of one copy of them, in 4 KB units |
+| 88h | 4 | The same two words for the option ROM |
+| 8Ch | 4 | The same two words for the netlist |
+
+Each of the three areas is there twice, one copy behind the other. Region 10 is taken for such firmware when the
+control word is valid and all areas, given in 4 KB units, lie in the region in this order without overlapping.
 
 ## What is verified
 

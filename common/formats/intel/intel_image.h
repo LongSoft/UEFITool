@@ -40,6 +40,31 @@ typedef struct GBE_VERSION_ {
     UINT8 major;
 } GBE_VERSION;
 
+// The firmware of newer Ethernet controllers, such as the E825-C, starts with words, of which the first says
+// whether the others are valid. Three of its areas have a pair of words each: where the area lies, and the size
+// of one of its two copies, which follow each other
+#define ETHERNET_CONTROL_WORD_VALID 1
+#define ETHERNET_AREAS              3
+#define ETHERNET_COPIES             2
+#define ETHERNET_AREA_UNIT          0x1000
+
+typedef struct ETHERNET_AREA_ {
+    union {
+        LittleEndianBits<UINT16, 0, 15> Offset;
+        LittleEndianBits<UINT16, 15, 1> OffsetInUnits; // It is in words otherwise
+    };
+    LE_UINT16 CopySize;
+} ETHERNET_AREA;
+
+typedef struct ETHERNET_FIRMWARE_HEADER_ {
+    union {
+        LE_UINT16 ControlWord;
+        LittleEndianBits<UINT16, 6, 2> Validity;
+    };
+    UINT8 OtherWords[0x82];
+    ETHERNET_AREA Areas[ETHERNET_AREAS]; // The controller's settings and code, the option ROM and the netlist
+} ETHERNET_FIRMWARE_HEADER;
+
 // Restore previous packing rules
 #pragma pack(pop)
 
