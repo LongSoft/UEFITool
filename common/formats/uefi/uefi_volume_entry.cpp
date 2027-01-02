@@ -56,9 +56,16 @@ struct SignedPart {
     const char* notVerified;
 };
 
+// Whether bytes can be a modulus: one has its highest bit set, and is odd
+static bool canBeModulus(const UINT8 highest, const UINT8 lowest)
+{
+    static const UINT8 HIGHEST_BIT = 0x80;
+    return (highest & HIGHEST_BIT) != 0 && (lowest & 1) != 0;
+}
+
 // The key is stored with its highest byte first, the signature with its lowest, and the signature holds the hash
-// in a PKCS#1 v1.5 encoding. Update capsules keep volumes signed in another way under the same entry, whose
-// signature doesn't open with the key read like this, so such a signature isn't verified
+// in a PKCS#1 v1.5 encoding. Update capsules keep volumes signed in another way under the same entry, with the key
+// the other way round. A signature that doesn't open is invalid only when the key can't be such a one
 static UINT8 verifySignature(const UByteArray & key, const UByteArray & storedSignature, const UINT16 algorithm,
                              const UByteArray & signedData)
 {
@@ -71,8 +78,14 @@ static UINT8 verifySignature(const UByteArray & key, const UByteArray & storedSi
     const rsa_signature_check opened = rsa_signed_hash(
         reinterpret_cast<const UINT8*>(key.constData()), (UINT32)key.size(), VOLUME_SIGNATURE_EXPONENT,
         reinterpret_cast<const UINT8*>(value.data()), (UINT32)value.size(), algorithm, signedHash, hashSize);
-    if (opened != RSA_SIGNATURE_VALID)
+    if (opened != RSA_SIGNATURE_VALID) {
+        const UINT8 first = (UINT8)key.at(0);
+        const UINT8 last = (UINT8)key.at(key.size() - 1);
+        const bool isUsualKey = canBeModulus(first, last) && !canBeModulus(last, first);
+        if (opened == RSA_SIGNATURE_INVALID && isUsualKey)
+            return IntegrityResults::Invalid;
         return IntegrityResults::NotVerified;
+    }
     if (hashOf(algorithm, signedData) == UByteArray(reinterpret_cast<const char*>(signedHash), (int)hashSize))
         return IntegrityResults::Valid;
     return IntegrityResults::Invalid;

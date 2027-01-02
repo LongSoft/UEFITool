@@ -52,14 +52,14 @@ static std::string nameEntry(const std::string & name)
 }
 
 // The extended header is in a pad file at the start of the volume, as in real ones
-static UByteArray volumeWithEntries(const std::string & entries)
+static UByteArray volumeWithEntries(const std::string & entries, const size_t size = 0x1000)
 {
     std::string extended = std::string(16, 'V') + std::string(4, '\0') + entries;
     put(extended, 16, extended.size(), 4);
     std::vector<std::string> files;
     files.push_back(ffsFile(0xFF, EFI_FV_FILETYPE_PAD, extended));
     files.push_back(ffsFile(0x41, EFI_FV_FILETYPE_RAW, std::string(0x20, 'x')));
-    std::string volume = ffsVolume(files, 0x1000);
+    std::string volume = ffsVolume(files, size);
     put(volume, 0x34, 0x60, 2);
     put(volume, 0x32, 0, 2);
     UINT16 sum = 0;
@@ -211,6 +211,61 @@ TEST_CASE("A volume signature that doesn't open with its key, or of a volume cut
     const std::vector<INTEGRITY_RECORD> records = integrityOf(model, volume);
     REQUIRE(records.size() == 1);
     CHECK(records[0].result == IntegrityResults::NotVerified);
+}
+
+TEST_CASE("A volume signature with a longer key than any that can be verified isn't called invalid")
+{
+    std::string key(0x800, '\0');
+    key[0] = '\x81';
+    key[key.size() - 1] = '\x03';
+    TreeModel model;
+    FfsParser parser(&model);
+    const std::string entry = signatureEntry("147471A716C677499420844712A735BF", key, key);
+    REQUIRE(parser.parse(volumeWithEntries(entry, 0x2000)) == U_SUCCESS);
+    const UModelIndex volume = firstItem(model, Types::Volume);
+    CHECK(holds(str(model.info(volume)), "\nSignature: not verified"));
+    CHECK(messagePosition(parser, VolumeMessages::SignatureInvalid) < 0);
+}
+
+TEST_CASE("A damaged volume signature is invalid, unless its key could be stored the other way round")
+{
+    const std::string key = bytesOfHex(manifestKeyModulus);
+    const std::string signature = bytesOfHex(volumeSignature);
+    std::string damagedSignature = signature;
+    damagedSignature[0x80] ^= 1;
+    std::string damagedKey = key;
+    damagedKey[0x80] ^= 1;
+    // With these bytes at its ends, a key is one in both orders
+    std::string unclearKey = key;
+    unclearKey[0] = '\x81';
+    unclearKey[key.size() - 1] = '\x81';
+    // An even number is no key, whatever its highest bit
+    std::string evenInReverse = unclearKey;
+    evenInReverse[0] = '\x82';
+    const struct {
+        std::string key;
+        std::string signature;
+        const char* result;
+        UINT8 integrity;
+    } cases[] = {
+        { key, damagedSignature, "invalid", IntegrityResults::Invalid },
+        { damagedKey, signature, "invalid", IntegrityResults::Invalid },
+        { evenInReverse, signature, "invalid", IntegrityResults::Invalid },
+        { unclearKey, signature, "not verified, how it is signed isn't known", IntegrityResults::NotVerified },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(signedVolume(cases[i].key, cases[i].signature)) == U_SUCCESS);
+        const UModelIndex volume = firstItem(model, Types::Volume);
+        CHECK(holds(str(model.info(volume)), std::string("\nSignature: ") + cases[i].result));
+        const bool isInvalid = cases[i].integrity == IntegrityResults::Invalid;
+        CHECK((messagePosition(parser, VolumeMessages::SignatureInvalid) >= 0) == isInvalid);
+        const std::vector<INTEGRITY_RECORD> records = integrityOf(model, volume);
+        REQUIRE(records.size() == 1);
+        CHECK(records[0].result == cases[i].integrity);
+    }
 }
 
 TEST_CASE("The signatures of one image are verified up to a limit")
