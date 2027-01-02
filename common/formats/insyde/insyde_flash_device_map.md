@@ -46,6 +46,10 @@ SHA256: 03CDEACB6A286652F8B3A2E4A6D6A3F81D4952762EB12B1659338722C7AB4A5B
 
 The GUID tells what an area holds. Those that are known are the name of the entry, and others are shown as they are.
 
+## How it is found
+
+By the signature `HFDM`. The whole map has to fit in the area, and its entries in the map.
+
 ## What is verified
 
 - The checksum of the header, with the result in the info.
@@ -69,6 +73,10 @@ The areas can have RANGE-001 when one lies outside of the image, and RANGE-016 w
 was made.
 
 A map whose entries don't fit in it stays in the padding around it, without a message.
+
+## Not known
+
+What attributes other than "modifiable" and "ignored" mean.
 
 ## For the image builder
 

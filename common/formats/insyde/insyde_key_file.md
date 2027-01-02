@@ -35,6 +35,14 @@ The other keys follow in the same way up to the end of the file. Older files hol
 The exponent isn't stored, and 65537 is the only one that is used with such keys. A key is taken for one when its size is 80h,
 100h, 180h or 200h bytes, its highest bit is set and it's odd. If anything in the file is no key, the file is shown as it was.
 
+## How it is found
+
+By the GUID of its file. The keys have to fill the file, each behind its size, or one key fills it alone.
+
+## What is verified
+
+Nothing. The updates that the keys are for aren't in the image.
+
 ## Messages
 
 | Number | When |
@@ -45,7 +53,7 @@ The exponent isn't stored, and 65537 is the only one that is used with such keys
 
 Which updates each of several keys is for.
 
-## Changing it
+## For the image builder
 
 Nothing covers the keys but the checksum of the file. With another key, the firmware takes updates signed with that one
 and refuses the vendor's, unless something else in the image protects the file.

@@ -130,6 +130,9 @@ FILE-001 to FILE-006 come from the volume parser, which reads the files.
 - **An encrypted volume** in a file is shown as encrypted data, with its size.
 - **Files that aren't aligned** to 8 bytes, as in older Phoenix firmware, are read where they are, with one warning
   for the volume.
+- **The bytes between files** aren't covered by the specification, which only places the next header at the next
+  8-byte boundary. Volumes are filled with the empty byte before the files are placed, so any other value was
+  written on purpose or by mistake, and gets a warning (FILE-004).
 
 ## Not done yet
 

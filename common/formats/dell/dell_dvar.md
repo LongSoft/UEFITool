@@ -83,6 +83,20 @@ The meaning is that of the setup program's question or of Dell's SMBIOS token wi
 | 617h, 61Bh | asset tag, ownership tag | text |
 | 2502h, 2503h | manufacturing date, date of the first power-on | YYYYMMDD. The second one isn't always filled in |
 
+## How it is found
+
+By the signature `DVAR` at any place of a raw area. It is a word that turns up in other data as well, so the store has to
+fit in the area, and its first entry in the store.
+
+## What is verified
+
+Nothing. The fields that are known have no checksum among them.
+
+## Decisions
+
+- **An entry that can't be read ends the list.** Its size isn't known then, so the rest of the store is a padding.
+- **An entry whose data isn't current is invalid,** with the name and the state that it has in its info.
+
 ## Not known
 
 - What the name IDs without a name mean. One that has different meanings on different computers has no name in the table either.
@@ -97,5 +111,3 @@ The meaning is that of the setup program's question or of Dell's SMBIOS token wi
 | DVAR-003 | warning | DVAR entry with unknown type ... | the rest of the store is a padding |
 | DVAR-004 | error | ... variable with invalid namespace GUID | no entry of the store has the GUID of its namespace |
 | DVAR-005 | error | DVAR entry at offset ... doesn't fit in its store | the rest of the store is a padding |
-
-A store whose first entry doesn't fit is none, because its signature is a word that turns up in other data as well.

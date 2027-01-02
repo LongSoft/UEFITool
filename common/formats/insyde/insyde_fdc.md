@@ -30,6 +30,15 @@ Insyde FDC store                          FDC store
 A variable store keeps the size it has in that volume, which can be larger than the FDC store. It is as large as the rest
 of the FDC store then.
 
+## How it is found
+
+By the signature `_FDC`, when the header of a volume follows where the structure has it. Between the volumes of an image,
+the whole store has to fit as well.
+
+## What is verified
+
+Nothing. The store has no checksum, and the one of the volume's header in it isn't compared.
+
 ## Messages
 
 | Number | Level | Message | Meaning |
@@ -39,3 +48,8 @@ of the FDC store then.
 
 They are for stores in NVRAM volumes. Elsewhere, a store with a wrong size is part of the padding around it without a
 message.
+
+## Decisions
+
+- **The header of the volume stays a part of the store's header.** There is no volume behind it, only its stores.
+- **A store in an NVRAM volume may run past the end of the volume,** and is cut there. Elsewhere nothing tells its end.
