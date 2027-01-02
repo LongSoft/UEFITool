@@ -40,6 +40,8 @@ same. A list that begins with `{` is read as one.
 - The name of the file is the rest of the line, with spaces in it. In quotes, it can also begin or end with one, or
   begin with a word that would mean something else, such as `"all of it.ffs"`. It is relative to the folder of the
   list, and that of a single change to the working directory.
+- A list can name every file that its user can read, in other folders and behind links too, so look at the names in a
+  list from somebody else before you use it. A list in the exchange format can only name files below its own folder.
 - A new file or section has to be a whole one with its header, as it is when it is extracted from an image. Other
   data, such as an `.efi` file, goes into the body of a section: `replace` item `10 body cpu.efi`.
 - The text is UTF-8. A line feed ends a line, and a carriage return in front of it isn't part of the line.

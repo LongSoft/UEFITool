@@ -54,6 +54,9 @@ const FileOfList & ListFileReader::read(const std::string & name)
         file.problem = " can't be read, as the list comes from a pipe and has no folder";
     else if (isFromAnyone)
         (void)readFileBelow(folderOf(listName), name, file.bytes, file.problem);
+    else if (!listName.empty() && isNoFile(besideFile(listName, name)))
+        // Reading a pipe would wait for somebody who writes to it. Only who names one for a single change means it
+        file.problem = " can't be read, as it is no file";
     else if (!readFile(besideFile(listName, name), file.bytes))
         file.problem = " can't be read";
     return file;

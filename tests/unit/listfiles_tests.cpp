@@ -291,6 +291,21 @@ TEST_CASE("A list in the exchange format that comes from a pipe can name no file
     CHECK(textOf(files.bytes[0]) == "new");
     CHECK(files.bytes[1].isEmpty());
 }
+
+TEST_CASE("A list can't name what is no file, as a pipe would keep the program waiting, but a single change can")
+{
+    TestFolder folder(FOLDER);
+    ChangeList list;
+    ChangeLine line;
+    line.line = 1;
+    line.kind = ChangeKinds::Replace;
+    line.file = UString("/dev/null");
+    list.lines.push_back(line);
+    const ListFiles files = readListFiles(folder.path + "/changes.txt", list);
+    REQUIRE(files.unreadable.size() == 1);
+    CHECK(str(files.unreadable[0].text) == "/dev/null can't be read, as it is no file");
+    CHECK(readListFiles(std::string(), list).unreadable.empty());
+}
 #endif
 
 TEST_CASE("The lines of a list get the files they name, and those that can't be read are named")
