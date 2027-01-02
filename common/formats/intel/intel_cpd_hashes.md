@@ -89,6 +89,8 @@ A packed module that matches its hash neither way is CPD-020 of [CPD partitions]
 
 - **No message for a partition hash that isn't verified.** Whole groups of genuine partitions have one whose range isn't
   known.
+- **Metadata that the manifest doesn't list** has the line "Hash in the manifest: none". A module that matches the hash
+  in such metadata is valid, but nothing signed says that the two belong to the partition.
 - **A module that the manifest lists without metadata** has the hash of no data there, so nothing is compared. The
   partition hash covers it.
 - **At most 16 boot policies and 16 modules with default files of an image are verified, and at most 4 OBB

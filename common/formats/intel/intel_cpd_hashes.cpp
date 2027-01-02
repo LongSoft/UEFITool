@@ -462,6 +462,11 @@ void verifyCpdHashes(ParserContext & context, const UByteArray & partition, cons
             hashes = listed.find(items[i].name);
         if (hashes != listed.end() && !verifyMetadata(context, partition, directory, items[i], hashes->second))
             isChanged = true;
+        if (hashes == listed.end() && !listed.empty()) {
+            ItemInfo info;
+            info.text("Hash in the manifest", UString("none"));
+            context.model->addInfo(items[i].index, info.below());
+        }
         const std::map<UString, size_t>::iterator module = modules.find(name);
         if (module == modules.end())
             continue;

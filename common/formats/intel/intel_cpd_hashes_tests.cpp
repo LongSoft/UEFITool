@@ -547,12 +547,24 @@ TEST_CASE("Metadata a CSE manifest lists twice is valid when one of the hashes i
     CHECK(integrityOf(second.model, second.packageEntry).empty());
     CHECK(integrityOf(second.model, second.model.index(0, 0, second.partitionInfo)).size() == 1);
 
-    // No message, and no line either, for metadata the manifest doesn't list
+    // Metadata the manifest doesn't list says so, as the hash of its module then rests on nothing
     file.replace(packageEntry, 6, "driver");
     file.replace(info + sizeof(CPD_EXT_PARTITION_INFO), 6, "server");
     const ParsedPartition unlisted(file);
-    CHECK_FALSE(unlisted.infoHas(unlisted.metadata, "Hash in the manifest"));
+    CHECK(unlisted.infoHas(unlisted.metadata, "Hash in the manifest: none\n"));
+    CHECK(unlisted.infoHas(unlisted.module, "Image hash: valid\n"));
     CHECK(unlisted.parser.getMessages().empty());
+
+    // A manifest without any list of metadata has nothing to say about it
+    static const UINT32 UNKNOWN_EXTENSION = 0x7FFF;
+    put(file, PACKAGE_INFO, UNKNOWN_EXTENSION, 4);
+    put(file, info, UNKNOWN_EXTENSION, 4);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(toBytes(file)) == U_SUCCESS);
+    const UModelIndex metadata = model.parent(model.findByBase((UINT32)METADATA));
+    REQUIRE(model.subtype(metadata) == Subtypes::MetadataCpdPartition);
+    CHECK(str(model.info(metadata)).find("Hash in the manifest") == std::string::npos);
 }
 
 TEST_CASE("A module of a CSE partition with two metadata entries is verified once, against the last one")
