@@ -48,19 +48,19 @@ typedef struct AMD_EMBEDDED_FIRMWARE_ {
     LE_UINT32 BIOS2_Entry;    // Unused?
     LE_UINT32 EFS_Generation; // only used after RAVEN/PICASSO
     // EFS 1.0
-    //  PLATFORM_CARRIZO      15h (60-6fh)  10220B00h
-    //  PLATFORM_STONEYRIDGE  15h (60-6fh)  10220B00h
-    //  PLATFORM_RAVEN        17h (00-0fh)  BC0A0000h
-    //  PLATFORM_PICASSO      17h (10-2fh)  BC0A0000h
+    //  PLATFORM_CARRIZO      10220B00h
+    //  PLATFORM_STONEYRIDGE  10220B00h
+    //  PLATFORM_RAVEN        BC0A0000h
+    //  PLATFORM_PICASSO      BC0A0000h
     // EFS 2.0
-    //  PLATFORM_RENOIR       17h (10-1fh)  BC0C0000h
-    //  PLATFORM_LUCIENNE     17h (60-6fh)  BC0C0000h
-    //  PLATFORM_CEZANNE      19h (50-5fh)  BC0C0140h
-    //  PLATFORM_MENDOCINO    17h (A0-Afh)  BC0D0900h
-    //  PLATFORM_PHOENIX      19h (70-7fh)  BC0D0400h
-    //  PLATFORM_GLINDA       17h
-    //  PLATFORM_GENOA        19h           BC0C0111h
-    //  PLATFORM_FAEGAN       19h           BC0E1000h
+    //  PLATFORM_RENOIR       BC0C0000h
+    //  PLATFORM_LUCIENNE     BC0C0000h
+    //  PLATFORM_CEZANNE      BC0C0140h
+    //  PLATFORM_MENDOCINO    BC0D0900h
+    //  PLATFORM_PHOENIX      BC0D0400h
+    //  PLATFORM_GLINDA       not known
+    //  PLATFORM_GENOA        BC0C0111h
+    //  PLATFORM_FAEGAN       BC0E1000h
     LE_UINT32 BIOS3_Entry; // only used when not using A/B recovery
     // Might be a BIOS directory or Combo directory table
     LE_UINT32 BackupPSP_Directory;

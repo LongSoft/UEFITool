@@ -863,17 +863,6 @@ UINT32 cbfsAttributeOffset(const UByteArray & file, const UINT32 tag)
     return 0;
 }
 
-static UINT8 algorithmOf(const UINT32 compression)
-{
-    switch (compression) {
-        case CBFS_COMPRESSION_NONE: return COMPRESSION_ALGORITHM_NONE;
-        case CBFS_COMPRESSION_LZMA: return COMPRESSION_ALGORITHM_LZMA;
-        case CBFS_COMPRESSION_LZ4:  return COMPRESSION_ALGORITHM_LZ4;
-        case CBFS_COMPRESSION_ZSTD: return COMPRESSION_ALGORITHM_ZSTD;
-    }
-    return COMPRESSION_ALGORITHM_UNKNOWN;
-}
-
 // Reads the entry in the list of a payload that leads to a segment
 static bool readSegmentOf(const TreeModel* model, const UModelIndex & index, CBFS_PAYLOAD_SEGMENT & segment)
 {
@@ -910,9 +899,9 @@ static UINT8 compressionIn(const UByteArray & header)
     if (offset != 0
         && ByteReader(header).read(offset, compression)
         && bigEndian32(compression.Algorithm) != CBFS_COMPRESSION_NONE)
-        return algorithmOf(bigEndian32(compression.Algorithm));
+        return packingOf(bigEndian32(compression.Algorithm));
     CBFS_OLD_STAGE_HEADER stage;
-    return readOldStage(header, stage) ? algorithmOf(stage.Compression) : COMPRESSION_ALGORITHM_NONE;
+    return readOldStage(header, stage) ? packingOf(stage.Compression) : COMPRESSION_ALGORITHM_NONE;
 }
 
 static UINT32 memorySizeIn(const UByteArray & header)
@@ -932,7 +921,7 @@ UINT8 cbfsCompressionOf(const TreeModel* model, const UModelIndex & index)
     CBFS_PAYLOAD_SEGMENT segment;
     if (!readSegmentOf(model, index, segment))
         return COMPRESSION_ALGORITHM_UNKNOWN;
-    return algorithmOf(bigEndian32(segment.Compression));
+    return packingOf(bigEndian32(segment.Compression));
 }
 
 UINT32 cbfsMemorySizeOf(const TreeModel* model, const UModelIndex & index)
@@ -974,7 +963,7 @@ std::vector<CbfsStream> cbfsStreamsOf(const UByteArray & file)
         const UINT32 size = bigEndian32(segment.DataSize);
         if (size == 0 || !reader.fits(start, size))
             continue;
-        const CbfsStream part = { data.mid((int)start, (int)size), algorithmOf(bigEndian32(segment.Compression)),
+        const CbfsStream part = { data.mid((int)start, (int)size), packingOf(bigEndian32(segment.Compression)),
                                   bigEndian32(segment.MemorySize), false };
         streams.push_back(part);
     }
