@@ -710,6 +710,40 @@ TEST_CASE("Of two different Boot Policies the FIT lists, none is checked")
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
+TEST_CASE("Manifests the FIT lists with a wrong size are compared as a whole")
+{
+    const std::string manifest = keyManifestV2();
+    std::string other = manifest;
+    other[0x24] ^= 1; // The hash in it
+    const std::string seconds[] = { manifest, other };
+    for (int i = 0; i < 2; i++) {
+        CAPTURE(i);
+        const std::vector<std::string> manifests = { manifest, seconds[i] };
+        // The size ends in front of the hash
+        const UByteArray image = manifestImage(manifests, { 0, 1 }, INTEL_FIT_TYPE_BOOT_GUARD_KEY_MANIFEST, 0x10);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(hasMessage(parser, "The FIT lists 2 Key Manifests where one is allowed"));
+        CHECK(hasMessage(parser, "they differ") == (i == 1));
+    }
+}
+
+TEST_CASE("A FIT entry that leads into a manifest lists another one than that at its start")
+{
+    UByteArray image = manifestImage(std::vector<std::string>(1, keyManifestV2()), { 0, 0 },
+                                     INTEL_FIT_TYPE_BOOT_GUARD_KEY_MANIFEST);
+    const int fit = image.indexOf(UByteArray("_FIT_   "));
+    REQUIRE(fit >= 0);
+    const int secondAddress = fit + 2 * (int)sizeof(INTEL_FIT_ENTRY);
+    image[secondAddress] = (char)(image.at(secondAddress) + 0x10);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(model.type(fitTarget(model, 2)) == Types::BootGuardKeyManifest);
+    CHECK(hasMessage(parser, "they differ"));
+}
+
 TEST_CASE("A FIT listing more than one Key Manifest is wrong, whether they are the same or not")
 {
     const std::string manifest = keyManifestV2();

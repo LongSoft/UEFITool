@@ -129,7 +129,8 @@ in. A wrong checksum of another FIT is only in its info, as the processor doesn'
 
 A FIT lists one key manifest and one boot policy, and more are a fault of the image. Which of them the ACM and the CSME
 take is up to them. So the first one that is in the image is verified if all of them have the same bytes, and none if
-they differ. Never add a rule that takes the first or the last one.
+they differ. Never add a rule that takes the first or the last one. They are compared as far as they say themselves, as
+the size in their entries could be too small and hide a difference.
 
 ## Messages
 

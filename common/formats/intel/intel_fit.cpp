@@ -309,6 +309,19 @@ static void verifyFitChecksum(ParserContext & context, const FitTable & table)
                      table.item);
 }
 
+// The manifest an entry leads to, as large as its own structures say. The size in the entry could be wrong, and
+// hide a difference
+static UByteArray listedManifest(ParserContext & context, const ReferenceTarget & target, const UINT32 listedSize)
+{
+    const UByteArray data = context.model->full(target.item);
+    RawAreaSearch search(context, data, target.item);
+    RawAreaItem item;
+    UINT32 size = listedSize;
+    if (rawAreaFormats.startAt(search, target.offset, item))
+        size = item.size;
+    return data.mid((int)target.offset, (int)size);
+}
+
 // A FIT lists one manifest of each kind, so more than one is a fault of the image. Which of several the ACM and
 // CSME take is up to them, so the checks run on the first found in the image when all found have the same bytes,
 // and on none when they differ. Returns the number of the entry they run on
@@ -329,13 +342,10 @@ static UINT32 findCheckedManifest(ParserContext & context, const FitTable & tabl
         if (entries[i].Address == INTEL_FIT_ADDRESS_PLACEHOLDER
             || !resolvePhysicalAddress(context.model, table.image, entries[i].Address, target))
             continue;
-        const bool samePlace = checked != 0
-            && target.item == first.item
-            && target.offset == first.offset
-            && entries[i].Size == entries[checked].Size;
+        const bool samePlace = checked != 0 && target.item == first.item && target.offset == first.offset;
         if (samePlace || differ)
             continue;
-        const UByteArray bytes = context.model->full(target.item).mid((int)target.offset, (int)entries[i].Size);
+        const UByteArray bytes = listedManifest(context, target, entries[i].Size);
         if (checked == 0) {
             checked = i;
             first = target;
