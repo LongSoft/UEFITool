@@ -29,6 +29,7 @@
 #include "third-party/csehuffman/csehuffmantables.h"
 #include "third-party/mehuffman/mehuffmantables.h"
 #include "third-party/xz/xz.h"
+#include "utef/characters.h"
 #include "formats/uefi/uefi_file.h"
 #include "formats/uefi/uefi_section.h"
 
@@ -327,24 +328,40 @@ void fixFileName(UString & name, bool replaceSpaces)
         name[nameLength - 1] = '_';
 }
 
+static bool isPlainCharacter(const char byte)
+{
+    static const char LAST_PLAIN_CHARACTER = '~';
+    return byte >= ' ' && byte <= LAST_PLAIN_CHARACTER;
+}
+
+// The text with question marks in place of the characters that control something or that nobody sees, except for
+// those that are kept
+static UString withoutHiddenCharacters(const UString & text, const std::string & kept)
+{
+    const std::string bytes = uToUtf8(text);
+    // Nearly all texts are
+    if (std::all_of(bytes.begin(), bytes.end(), isPlainCharacter))
+        return text;
+    std::string shown;
+    for (const UINT32 character : charactersOf(bytes)) {
+        const std::string whole = utf8Of(character);
+        const bool isHidden = isControlCharacter(character) || isFormatCharacter(character);
+        if (isHidden && kept.find(whole) == std::string::npos)
+            shown += '?';
+        else
+            shown += whole;
+    }
+    return uFromUtf8(shown);
+}
+
 UString inOneLine(const UString & text)
 {
-    static const UINT8 DELETE_CHARACTER = 0x7F;
-    // In UTF-8, C2h with one of 80h to 9Fh behind it is a control character too
-    static const UINT8 SECOND_SET = 0xC2;
-    static const UINT8 SECOND_SET_LAST = 0x9F;
-    const std::string bytes = uToUtf8(text);
-    std::string line;
-    for (size_t i = 0; i < bytes.size(); i++) {
-        const UINT8 byte = (UINT8)bytes[i];
-        const UINT8 next = i + 1 < bytes.size() ? (UINT8)bytes[i + 1] : 0;
-        const bool isInSecondSet = byte == SECOND_SET && next >= 0x80 && next <= SECOND_SET_LAST;
-        if (isInSecondSet)
-            i++;
-        const bool isControl = byte < ' ' || byte == DELETE_CHARACTER || isInSecondSet;
-        line += isControl ? '?' : bytes[i];
-    }
-    return uFromUtf8(line);
+    return withoutHiddenCharacters(text, std::string());
+}
+
+UString inPrintableLines(const UString & text)
+{
+    return withoutHiddenCharacters(text, "\t\n");
 }
 
 UString errorCodeToUString(USTATUS errorCode)

@@ -276,6 +276,16 @@ TEST_CASE("control characters in a text from the image become question marks, an
     CHECK(uToUtf8(inOneLine(uFromUtf8(text))) == "a????[2J? ?\xC2\xA9\xD0\x9B\xE2\x82\x9B");
 }
 
+TEST_CASE("characters that nobody sees in a text from the image become question marks")
+{
+    // They turn the direction of a text, have no width, or are a mark of the byte order
+    const std::string text = "a\xE2\x80\xAE"
+                             "b\xE2\x80\x8B"
+                             "c\xEF\xBB\xBF"
+                             "d\xC2\xAD";
+    CHECK(uToUtf8(inOneLine(uFromUtf8(text))) == "a?b?c?d?");
+}
+
 TEST_CASE("a field is zeroed in a copy of the data, and only where the data holds all of it")
 {
     const UByteArray data("\x01\x02\x03\x04", 4);

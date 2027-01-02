@@ -104,8 +104,10 @@ UString uniqueItemName(const UModelIndex & index);
 void fixFileName(UString & name, bool replaceSpaces);
 
 // A text that names something from an image, for a line of its own. Names there can hold line ends, and characters
-// that a terminal obeys, which become question marks
+// that a terminal obeys or that nobody sees, which become question marks
 UString inOneLine(const UString & text);
+// The same for a text whose line feeds and tabs stay
+UString inPrintableLines(const UString & text);
 
 // Converts error code to UString
 UString errorCodeToUString(USTATUS errorCode);

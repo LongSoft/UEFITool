@@ -120,6 +120,15 @@ TEST_CASE("A line break in a value doesn't start a line that looks like another 
     CHECK(str(list.toString()) == "Signer:\n  " + longName + "\n  Signature: valid\n");
 }
 
+TEST_CASE("Item info shows no control characters of a value, but keeps its tabs and line breaks")
+{
+    ItemInfo info;
+    info.text("Text",
+              uFromUtf8("a\x1B[2J\tb\r\nc\xE2\x80\xAE"
+                        "d\xD0\x9B"));
+    CHECK(uToUtf8(info.toString()) == "Text: a?[2J\tb\n  c?d\xD0\x9B\n");
+}
+
 TEST_CASE("Line breaks at the end of a value are left out, however many there are")
 {
     ItemInfo info;

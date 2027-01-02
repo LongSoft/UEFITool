@@ -59,7 +59,7 @@ static UString detailIndent(const char* label)
 }
 
 // A text from the image can hold line breaks. Its further lines are indented below the label, so that none of
-// them passes for a line with a label of its own
+// them passes for a line with a label of its own. Characters that control a terminal become question marks
 static UString indentedLines(const char* label, const UString & value)
 {
     UString lines = value;
@@ -68,7 +68,7 @@ static UString indentedLines(const char* label, const UString & value)
     int length = (int)lines.length();
     while (length > 0 && lines[length - 1] == '\n')
         length--;
-    lines = lines.left(length);
+    lines = inPrintableLines(lines.left(length));
     lines.replace(UString("\n"), UString("\n") + detailIndent(label));
     return lines;
 }
