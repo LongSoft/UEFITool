@@ -363,6 +363,102 @@ TEST_CASE("A BIOS Guard package with its data, or without them but with an unkno
     }
 }
 
+// A block of an update package: a signed script with its data and its certificate. The key is made for tests
+static std::string signedBlock(const std::string & instructions, const std::string & data)
+{
+    std::string block = scriptOf(instructions, (UINT32)data.size());
+    block[offsetof(BIOS_GUARD_HEADER, Attributes)] = BIOS_GUARD_ATTRIBUTE_SIGNED;
+    block += data;
+    const std::string hash = byteString(hashOf(TCG_HASH_ALGORITHM_ID_SHA256, toBytes(block)));
+    return block + certificate(1, 1, weakTestKey(), weakKeySignature(TCG_HASH_ALGORITHM_ID_SHA256, hash));
+}
+
+static const UINT32 CERTIFICATE_SIZE = 8 + 0x100 + 4 + 0x100;
+
+TEST_CASE("A BIOS Guard block is its script, its data and its certificate")
+{
+    const std::string code = instruction(0x01) + instruction(0x54, 0, 0, 0x1000) + instruction(0xFF);
+    const std::string data(0x1000, 'd');
+    const std::string signedOne = signedBlock(code, data);
+    const UByteArray bytes = toBytes("front" + signedOne + "behind");
+    BiosGuardBlock block;
+    REQUIRE(readBiosGuardBlock(ByteReader(bytes), 5, block));
+    CHECK(block.dataOffset == 0x30 + 0x18);
+    CHECK(block.certificateSize == CERTIFICATE_SIZE);
+    CHECK(block.size == signedOne.size());
+    CHECK(block.header.DataSize == 0x1000);
+
+    const std::string unsignedOne = scriptOf(code, 0x1000) + data;
+    const UByteArray unsignedBytes = toBytes(unsignedOne);
+    REQUIRE(readBiosGuardBlock(ByteReader(unsignedBytes), 0, block));
+    CHECK(block.certificateSize == 0);
+    CHECK(block.size == unsignedOne.size());
+}
+
+TEST_CASE("A BIOS Guard block that is cut off, or whose sizes don't fit, is none")
+{
+    const std::string code = instruction(0x01) + instruction(0xFF);
+    const std::string good = signedBlock(code, std::string(0x40, 'd'));
+    std::vector<std::string> blocks;
+    blocks.push_back(good.substr(0, good.size() - 1));
+    blocks.push_back(good.substr(0, good.size() - CERTIFICATE_SIZE));
+    blocks.push_back(scriptOf(code, 0x40) + std::string(0x3F, 'd'));
+    blocks.push_back(scriptOf(code, 0xFFFFFFFF) + std::string(0x40, 'd'));
+    std::string other = good;
+    other[good.size() - CERTIFICATE_SIZE] = 9; // No known type of key
+    blocks.push_back(other);
+    other = good;
+    other[sizeof(BIOS_GUARD_HEADER) + 8] = 1; // The last instruction isn't the end
+    blocks.push_back(other);
+    for (size_t i = 0; i < blocks.size(); i++) {
+        CAPTURE(i);
+        const UByteArray bytes = toBytes(blocks[i]);
+        BiosGuardBlock block;
+        CHECK_FALSE(readBiosGuardBlock(ByteReader(bytes), 0, block));
+    }
+}
+
+TEST_CASE("The first numbers of a BIOS Guard script tell where its block goes")
+{
+    const std::string begin = instruction(0x01);
+    const std::string flash = instruction(0x55, 0, 0, 0x72F000);
+    const std::string buffer = instruction(0x53, 0, 0, 0xF000);
+    const std::string other = instruction(0x55, 1, 0, 0x5000) + instruction(0x53, 1, 0, 0x6000);
+    const std::string end = instruction(0xFF);
+    UINT32 address = 0;
+    CHECK(biosGuardBlockAddress(toBytes(begin + other + buffer + flash + end), address));
+    CHECK(address == 0x720000);
+    address = 0;
+    CHECK(biosGuardBlockAddress(toBytes(begin + flash + buffer + instruction(0x55, 0, 0, 0x1000) + end), address));
+    CHECK(address == 0x720000);
+    CHECK_FALSE(biosGuardBlockAddress(toBytes(begin + flash + end), address));
+    CHECK_FALSE(biosGuardBlockAddress(toBytes(begin + buffer + end), address));
+    CHECK_FALSE(biosGuardBlockAddress(toBytes(begin + buffer + instruction(0x55, 0, 0, 0xE000) + end), address));
+}
+
+TEST_CASE("The signature of a BIOS Guard block covers its data")
+{
+    std::string block = signedBlock(instruction(0x01) + instruction(0xFF), std::string(0x1000, 'd'));
+    const size_t signedSize = block.size() - CERTIFICATE_SIZE;
+    const UByteArray certificateBytes = toBytes(block.substr(signedSize));
+    BiosGuardSignature check = checkBiosGuardSignature(toBytes(block.substr(0, signedSize)), certificateBytes);
+    CHECK(check.result == IntegrityResults::Valid);
+    CHECK(check.keySize == 0x100);
+    CHECK(check.hashAlgorithm == TCG_HASH_ALGORITHM_ID_SHA256);
+    CHECK((byteString(check.modulus) == weakTestKey()));
+    CHECK(check.exponent == 0x10001);
+
+    block[signedSize - 1] ^= 1;
+    check = checkBiosGuardSignature(toBytes(block.substr(0, signedSize)), certificateBytes);
+    CHECK(check.result == IntegrityResults::Invalid);
+
+    std::string unknown = byteString(certificateBytes);
+    unknown[0] = 9;
+    check = checkBiosGuardSignature(toBytes(block.substr(0, signedSize)), toBytes(unknown));
+    CHECK(check.result == IntegrityResults::NotVerified);
+    CHECK(check.keySize == 0);
+}
+
 TEST_CASE("A BIOS Guard script stays with its file outside a volume, which the brute-force search finds")
 {
     const std::string section = ffsSection(EFI_SECTION_RAW, scriptWithHeader() + testCertificate());

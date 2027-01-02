@@ -161,6 +161,8 @@ const InstructionType instructionTypes[] = {
     { 0xFF, "end", "---" },
 };
 
+const UINT16 BIOS_GUARD_SET_BUFFER = 0x53; // A place in the data of the block
+const UINT16 BIOS_GUARD_SET_FLASH = 0x55;
 const UINT16 BIOS_GUARD_FIRST_JUMP = 0x90;
 const UINT16 BIOS_GUARD_LAST_JUMP = 0x96;
 const size_t BIOS_GUARD_OPERANDS = 3;
@@ -302,23 +304,75 @@ bool biosGuardCopiedRanges(const BiosGuardCopy & copy, const UINT32 regionBase, 
     return true;
 }
 
-static bool readHeader(const ByteReader & reader, const UINT32 offset, BIOS_GUARD_HEADER & header)
+// Reads the header of a script that ends as it should
+static bool readScriptHeader(const ByteReader & reader, const UINT64 offset, BIOS_GUARD_HEADER & header)
 {
     if (!reader.read(offset, header) || platformName(header).empty())
         return false;
     const UINT32 size = header.ScriptSize;
     if (size == 0 || size > BIOS_GUARD_MAX_SCRIPT_SIZE || size % BIOS_GUARD_INSTRUCTION_SIZE != 0)
         return false;
-    const UINT64 script = (UINT64)offset + sizeof(header);
-    const UINT64 last = script + size - BIOS_GUARD_INSTRUCTION_SIZE;
+    const UINT64 last = offset + sizeof(header) + size - BIOS_GUARD_INSTRUCTION_SIZE;
     UINT8 code;
-    if (!reader.read(last, code)
-        || code != BIOS_GUARD_END_INSTRUCTION
-        || !isFilledWith(reader, last + sizeof(code), BIOS_GUARD_INSTRUCTION_SIZE - sizeof(code), 0))
+    return reader.read(last, code)
+        && code == BIOS_GUARD_END_INSTRUCTION
+        && isFilledWith(reader, last + sizeof(code), BIOS_GUARD_INSTRUCTION_SIZE - sizeof(code), 0);
+}
+
+static bool readHeader(const ByteReader & reader, const UINT32 offset, BIOS_GUARD_HEADER & header)
+{
+    if (!readScriptHeader(reader, offset, header))
         return false;
+    const UINT64 script = (UINT64)offset + sizeof(header);
+    const UINT32 size = header.ScriptSize;
     // Data that are missing prove nothing, so the script has to
     return header.DataSize == 0
         || (!reader.fits(script + size, header.DataSize) && isKnownCode(instructionsOf(reader, script, size)));
+}
+
+bool readBiosGuardBlock(const ByteReader & reader, const UINT64 offset, BiosGuardBlock & block)
+{
+    if (!readScriptHeader(reader, offset, block.header))
+        return false;
+    block.dataOffset = (UINT32)sizeof(block.header) + block.header.ScriptSize;
+    block.certificateSize = 0;
+    UINT64 size = (UINT64)block.dataOffset + block.header.DataSize;
+    if ((block.header.Attributes & BIOS_GUARD_ATTRIBUTE_SIGNED) != 0) {
+        const CertificateType* const type = certificateTypeAt(reader, offset + size);
+        if (type == NULL)
+            return false;
+        block.certificateSize = certificateSize(*type);
+        size += block.certificateSize;
+    }
+    if (size > UINT32_MAX || !reader.fits(offset, size))
+        return false;
+    block.size = (UINT32)size;
+    return true;
+}
+
+bool biosGuardBlockAddress(const UByteArray & script, UINT32 & address)
+{
+    bool hasFlash = false;
+    bool hasBuffer = false;
+    UINT32 flash = 0;
+    UINT32 buffer = 0;
+    for (const BIOS_GUARD_INSTRUCTION & instruction :
+         instructionsOf(ByteReader(script), 0, (UINT32)script.size())) {
+        if (instruction.First != 0)
+            continue;
+        if (!hasFlash && instruction.Number == BIOS_GUARD_SET_FLASH) {
+            hasFlash = true;
+            flash = instruction.Third;
+        }
+        else if (!hasBuffer && instruction.Number == BIOS_GUARD_SET_BUFFER) {
+            hasBuffer = true;
+            buffer = instruction.Third;
+        }
+    }
+    if (!hasFlash || !hasBuffer || flash < buffer)
+        return false;
+    address = flash - buffer;
+    return true;
 }
 
 UINT32 intelBiosGuardScriptSize(RawAreaSearch & search, const UINT32 offset)
@@ -371,48 +425,63 @@ USTATUS parseIntelBiosGuardScript(ParserContext & context, const UByteArray & da
     return U_SUCCESS;
 }
 
-// The signature is one of all in front of the certificate, and of the data that the script writes
-static void verifyScript(ParserContext & context, const UModelIndex & script, const bool isWithoutData)
+BiosGuardSignature checkBiosGuardSignature(const UByteArray & signedData, const UByteArray & certificate)
 {
-    const char* const label = "Signature";
-    TreeModel* model = context.model;
-    const UByteArray certificate = model->tail(script);
-    const CertificateType* const type = certificateTypeAt(ByteReader(certificate), 0);
-    ItemInfo info;
-    if (type == NULL) {
-        info.notVerified(label, "no known certificate follows the script");
-        model->addInfoLine(script, info.toString());
-        return;
-    }
-
+    BiosGuardSignature check = { IntegrityResults::NotVerified, 0, 0, UByteArray(), 0 };
+    const ByteReader reader(certificate);
+    const CertificateType* const type = certificateTypeAt(reader, 0);
+    if (type == NULL || !reader.fits(0, certificateSize(*type)))
+        return check;
     const UINT32 modulusOffset = sizeof(BIOS_GUARD_CERTIFICATE_HEADER);
     const UINT32 signatureOffset = modulusOffset + type->keySize + sizeof(UINT32);
     const std::string stored = byteString(certificate.mid((int)modulusOffset, (int)type->keySize));
     const std::string modulus(stored.rbegin(), stored.rend());
     const std::string signature = byteString(certificate.mid((int)signatureOffset, (int)type->keySize));
     LE_UINT32 exponent = { };
-    if (!ByteReader(certificate).read(modulusOffset + type->keySize, exponent))
-        return;
-    const UByteArray data = model->header(script) + model->body(script);
-    const rsa_signature_check check = rsa_check_signature(
+    (void)reader.read(modulusOffset + type->keySize, exponent);
+    check.keySize = type->keySize;
+    check.hashAlgorithm = type->hashAlgorithm;
+    check.modulus = UByteArray(modulus.data(), (int)modulus.size());
+    check.exponent = exponent;
+    const rsa_signature_check result = rsa_check_signature(
         reinterpret_cast<const UINT8*>(modulus.data()), type->keySize, exponent,
         reinterpret_cast<const UINT8*>(signature.data()), type->keySize, TCG_SIGNATURE_SCHEME_ID_RSASSA,
-        type->hashAlgorithm, reinterpret_cast<const UINT8*>(data.constData()), (UINT32)data.size());
+        type->hashAlgorithm, reinterpret_cast<const UINT8*>(signedData.constData()), (UINT32)signedData.size());
+    if (result != RSA_SIGNATURE_NOT_SUPPORTED)
+        check.result = integrityResultOf(result == RSA_SIGNATURE_VALID);
+    return check;
+}
+
+// The signature is one of all in front of the certificate, and of the data that the script writes
+static void verifyScript(ParserContext & context, const UModelIndex & script, const bool isWithoutData)
+{
+    const char* const label = "Signature";
+    TreeModel* model = context.model;
+    const UByteArray certificate = model->tail(script);
+    const UByteArray data = model->header(script) + model->body(script);
+    const BiosGuardSignature check = checkBiosGuardSignature(data, certificate);
+    ItemInfo info;
+    if (check.keySize == 0) {
+        info.notVerified(label, "no known certificate follows the script");
+        model->addInfoLine(script, info.toString());
+        return;
+    }
+
     info.text("Signature scheme",
-              usprintf("RSA-%u with ", type->keySize * 8) + hashTypeToUString(type->hashAlgorithm));
+              usprintf("RSA-%u with ", check.keySize * 8) + hashTypeToUString(check.hashAlgorithm));
     UINT8 result = IntegrityResults::NotVerified;
     if (isWithoutData) {
         info.notVerified(label, "the data aren't in the package");
     }
-    else if (check == RSA_SIGNATURE_NOT_SUPPORTED) {
+    else if (check.result == IntegrityResults::NotVerified) {
         info.notVerified(label, "its key isn't supported");
     }
     else {
-        result = integrityResultOf(check == RSA_SIGNATURE_VALID);
-        info.result(label, check == RSA_SIGNATURE_VALID);
+        result = check.result;
+        info.result(label, result == IntegrityResults::Valid);
     }
     const ItemProtection protection = { IntegrityMechanisms::BiosGuardSignature,
-                                        type->hashAlgorithm,
+                                        check.hashAlgorithm,
                                         result,
                                         { 0, (UINT32)data.size() },
                                         { (UINT32)data.size(), (UINT32)certificate.size() } };
@@ -428,7 +497,7 @@ static void verifyScript(ParserContext & context, const UModelIndex & script, co
     if (model->inImage(script))
         context.securityInfo += usprintf(" at base %Xh", model->base(script));
     context.securityInfo += UString("\n") + platform.toString() + info.toString();
-    context.securityInfo += UString("RSA public key:") + hexBytes(modulus, true) + UString("\n");
+    context.securityInfo += UString("RSA public key:") + hexBytes(byteString(check.modulus), true) + UString("\n");
     context.securityInfo += UString("\n");
 }
 

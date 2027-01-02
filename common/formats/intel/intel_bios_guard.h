@@ -16,6 +16,7 @@
 #define INTEL_BIOS_GUARD_H
 
 #include "../../basetypes.h"
+#include "../../bytereader.h"
 #include "../../messages.h"
 #include "../../records.h"
 #include "../../treemodel.h"
@@ -92,8 +93,34 @@ bool biosGuardCopiedRanges(const BiosGuardCopy & copy, const UINT32 regionBase, 
 // The one of the script that copies the boot block and its backup over each other
 extern const UByteArray BIOS_GUARD_COPY_SCRIPT_HASH;
 
-// The size of the script at the offset, or 0 if there is none. One with its data is a part of an update package,
-// and these aren't parsed
+// A script with the data that it writes, and its certificate. Update packages are made of such blocks
+struct BiosGuardBlock {
+    BIOS_GUARD_HEADER header;
+    UINT32 dataOffset;      // From the start of the block
+    UINT32 certificateSize; // 0 for an unsigned block
+    UINT32 size;            // All of it
+};
+
+// Returns false if no script begins at the offset, or if the data don't hold all of its block
+bool readBiosGuardBlock(const ByteReader & reader, const UINT64 offset, BiosGuardBlock & block);
+
+// Where the script of a block writes its data to, counted from the start of the BIOS region or of the flash. It
+// writes the last page first. Returns false if the script doesn't set the first place in the flash and in its data
+bool biosGuardBlockAddress(const UByteArray & script, UINT32 & address);
+
+struct BiosGuardSignature {
+    UINT8 result;   // One of IntegrityResults
+    UINT32 keySize; // In bytes, 0 if the certificate isn't a known one
+    UINT16 hashAlgorithm;
+    UByteArray modulus; // Big-endian
+    UINT32 exponent;
+};
+
+// Verifies a script, and the data behind it, with the key in its certificate
+BiosGuardSignature checkBiosGuardSignature(const UByteArray & signedData, const UByteArray & certificate);
+
+// The size of the script at the offset, or 0 if there is none. One with its data is a block of an update package,
+// and is no item of its own
 UINT32 intelBiosGuardScriptSize(RawAreaSearch & search, const UINT32 offset);
 USTATUS parseIntelBiosGuardScript(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
                                   const UModelIndex & parent);

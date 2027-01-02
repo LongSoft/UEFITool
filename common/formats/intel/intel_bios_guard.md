@@ -62,7 +62,7 @@ leads to an instruction by its number.
 |--------|------|
 | 0 | `BIOS_GUARD_HEADER` (30h bytes): versions, platform, attributes, sizes, security version numbers |
 | 30h | the script, instructions of 8 bytes each (`BIOS_GUARD_INSTRUCTION`). The last one is FFh |
-| behind the script | data for the flash, which the scripts in files don't have, even if the header states a size |
+| behind the script | data for the flash, which the scripts in files don't have, even if the header states a size. The blocks of update packages have them |
 | behind the data | the certificate of a signed script: `BIOS_GUARD_CERTIFICATE_HEADER`, modulus, exponent, signature |
 
 The modulus is little-endian, the signature big-endian. The two types in the certificate header go together:
