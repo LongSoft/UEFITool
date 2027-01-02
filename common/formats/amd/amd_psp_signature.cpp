@@ -52,6 +52,7 @@ struct PspKey {
     std::string id;
     std::string modulus;
     std::string lms; // Its public key, or empty
+    std::vector<size_t> sources; // The files that hold it, by their numbers
 };
 typedef std::map<std::string, std::vector<PspKey>> PspKeys; // By their ID
 
@@ -61,6 +62,7 @@ struct PspSignedData {
     UByteArray signature;
     ItemRange covered;
     ItemRange own;
+    UINT64 unsignedSize; // Of the unpacked data that the signature leaves out
 };
 
 static std::string reversed(const std::string & bytes)
@@ -148,17 +150,22 @@ bool isPspKey(const UByteArray & file)
     return readPspKey(file, 0, header, key) != 0;
 }
 
-static void addKey(PspKeys & keys, const PspKey & key)
+static void addKey(PspKeys & keys, const PspKey & key, const size_t source)
 {
     if (keys.count(key.id) == 0 && keys.size() >= MAX_PSP_KEY_IDS)
         return;
     std::vector<PspKey> & sameId = keys[key.id];
     for (size_t i = 0; i < sameId.size(); i++) {
-        if (sameId[i].modulus == key.modulus && sameId[i].lms == key.lms)
+        if (sameId[i].modulus == key.modulus && sameId[i].lms == key.lms) {
+            if (sameId[i].sources.back() != source)
+                sameId[i].sources.push_back(source);
             return;
+        }
     }
-    if (sameId.size() < MAX_PSP_KEYS_PER_ID)
+    if (sameId.size() < MAX_PSP_KEYS_PER_ID) {
         sameId.push_back(key);
+        sameId.back().sources.assign(1, source);
+    }
 }
 
 static bool readPspFileHeader(const UByteArray & data, AMD_PSP_FILE_HEADER & header)
@@ -227,7 +234,7 @@ static std::vector<UModelIndex> filesToVerify(const ParserContext & context,
 
 // Some files, such as the PSP's boot loader, have keys inside of them. They are found by the two sizes in the
 // header of a key, which are the same, and whose lowest byte is 0
-static void addKeysInside(const UByteArray & data, const UINT32 keyBits, PspKeys & keys)
+static void addKeysInside(const UByteArray & data, const UINT32 keyBits, const size_t source, PspKeys & keys)
 {
     const LE_UINT32 sizes[] = { keyBits, keyBits };
     const UByteArray wanted(reinterpret_cast<const char*>(sizes) + 1, (int)sizeof(sizes) - 1);
@@ -236,7 +243,7 @@ static void addKeysInside(const UByteArray & data, const UINT32 keyBits, PspKeys
     PspKey key;
     for (int found = data.indexOf(wanted); found >= 0; found = data.indexOf(wanted, found + 1)) {
         if (found >= sizesOffset && readPspKey(data, (UINT64)(found - sizesOffset), header, key) != 0)
-            addKey(keys, key);
+            addKey(keys, key, source);
     }
 }
 
@@ -247,16 +254,16 @@ static PspKeys keysOfImage(ParserContext & context, const std::vector<UModelInde
         const UByteArray data = context.model->body(files[i]);
         const std::vector<std::pair<AMD_PSP_STORED_KEY_HEADER, PspKey>> stored = storedKeys(data);
         for (size_t j = 0; j < stored.size(); j++)
-            addKey(keys, stored[j].second);
+            addKey(keys, stored[j].second, i);
         const std::vector<std::pair<AMD_PSP_KEY_HEADER, PspKey>> roots = lmsRootKeys(data);
         for (size_t j = 0; j < roots.size(); j++)
-            addKey(keys, roots[j].second);
+            addKey(keys, roots[j].second, i);
         if (!context.takeHashingBudget((UINT64)data.size())) {
             context.imageState.amd.keysNotSearched = true;
             continue;
         }
-        addKeysInside(data, RSA_2048_BITS, keys);
-        addKeysInside(data, RSA_4096_BITS, keys);
+        addKeysInside(data, RSA_2048_BITS, i, keys);
+        addKeysInside(data, RSA_4096_BITS, i, keys);
     }
     return keys;
 }
@@ -301,21 +308,23 @@ static void addSignedData(std::vector<PspSignedData> & parts, const UByteArray &
     const PspSignedData part = { data,
                                  file.mid((int)signatureOffset, (int)signatureSize),
                                  { 0, coveredSize },
-                                 { (UINT32)signatureOffset, signatureSize } };
+                                 { (UINT32)signatureOffset, signatureSize },
+                                 0 };
     parts.push_back(part);
 }
 
 // What verifying a file or key found, with the reason when it couldn't be verified
 struct PspResult {
     UINT8 result;
-    const char* reason;
+    const char* reason; // Why a signature isn't verified. Without a signature there is none
     PspSignedData part;
-    bool isDamaged; // The data can't be unpacked
+    bool isDamaged;    // The data can't be unpacked
+    const PspKey* key; // That a valid signature was made with
 };
 
 static PspResult notVerifiedResult(const char* reason, const bool isDamaged = false)
 {
-    const PspResult result = { IntegrityResults::NotVerified, reason, PspSignedData(), isDamaged };
+    const PspResult result = { IntegrityResults::NotVerified, reason, PspSignedData(), isDamaged, NULL };
     return result;
 }
 
@@ -363,8 +372,10 @@ static std::vector<PspSignedData> signedDataOf(ParserContext & context, const UB
         const UINT64 innerEnd = headerSize + inner.SignedSize;
         addSignedData(parts, unpacked, unpacked.left((int)std::min(innerEnd, (UINT64)unpacked.size())),
                       (UINT32)end, innerEnd, signatureSize);
-        if (!parts.empty())
+        if (!parts.empty()) {
             parts.back().own = ItemRange(); // In the compressed data, which is covered
+            parts.back().unsignedSize = (UINT64)unpacked.size() - innerEnd - signatureSize;
+        }
         return parts;
     }
     const bool isSignedUnpacked =
@@ -384,6 +395,8 @@ static std::vector<PspSignedData> signedDataOf(ParserContext & context, const UB
             if (header.SizeInFlash > end + signatureSize && header.SizeInFlash <= (UINT64)file.size())
                 addSignedData(parts, file, data, (UINT32)end, (UINT64)header.SizeInFlash - signatureSize,
                               signatureSize);
+            for (size_t i = 0; i < parts.size(); i++)
+                parts[i].unsignedSize = (UINT64)unpacked.size() - header.SignedSize;
         }
         addSignedData(parts, file, file.left((int)end), (UINT32)end, end, signatureSize);
         return parts;
@@ -420,7 +433,7 @@ static PspResult verifyPspFile(ParserContext & context, const UByteArray & file,
                 return notVerifiedResult("there is too much to hash");
             const bool isValid = isValidSignature(key, parts[j]);
             if (isValid || (isKnown && result.result == IntegrityResults::NotVerified)) {
-                const PspResult found = { integrityResultOf(isValid), NULL, parts[j], false };
+                const PspResult found = { integrityResultOf(isValid), NULL, parts[j], false, &key };
                 result = found;
             }
             if (isValid)
@@ -485,10 +498,14 @@ static void addCertifier(ItemInfo & info, const AMD_PSP_KEY_HEADER & header)
 
 static void addResult(ItemInfo & info, const PspResult & result)
 {
+    const bool isValid = result.result == IntegrityResults::Valid;
     if (result.result == IntegrityResults::NotVerified)
         info.notVerified("Signature", result.reason);
     else
-        info.result("Signature", result.result == IntegrityResults::Valid);
+        info.result("Signature", isValid);
+    const UINT32 unsignedSize = (UINT32)result.part.unsignedSize;
+    if (isValid && unsignedSize != 0)
+        info.text("Not signed", usprintf("the last %Xh (%u) unpacked bytes", unsignedSize, unsignedSize));
 }
 
 // A signature that wasn't verified has the size that the file states or has room for
@@ -504,7 +521,7 @@ static void recordResult(ParserContext & context, const UModelIndex & index, con
 }
 
 // A key with the signature of the key that certifies it, which a root key doesn't have
-static void verifyPspKey(ParserContext & context, const UModelIndex & index, const PspKeys & keys)
+static PspResult verifyPspKey(ParserContext & context, const UModelIndex & index, const PspKeys & keys)
 {
     const UByteArray data = context.model->body(index);
     AMD_PSP_KEY_HEADER header;
@@ -525,7 +542,9 @@ static void verifyPspKey(ParserContext & context, const UModelIndex & index, con
         context.model->addInfoLine(index, info.lines());
         result.part.covered.size = (UINT32)data.size();
         recordResult(context, index, IntegrityMechanisms::PspKeySignature, result, header.ModulusBits / 8);
-        return;
+        // Nothing in the image says more about it, so what it signs is as good as it gets
+        result.result = IntegrityResults::Valid;
+        return result;
     }
 
     const PspKeys::const_iterator signers = keys.find(keyIdOf(header.CertifyingKeyId));
@@ -538,8 +557,9 @@ static void verifyPspKey(ParserContext & context, const UModelIndex & index, con
             result = notVerifiedResult("there is too much to hash");
             break;
         }
-        const PspResult found = { integrityResultOf(isValidSignature(signers->second[i], parts[0])), NULL,
-                                  parts[0], false };
+        const PspKey & signer = signers->second[i];
+        const PspResult found = { integrityResultOf(isValidSignature(signer, parts[0])), NULL, parts[0], false,
+                                  &signer };
         result = found;
     }
     addResult(info, result);
@@ -549,16 +569,17 @@ static void verifyPspKey(ParserContext & context, const UModelIndex & index, con
     recordResult(context, index, IntegrityMechanisms::PspKeySignature, result, (size_t)data.size() - size);
     if (result.result == IntegrityResults::Invalid)
         context.msgError(PspMessages::KeySignatureInvalid, UString("Signature of the PSP key is invalid"), index);
+    return result;
 }
 
-static void verifySignedPspFile(ParserContext & context, const UModelIndex & index, const UByteArray & data,
-                                const AMD_PSP_FILE_HEADER & header, const PspKeys & keys)
+static PspResult verifySignedPspFile(ParserContext & context, const UModelIndex & index, const UByteArray & data,
+                                     const AMD_PSP_FILE_HEADER & header, const PspKeys & keys)
 {
     ItemInfo info;
     if (header.Signed == 0) {
         info.text("Signature", UString("not set"));
         context.model->addInfoLine(index, info.lines());
-        return;
+        return notVerifiedResult(NULL);
     }
     info.text("Signing key ID", keyIdText(keyIdOf(header.KeyId)));
     PspResult result = verifyPspFile(context, data, header, keys);
@@ -575,6 +596,26 @@ static void verifySignedPspFile(ParserContext & context, const UModelIndex & ind
     if (result.result == IntegrityResults::Invalid)
         context.msgError(PspMessages::FileSignatureInvalid, UString("Signature of the PSP file is invalid"),
                          index);
+    return result;
+}
+
+// A valid signature is worth as much as its key, and any file can hold one. A key in a signed file is as good as a
+// root key, even if the image lacks the key of that signature: the processor verifies both, the image can't tell
+static void addKeySource(ParserContext & context, const UModelIndex & index, const PspKey & key,
+                         const std::vector<PspResult> & results)
+{
+    bool isInvalid = true;
+    for (size_t i = 0; i < key.sources.size(); i++) {
+        const PspResult & source = results[key.sources[i]];
+        const bool isUnsigned = source.result == IntegrityResults::NotVerified && source.reason == NULL;
+        if (source.result != IntegrityResults::Invalid && !isUnsigned)
+            return;
+        isInvalid = isInvalid && !isUnsigned;
+    }
+    ItemInfo info;
+    const char* const source = isInvalid ? "an item whose signature is invalid" : "an item without a signature";
+    info.text("Source of its key", UString(source));
+    context.model->addInfoLine(index, info.lines());
 }
 
 // The key, or the keys of a store, once for each that the image has copies of
@@ -662,7 +703,7 @@ static void verifyBiosSignature(ParserContext & context, const AMD_SIGNED_BIOS &
         return;
     const int size = (int)signatureSizeOf(key);
     const PspSignedData stored = { UByteArray(), context.openedImage.mid((int)signedBios.signature, size),
-                                   ItemRange(), ItemRange() };
+                                   ItemRange(), ItemRange(), 0 };
     ItemInfo info;
     const ByteReader reader(stored.signature);
     if (isFilledWith(reader, 0, (UINT32)size, 0) || isFilledWith(reader, 0, (UINT32)size, ERASED_BYTE)) {
@@ -715,13 +756,14 @@ void verifyPspSignatures(ParserContext & context)
         files.resize(MAX_VERIFIED_PSP_FILES);
     const PspKeys keys = keysOfImage(context, files);
     std::set<std::string> shown;
+    std::vector<PspResult> results(files.size(), notVerifiedResult(NULL));
     for (size_t i = 0; i < files.size(); i++) {
         const UByteArray data = context.model->body(files[i]);
         addSecurityInfo(context, files[i], data, shown);
         AMD_PSP_KEY_HEADER keyHeader;
         PspKey key;
         if (readPspKey(data, 0, keyHeader, key) != 0) {
-            verifyPspKey(context, files[i], keys);
+            results[i] = verifyPspKey(context, files[i], keys);
             continue;
         }
         // Some signed files have another signature in their header, so a key the image has must prove it
@@ -730,6 +772,10 @@ void verifyPspSignatures(ParserContext & context)
             continue;
         const bool isProven = header.Signed == 1 && keys.count(keyIdOf(header.KeyId)) > 0;
         if (header.Signature == AMD_PSP_FILE_HEADER_SIGNATURE || isProven)
-            verifySignedPspFile(context, files[i], data, header, keys);
+            results[i] = verifySignedPspFile(context, files[i], data, header, keys);
+    }
+    for (size_t i = 0; i < files.size(); i++) {
+        if (results[i].result == IntegrityResults::Valid && results[i].key != NULL)
+            addKeySource(context, files[i], *results[i].key, results);
     }
 }

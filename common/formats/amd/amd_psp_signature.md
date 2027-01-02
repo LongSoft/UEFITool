@@ -68,6 +68,14 @@ kind. What the signature covers there isn't known, so nothing is said about it.
   padding of an RSA signature and the types in an LMS one rule out that the wrong order fits.
 - **Keys are collected from the whole image first:** from key files, from stores, and from inside of other files,
   such as the PSP's boot loader. Different keys can share an ID, so each of them is tried.
+- **A valid signature says where its key comes from,** when every item that holds the key is unsigned or was changed:
+  "Source of its key: an item without a signature", or "an item whose signature is invalid". Undamaged images have such
+  keys, in an early boot loader that isn't signed, so it is no message.
+- **A key in a signed store is as good as a root key,** even when the key that signed the store isn't in the image, as in
+  newer ones. That key signs the PSP's first boot loader too, which only the processor itself can verify. The info of the
+  store says that its signature isn't verified, and the files signed by its keys say nothing about it.
+- **Bytes that unpack behind the signed size** aren't covered by a signature of the unpacked data. The info tells how many
+  there are.
 - **A missing key isn't an error:** the signature is then not verified, and the info says so. The hash that the
   Verification tab names for it follows from the size of the signature, as the key would have the same.
 - **An encrypted file is never invalid:** many have a signature that covers the encrypted bytes, and it is verified

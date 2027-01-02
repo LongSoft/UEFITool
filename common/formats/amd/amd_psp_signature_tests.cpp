@@ -470,9 +470,9 @@ TEST_CASE("The signatures of PSP files are verified over the bytes they were mad
         TreeModel model;
         FfsParser parser(&model);
         REQUIRE(parser.parse(toBytes(amdImageWithFiles(files))) == U_SUCCESS);
+        const std::string expected = cases[i].expected;
         CHECK(infoAndRecords(model, 0x25000)
-              == std::string("\nSigning key ID: 53535353535353535353535353535353\nSignature: ")
-                  + cases[i].expected);
+              == "\nSigning key ID: 53535353535353535353535353535353\nSignature: " + expected);
         const int invalidMessages = cases[i].description == "of other data" ? 1 : 0;
         CHECK(messageCount(parser, "Signature of the PSP file is invalid") == invalidMessages);
         const int damageMessages = cases[i].description.find("damaged") != std::string::npos ? 1 : 0;
@@ -646,14 +646,105 @@ TEST_CASE("PSP files are verified with keys from a store and with keys inside of
         REQUIRE(parser.parse(toBytes(amdImageWithFiles(files))) == U_SUCCESS);
         std::string expected = "Signature: not verified, its key isn't in the image\n"
                                "SHA-256 signature not verified 0h+240h\n";
-        if (cases[i].isFound)
-            expected = "Signature: valid\nSHA-256 signature valid 0h+140h own 140h+100h\n";
+        if (cases[i].isFound) {
+            expected = "Signature: valid\n";
+            // The store is signed, by a key that isn't in the image
+            if (!cases[i].isStore)
+                expected += "Source of its key: an item without a signature\n";
+            expected += "SHA-256 signature valid 0h+140h own 140h+100h\n";
+        }
         CHECK(infoAndRecords(model, 0x25000) == "\nSigning key ID: 53535353535353535353535353535353\n" + expected);
         CHECK((infoAndRecords(model, 0x26000).find("Signature: invalid") != std::string::npos)
               == cases[i].isFound);
         const std::string security = str(parser.getSecurityInfo());
         CHECK((security.find("Key 51515151515151515151515151515151, 2048 bits, usage 2h\n") != std::string::npos)
               == cases[i].isStore);
+    }
+}
+
+TEST_CASE("The signature of a PSP file says when its key comes from an unsigned or changed item")
+{
+    const std::string notSigned = "Source of its key: an item without a signature\n";
+    std::string changedKey = signingKey();
+    changedKey[offsetof(AMD_PSP_KEY_HEADER, Usage)] ^= 1;
+    const std::string rootKey = pspKey('R', 'R', 0);
+    std::string unsignedFile = fileHeader((UINT32)signingKey().size(), 0, false) + signingKey();
+    put(unsignedFile, offsetof(AMD_PSP_FILE_HEADER, Signed), 0, 4);
+    put(unsignedFile, offsetof(AMD_PSP_FILE_HEADER, SizeInFlash), unsignedFile.size(), 4);
+    const struct {
+        std::string description;
+        std::vector<std::string> holders;
+        std::string line;
+    } cases[] = {
+        { "a key with the signature of a root key", { rootKey, signingKey() }, "" },
+        // Only the processor can verify it, like a root key
+        { "a key whose certifier is missing", { signingKey() }, "" },
+        { "a key whose signature is invalid",
+          { rootKey, changedKey },
+          "Source of its key: an item whose signature is invalid\n" },
+        { "a file without a signature", { rootKey, std::string(0x205, 'c') + signingKey() }, notSigned },
+        { "a file whose header says that it isn't signed", { rootKey, unsignedFile }, notSigned },
+        { "one whose certifier is missing and one that is invalid",
+          { rootKey, pspKey('S', 'U', 2), changedKey },
+          "" },
+        { "one without a signature and one that is invalid",
+          { rootKey, std::string(0x205, 'c') + signingKey(), changedKey },
+          notSigned },
+        { "one that is verified and one without a signature",
+          { rootKey, std::string(0x205, 'c') + signingKey(), signingKey() },
+          "" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(cases[i].description);
+        std::vector<std::string> files = cases[i].holders;
+        files.push_back(plainFile() + bytesOfHex(plainSignature));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(toBytes(amdImageWithFiles(files))) == U_SUCCESS);
+        const UINT32 place = 0x24000 + (UINT32)cases[i].holders.size() * 0x1000;
+        CHECK(infoAndRecords(model, place)
+              == "\nSigning key ID: 53535353535353535353535353535353\nSignature: valid\n"
+                  + cases[i].line
+                  + "SHA-256 signature valid 0h+140h own 140h+100h\n");
+    }
+}
+
+TEST_CASE("The signature of a PSP file says how much of the unpacked data it leaves out")
+{
+    // As long as the stream of the signed data alone, whose size is in the signed header
+    const size_t signedStreamSize = zlibStream(std::string(0x80, 'u')).size();
+    std::string stream = zlibStream(std::string(0x80, 'u') + std::string(0x20, 'v'), Z_BEST_COMPRESSION);
+    REQUIRE(stream.size() <= signedStreamSize);
+    stream.resize(signedStreamSize, '\0');
+    std::string file = fileHeader(0x80, (UINT32)stream.size(), true) + stream;
+    file.resize(0x190, '\0');
+    file += bytesOfHex(unpackedSignature);
+    std::string changed = file;
+    changed[file.size() - 1] ^= 1;
+
+    const std::string inner = plainFile() + littleEndianSignature(plainSignature) + std::string(0x30, 'v');
+    const std::string innerStream = zlibStream(inner);
+    std::string oldFile = fileHeader((UINT32)innerStream.size(), 0, true) + innerStream;
+    put(oldFile, offsetof(AMD_PSP_FILE_HEADER, SizeInFlash), oldFile.size(), 4);
+    const std::string oldRange = str(usprintf("0h+%Xh\n", (UINT32)oldFile.size()));
+    const struct {
+        std::string file;
+        std::string expected;
+    } cases[] = {
+        { file,
+          "valid\nNot signed: the last 20h (32) unpacked bytes\n"
+          "SHA-256 signature valid 0h+190h own 190h+100h\n" },
+        { changed, "invalid\nSHA-256 signature invalid 0h+190h own 190h+100h\n" },
+        { oldFile, "valid\nNot signed: the last 30h (48) unpacked bytes\nSHA-256 signature valid " + oldRange },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        TreeModel model;
+        FfsParser parser(&model);
+        const std::vector<std::string> files = { pspKey('S', 'S', 2), cases[i].file };
+        REQUIRE(parser.parse(toBytes(amdImageWithFiles(files))) == U_SUCCESS);
+        CHECK(infoAndRecords(model, 0x25000)
+              == "\nSigning key ID: 53535353535353535353535353535353\nSignature: " + cases[i].expected);
     }
 }
 
