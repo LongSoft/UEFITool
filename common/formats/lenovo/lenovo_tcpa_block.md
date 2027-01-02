@@ -85,8 +85,8 @@ the size that belongs to it.
   gives the SHA-1 of these bytes behind zeros. All numbers are big-endian. The key is looked for in the whole image by
   the bytes around it, and all that are found are tried.
 
-A hash that fits nothing is "not verified" and gets no message. The one of a range is then listed without a range,
-and the one of a microcode update isn't listed. Only a wrong hash of the version is "invalid". So is a signature
+A hash that fits nothing is "not verified" and gets no message. It is then listed without a range. Only a wrong hash
+of the version is "invalid". So is a signature
 that opens to the hash of other data. One that no key in the image opens is "not verified", as some images hold a
 key that opens none of their signatures.
 

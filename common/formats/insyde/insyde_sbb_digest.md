@@ -52,7 +52,8 @@ bytes.
 Older firmware hashes the main firmware alone, and nothing in it is taken as FFh.
 
 The parser tries all these choices, and covers what the right one hashes. If none has the hash, it is "not
-verified", never "invalid", as a vendor can choose other areas, and it is listed without a range.
+verified", never "invalid", as a vendor can choose other areas, and it is listed without a range. So is a digest in
+packed data, whose place doesn't tell where the boot block and its backup are.
 
 At most 16 digests of an image are verified, as damaged data must not take forever. The others say "the image has
 too many digests of the boot block".

@@ -77,8 +77,8 @@ kind. What the signature covers there isn't known, so nothing is said about it.
 - **The root key can't be judged:** its hash is in the processor, not in the image, so it is recorded as not
   verified. Newer ones name zeros instead of themselves as the ID of the certifying key.
 - **Checking LMS signatures takes long,** as each needs thousands of hashes, so it counts as hashing half a megabyte.
-- **At most 2048 files of an image are verified,** as damaged data must not take forever. The others say "the image
-  has too many PSP files".
+- **At most 2048 files and 64 signed BIOS binaries of an image are verified,** as damaged data must not take forever.
+  The others say "the image has too many PSP files" or "the image has too many signed BIOS binaries".
 
 ## Messages
 

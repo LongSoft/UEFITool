@@ -479,6 +479,43 @@ TEST_CASE("Only so many hashes over the headers are verified")
     CHECK(str(model.info(holder)).find("\n" + str(expected.lines())) != std::string::npos);
 }
 
+TEST_CASE("A hash over the headers that fits none of the first file systems isn't called invalid")
+{
+    const std::string file = cbfsFile(CBFS_FILE_RAW, "one", "1");
+    const std::string other = headersHash("others");
+    const struct {
+        int systems;
+        std::string hash;
+        bool isVerified;
+        size_t errors;
+    } cases[] = {
+        { MAX_VERIFIED_ITEMS, other, true, 1 },
+        { MAX_VERIFIED_ITEMS + 1, other, false, 0 },
+        { MAX_VERIFIED_ITEMS + 1, headersHash(headerOf(file, 1)), true, 0 },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string area;
+        for (int system = 1; system < cases[i].systems; system++) {
+            area += aligned(file);
+            area.resize((size_t)system * 0x1000, 'x');
+        }
+        area += aligned(file) + cases[i].hash;
+        const UByteArray image = imageWithControllerFirmware(area);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        REQUIRE(countItems(model, Types::CbfsFileSystem) == cases[i].systems);
+        const UModelIndex holder = model.findByBase((UINT32)image.indexOf(toBytes(CBFS_HEADERS_HASH_SIGNATURE)));
+        const std::string info = str(model.info(holder));
+        ItemInfo unverified;
+        unverified.notVerified("CBFS headers hash", "the image has too many file systems");
+        CHECK((info.find(str(unverified.toString())) == std::string::npos) == cases[i].isVerified);
+        CHECK((info.find(headersLine) != std::string::npos) == cases[i].isVerified);
+        CHECK(messageCount(parser, "Hash of the CBFS headers is invalid") == cases[i].errors);
+    }
+}
+
 TEST_CASE("Attributes of a CBFS file that don't fit end the list of them")
 {
     const std::string position = attribute(CBFS_ATTRIBUTE_POSITION, number(0x1234));

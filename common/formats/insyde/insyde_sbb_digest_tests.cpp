@@ -322,8 +322,8 @@ TEST_CASE("Only the digests in the boot block and its backup tell where these ar
         const bool isInImage = model.inImage(digests[i]);
         const std::string info = str(model.info(digests[i]));
         CHECK((info.find("\nHash: valid") != std::string::npos) == isInImage);
-        CHECK((info.find("\nHash: ") != std::string::npos) == isInImage);
-        CHECK(integrityOf(model, digests[i]).empty() != isInImage);
+        CHECK((info.find("\nHash: not verified, it lies in packed data") == std::string::npos) == isInImage);
+        CHECK(hasUnplacedHash(model, digests[i], IntegrityMechanisms::InsydeSbbDigest) != isInImage);
     }
 }
 

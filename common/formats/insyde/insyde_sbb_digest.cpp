@@ -116,9 +116,15 @@ USTATUS parseInsydeSbbDigest(ParserContext & context, const UModelIndex & sectio
     }
     else {
         info.text("SHA-256 hash", hexBytes(byteString(digest)));
-        // One in packed data isn't at a place that tells where the boot block and its backup are
-        if (context.model->inImage(section))
+        if (context.model->inImage(section)) {
             context.verifyLater(ItemLists::InsydeSbbDigests, section);
+        }
+        else {
+            // One in packed data isn't at a place that tells where the boot block and its backup are
+            info.notVerified("Hash", "it lies in packed data");
+            context.addUnplacedHash(section, IntegrityMechanisms::InsydeSbbDigest, TCG_HASH_ALGORITHM_ID_SHA256,
+                                    IntegrityResults::NotVerified);
+        }
     }
     context.model->addInfoLine(section, info.lines());
     return U_SUCCESS;

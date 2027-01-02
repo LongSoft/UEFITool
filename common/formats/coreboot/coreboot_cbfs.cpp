@@ -775,7 +775,7 @@ static void verifyFlashMapHash(ParserContext & context, const UModelIndex & hold
 static const char* const headersHashLabel = "CBFS headers hash";
 
 static void verifyHeadersHash(ParserContext & context, const UINT32 place, const std::vector<CbfsHeaders> & all,
-                              const ByteRanges & maps)
+                              const bool isAllRead, const ByteRanges & maps)
 {
     TreeModel* model = context.model;
     const ByteReader reader(context.openedImage);
@@ -798,6 +798,11 @@ static void verifyHeadersHash(ParserContext & context, const UINT32 place, const
     }
     const std::string stored(bytes.begin(), bytes.end());
     const CbfsHeaders & headers = headersOf(context, holder, stored, all);
+    if (headers.hash != stored && !isAllRead) {
+        info.notVerified(headersHashLabel, "the image has too many file systems");
+        model->addInfoLine(holder, info.toString());
+        return;
+    }
     info.hash("SHA256 CBFS headers hash", stored, headers.hash);
     model->addInfoLine(holder, info.toString());
     context.integrityGroups++;
@@ -820,13 +825,14 @@ void verifyCbfsHeaders(ParserContext & context)
     const std::vector<CbfsHeaders> all = readAllHeaders(context);
     if (all.empty())
         return;
+    const bool isAllRead = context.itemsToVerify[ItemLists::CbfsFileSystems].size() <= MAX_VERIFIED_ITEMS;
     const UByteArray signature(CBFS_HEADERS_HASH_SIGNATURE, (int)sizeof(CBFS_HEADERS_HASH().Signature));
     int place = context.openedImage.indexOf(signature);
     ByteRanges maps;
     if (place >= 0)
         maps = corebootFlashMaps(context.openedImage);
     for (int i = 0; place >= 0 && i < MAX_VERIFIED_ITEMS; i++) {
-        verifyHeadersHash(context, (UINT32)place, all, maps);
+        verifyHeadersHash(context, (UINT32)place, all, isAllRead, maps);
         place = context.openedImage.indexOf(signature, place + signature.size());
     }
     // An item can hold many of the rest, so only the first of them is told

@@ -233,9 +233,12 @@ TEST_CASE("A TCPA block shows its records, and the hashes cover the ranges and m
     CHECK(ranges[2].offset == 0);
     CHECK(ranges[2].size == 0);
     const std::vector<INTEGRITY_RECORD> updates = integrityOf(model, cpuBlock);
-    REQUIRE(updates.size() == 1);
+    REQUIRE(updates.size() == 2);
     CHECK(updates[0].offset == start);
     CHECK(updates[0].size == microcode.size());
+    // The image doesn't hold the second microcode
+    CHECK(updates[1].result == IntegrityResults::NotVerified);
+    CHECK(updates[1].size == 0);
     CHECK(str(parser.getSecurityInfo()).find("Lenovo TCPA block BBLK found at base ") != std::string::npos);
 }
 

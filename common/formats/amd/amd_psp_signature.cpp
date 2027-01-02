@@ -689,11 +689,23 @@ static void verifyBiosSignature(ParserContext & context, const AMD_SIGNED_BIOS &
         context.msgError(PspMessages::BiosSignatureInvalid, UString("Signature of the BIOS is invalid"), index);
 }
 
+// A signature that several directories name can have its result already
+static void leaveBiosUnverified(ParserContext & context, const AMD_SIGNED_BIOS & signedBios)
+{
+    const UModelIndex index = context.model->findByBase(signedBios.signature);
+    const bool isShown = context.model->info(index).contains(UString("Signature: "));
+    if (context.model->base(index) == signedBios.signature && !isShown)
+        context.leaveUnverified(std::vector<UModelIndex>(1, index), 0, "Signature", "signed BIOS binaries",
+                                IntegrityMechanisms::PspBiosSignature);
+}
+
 void verifyPspSignatures(ParserContext & context)
 {
     const std::vector<AMD_SIGNED_BIOS> & signedBioses = context.imageState.amd.signedBioses;
     for (size_t i = 0; i < signedBioses.size() && i < MAX_VERIFIED_BIOSES; i++)
         verifyBiosSignature(context, signedBioses[i]);
+    for (size_t i = MAX_VERIFIED_BIOSES; i < signedBioses.size(); i++)
+        leaveBiosUnverified(context, signedBioses[i]);
 
     std::vector<UModelIndex> files = filesToVerify(context, context.itemsToVerify[ItemLists::PspFiles]);
     if (files.empty())

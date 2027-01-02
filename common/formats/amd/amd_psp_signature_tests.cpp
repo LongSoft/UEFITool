@@ -920,6 +920,42 @@ TEST_CASE("A BIOS signature that two copies of a directory name is told once, an
     CHECK(messageCount(parser, "Signature of the BIOS is invalid") == 1);
 }
 
+TEST_CASE("A BIOS signature behind too many others isn't verified, and its info says so")
+{
+    static const UINT32 tables = 0x30000;
+    static const UINT32 tableSize = 0x80;
+    static const UINT32 lastSignature = 0x27800;
+    const std::string signature = littleEndianSignature(plainBiosSignature);
+    for (UINT32 count = 64; count <= 65; count++) {
+        CAPTURE(count);
+        std::string image = amdImageWithSignedBios(biosOfSize(0x1000), 0x1000, RESET_IMAGE, signature);
+        image.replace(lastSignature, signature.size(), signature);
+        std::vector<std::string> entries;
+        for (UINT32 i = 0; i < count; i++) {
+            const UINT32 place = tables + i * tableSize;
+            image.replace(place, 0x70, image.substr(SECOND_TABLE, 0x70));
+            entries.push_back(biosEntry(AMD_BIOS_L2_PTR, 0, 0x400, 0xFFFC0000 + place));
+        }
+        const UINT32 lastTable = tables + (count - 1) * tableSize;
+        put(image, lastTable + SIGNATURE_ENTRY - SECOND_TABLE + offsetof(AMD_BIOS_DIRECTORY_ENTRY, Address),
+            0xFFFC0000 + lastSignature, 8);
+        placeAmdDirectories(image, entries, 0);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(toBytes(image)) == U_SUCCESS);
+        const UModelIndex last = model.findByBase(lastSignature);
+        REQUIRE(model.base(last) == lastSignature);
+        const std::string info = str(model.info(last));
+        const bool isLeftOut = count == 65;
+        CHECK((info.find("\nSignature: invalid") == std::string::npos) == isLeftOut);
+        CHECK((info.find("\nSignature: not verified\n  the image has too many signed BIOS binaries")
+               != std::string::npos)
+              == isLeftOut);
+        CHECK(hasUnplacedHash(model, last, IntegrityMechanisms::PspBiosSignature) == isLeftOut);
+        CHECK(str(model.info(model.findByBase(0x27000))).find("too many") == std::string::npos);
+    }
+}
+
 TEST_CASE("A BIOS signature that an entry places inside of the BIOS isn't shown at the BIOS")
 {
     std::string image = amdImageWithSignedBios(biosOfSize(0x1000), 0x1000, RESET_IMAGE, std::string());

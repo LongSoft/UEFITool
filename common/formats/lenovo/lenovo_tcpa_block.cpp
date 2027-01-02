@@ -275,6 +275,8 @@ static void verifyMicrocode(ParserContext & context, const UModelIndex & block,
         found.microcodes.find(expected);
     if (microcodes == found.microcodes.end()) {
         info.notVerified("Hash", "the image doesn't hold the microcode");
+        context.addUnplacedHash(block, IntegrityMechanisms::LenovoTcpaBlock, TCG_HASH_ALGORITHM_ID_SHA1,
+                                IntegrityResults::NotVerified);
         return;
     }
     info.result("Hash", true);
