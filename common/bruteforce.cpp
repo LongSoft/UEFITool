@@ -648,66 +648,11 @@ static bool bruteForceCutAt(const UByteArray & data, const std::vector<UINT32> &
     return false;
 }
 
-// Whether the normal parse takes items of the type out of the middle of a raw area
+// Whether the normal parse takes items of the type out of the middle of a raw area. The pages of a VAR2 store are
+// items beside it
 static bool cutsRawArea(const UINT8 type)
 {
-    switch (type) {
-        case Types::Picture:
-        case Types::OptionRom:
-        case Types::VideoBiosTable:
-        case Types::AmiMicrocodeTable:
-        case Types::AsusBackupStore:
-        case Types::DellRecordTable:
-        case Types::DellSistBlock:
-        case Types::DellWlanFirmware:
-        case Types::FujitsuPackedData:
-        case Types::AbsoluteAgent:
-        case Types::HpBootBlock:
-        case Types::HpBootCopyMark:
-        case Types::HpSignaturePage:
-        case Types::HpCopyTable:
-        case Types::HpFlashLog:
-        case Types::HpHashTable:
-        case Types::HpHashTableSignature:
-        case Types::HpVersionBlock:
-        case Types::HpVolumeBlock:
-        case Types::HpVolumeSignature:
-        case Types::LenovoVpd:
-        case Types::SonyPicture:
-        case Types::InsydeDmiStore:
-        case Types::InsydeStoredFile:
-        case Types::InsydeSoftwareList:
-        case Types::InsydeVersionTable:
-        case Types::PcdDatabase:
-        case Types::FspInfoHeader:
-        case Types::FspSettings:
-        case Types::BiosGuardScript:
-        case Types::ImageDescriptor:
-        case Types::AmiFirmwareId:
-        case Types::AmiBootGuardSettings:
-        case Types::AmiDmiStore:
-        case Types::BiosId:
-        case Types::VssStore:
-        case Types::Vss2Store:
-        case Types::FdcStore:
-        case Types::DellDvarStore:
-        case Types::PowerUnitFirmware:
-        case Types::CorebootFlashMap:
-        case Types::CbfsFileSystem:
-        case Types::VbootBlock:
-        case Types::VbootGbb:
-        case Types::QualcommImage:
-        case Types::CorebootArchive:
-        case Types::Sound:
-        case Types::DellVolumeHashTable:
-        case Types::LenovoTcpaBlock:
-        case Types::LenovoTpmFirmware:
-        case Types::DstrPage:
-        case Types::Var2Store:
-        case Types::GpnvStore:
-        case Types::SurfaceRegionList:    return true;
-        default:                          return false;
-    }
+    return rawAreaFormats.hasItemType(type) || looseNvramFormats.hasItemType(type) || type == Types::DstrPage;
 }
 
 // The normal parse takes pictures, option ROMs, variable stores and vendor data wherever they are in a raw area,

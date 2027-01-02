@@ -2537,6 +2537,11 @@ TEST_CASE("The entries of an NVAR store that the brute-force search found have n
     CHECK(model.body(first) == UByteArray("data"));
 }
 
+static std::string fileWith(const std::string & data)
+{
+    return ffsFile(0x41, EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, data));
+}
+
 TEST_CASE("The brute-force search finds files and NVAR stores around data the normal parse takes first")
 {
     const std::string picture = jpegPicture();
@@ -2563,6 +2568,8 @@ TEST_CASE("The brute-force search finds files and NVAR stores around data the no
         { ffsFile(0x41, EFI_FV_FILETYPE_RAW, "body") + picture + "junk", Types::Picture, Types::File, 1 },
         { nvarLink("Link", 0x14, named) + nvarLink("Full", 0xFFFFFF, named) + block, Types::LenovoVpd,
           Types::NvarEntry, 2 },
+        { "junk" + fileWith(dellHashTable("")) + "junk", Types::DellHashTable, Types::File, 1 },
+        { "junk" + fileWith(microcodeUpdate(0x3D0, 0x400)) + "junk", Types::IntelMicrocode, Types::File, 1 },
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         CAPTURE(i);
@@ -2579,7 +2586,7 @@ TEST_CASE("The brute-force search finds files and NVAR stores around data the no
         REQUIRE(parser.parse(image) == U_SUCCESS);
         CHECK(ParserInvariants(&model).verify(image).empty());
         CHECK(countItems(model, cases[i].foundType) == cases[i].foundCount);
-        const bool cut = i < 2;
+        const bool cut = i < 2 || i > 3;
         const UModelIndex data = firstItem(model, cases[i].dataType);
         CHECK(model.offset(data) == normal.offset(firstItem(normal, cases[i].dataType)));
         CHECK((model.action(data) == Actions::Remove) == cut);

@@ -465,6 +465,15 @@ static bool findFormat(RawAreaSearch & search, const RawAreaFormat & format, con
     return true;
 }
 
+bool RawAreaFormats::hasItemType(const UINT8 type) const
+{
+    for (size_t i = 0; i < all.size(); i++) {
+        if (all[i]->itemType == type)
+            return true;
+    }
+    return false;
+}
+
 bool RawAreaFormats::find(RawAreaSearch & search, const UINT32 start, const UINT32 offset,
                           RawAreaItem & item) const
 {

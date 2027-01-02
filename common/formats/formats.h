@@ -120,6 +120,8 @@ public:
     bool find(RawAreaSearch & search, const UINT32 start, const UINT32 offset, RawAreaItem & item) const;
     // Finds an item that starts at the offset itself
     bool startAt(RawAreaSearch & search, const UINT32 offset, RawAreaItem & item) const;
+    // Whether one of the formats makes items of the type
+    bool hasItemType(const UINT8 type) const;
 
 private:
     std::vector<const RawAreaFormat*> all;
