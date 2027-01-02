@@ -210,7 +210,9 @@ static void addRegionMessages(ParserContext & context, const IntelRegionMap & ma
 // before its start, so that the padding after it covered the region itself
 static bool regionEntryUsed(const UINT16 base, const UINT16 limit)
 {
-    return limit != 0 && limit >= base;
+    const bool erased =
+        base == FLASH_DESCRIPTOR_REGION_ENTRY_ERASED && limit == FLASH_DESCRIPTOR_REGION_ENTRY_ERASED;
+    return !erased && limit != 0 && limit >= base;
 }
 
 static IntelRegion regionAt(const UINT8 type, const UINT16 base, const UINT16 limit)
@@ -309,9 +311,7 @@ static USTATUS addOtherRegions(ParserContext & context, const UByteArray & image
         UINT16 limit = 0;
         if (!reader.read(entryOffset, base) || !reader.read(entryOffset + sizeof(UINT16), limit))
             return U_INVALID_FLASH_DESCRIPTOR;
-        const bool erased =
-            base == FLASH_DESCRIPTOR_REGION_ENTRY_ERASED && limit == FLASH_DESCRIPTOR_REGION_ENTRY_ERASED;
-        if (!regionEntryUsed(base, limit) || erased)
+        if (!regionEntryUsed(base, limit))
             continue;
         IntelRegion region = regionAt(i, base, limit);
         if (region.length == 0 || !takeRegion(context, image, region, map))

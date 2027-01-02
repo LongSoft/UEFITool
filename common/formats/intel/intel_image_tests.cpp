@@ -166,6 +166,9 @@ TEST_CASE("A descriptor that places no BIOS region, or a region over itself, mak
         { { 1, 0 }, { 0, 3 }, "IFD-006 warning\n", "Can't determine BIOS region start" },
         { { 1, 1 }, { 2, 0 }, "IFD-007 error\n", "BIOS region not found in descriptor" },
         { { 1, 1 }, { 3, 2 }, "IFD-007 error\n", "BIOS region not found in descriptor" },
+        // An erased entry is no region either
+        { { 0xFFFF, 0xFFFF }, { 2, 3 }, "", NULL },
+        { { 1, 1 }, { 0xFFFF, 0xFFFF }, "IFD-007 error\n", "BIOS region not found in descriptor" },
         { { 0, 1 }, { 2, 3 }, "IFD-008 error\n", "ME region has intersection with flash descriptor" },
         { { 3, 3 }, { 0, 2 }, "IFD-008 error\n", "BIOS region has intersection with flash descriptor" },
     };
